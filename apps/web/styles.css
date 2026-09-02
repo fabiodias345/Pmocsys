@@ -45,6 +45,16 @@ button:active { transform: translateY(0); }
 .form-message { min-height: 14px; margin: 0; color: #b34242; font-size: 16px; }
 .form-message.success { color: #2c7a69; }
 
+@keyframes login-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.login-panel.shake { animation: login-shake .42s ease-in-out; }
+
 @keyframes atmosphere-drift {
   from { background-position: 35% 50%; }
   to { background-position: 65% 50%; }
@@ -54,6 +64,7 @@ button:active { transform: translateY(0); }
 
 @media (prefers-reduced-motion: reduce) {
   .login-shell, .login-panel { animation: none; }
+  .login-panel.shake { animation: none; }
 }
 
 @media (max-width: 480px) {

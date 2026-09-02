@@ -1,5 +1,6 @@
 const form = document.querySelector('#login-form');
 const message = document.querySelector('#form-message');
+const panel = document.querySelector('.login-panel');
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
