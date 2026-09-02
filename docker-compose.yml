@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-pmocsys}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pmocsys_local_only}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5434}:5432"
     volumes:
       - pmocsys_postgres:/var/lib/postgresql/data
     healthcheck:

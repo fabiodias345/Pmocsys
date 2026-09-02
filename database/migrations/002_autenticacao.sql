@@ -1,0 +1,5 @@
+ALTER TABLE users
+  ADD COLUMN password_hash TEXT NOT NULL DEFAULT 'CHANGE_ME';
+
+ALTER TABLE users
+  ALTER COLUMN password_hash DROP DEFAULT;

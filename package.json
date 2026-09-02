@@ -3,9 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "description": "Fundação do PMOCSYS",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "api": "node apps/api/src/server.js",
     "test": "node --test apps/api/test/*.test.js packages/shared/test/*.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.0"
   }
 }
