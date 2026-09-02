@@ -1,4 +1,4 @@
-﻿# PMOCSYS — Resumo do projeto
+# PMOCSYS — Resumo do projeto
 
 ## Localização
 
@@ -11,17 +11,20 @@
 - PostgreSQL local ativo em `localhost:5434`.
 - Login conectado à API e dashboard inicial disponível.
 - Cadastro de equipamentos implementado.
-- Banco local sem equipamentos cadastrados.
+- Banco local com 877 equipamentos: 786 no HU e 91 no HEHU (código HE).
 - Originais da frota preservados em `docs/frota/originais/`:
   - `maquinas.csv`: 786 registros com FUEL.
   - `maquinas_he_hu_antigo_hc.csv`: planilha antiga HE/HU/HC.
 - A frota possui FUELs duplicados e precisa de conferência antes da importação.
+- Acesso HU/HE implementado na API e na tela de equipamentos; administrador possui visão total.
+- A lista HU (`maquinas.csv`) foi importada para a unidade HU.
+- A tabela de equipamentos exibe modelo, marca, série, capacidade, estabelecimento, setor e criticidade; MEDIA aparece em azul.
 
 ## Próximo passo
 
-- Comparar e consolidar as planilhas da frota.
-- Corrigir duplicidades de FUEL e registros incompletos.
-- Importar somente após validação dos dados.
+- Revisar e consolidar duplicidades de FUEL e registros incompletos.
+- Cadastrar usuários comuns com o estabelecimento HU ou HE correspondente.
+- Definir a periodicidade operacional associada a cada criticidade, se necessário.
 
 ## Acesso local
 
