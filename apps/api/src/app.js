@@ -2,7 +2,7 @@ const { pool } = require('./db');
 const { hashPassword, verifyPassword, signToken, verifyToken } = require('./security');
 
 function json(response, status, body) {
-  response.writeHead(status, { 'content-type': 'application/json' });
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 
@@ -18,6 +18,7 @@ function authUser(request) {
 }
 
 async function handle(request, response) {
+  if (request.method === 'OPTIONS') return json(response, 204, {});
   const url = new URL(request.url, 'http://localhost');
   try {
     if (request.method === 'GET' && url.pathname === '/health') {
