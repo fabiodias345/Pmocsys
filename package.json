@@ -8,6 +8,7 @@
   },
   "scripts": {
     "api": "node apps/api/src/server.js",
+    "web": "node apps/web/server.js",
     "test": "node --test apps/api/test/*.test.js packages/shared/test/*.test.js"
   },
   "dependencies": {

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#dff5fa" />
+    <title>Entrar | PmocSys</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="login-shell">
+      <section class="login-panel" aria-labelledby="welcome-title">
+        <header class="brand-block">
+          <div class="brand-mark" aria-hidden="true">✣</div>
+          <div>
+            <p class="brand-name">PmocSys</p>
+            <p class="brand-tagline">SOLUÇÕES CLIMÁTICAS</p>
+          </div>
+        </header>
+
+        <div class="company-name">Hospital<br />Universitário<br />de Londrina</div>
+        <div class="divider" aria-hidden="true"></div>
+        <h1 id="welcome-title">Bem-vindo ao PmocSys</h1>
+
+        <form id="login-form" novalidate>
+          <label class="field">
+            <span>Usuário</span>
+            <input name="email" type="email" autocomplete="username" placeholder="seu@email.com" required />
+          </label>
+          <label class="field">
+            <span>Senha</span>
+            <input name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="8" required />
+          </label>
+          <button type="submit">ACESSAR</button>
+          <p id="form-message" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+
+        <a class="forgot-link" href="#forgot">Esqueceu a senha?</a>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>

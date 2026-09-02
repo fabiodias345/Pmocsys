@@ -1,0 +1,20 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = __dirname;
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png' };
+
+http.createServer((request, response) => {
+  const requested = request.url === '/' ? '/index.html' : request.url.split('?')[0];
+  const file = path.resolve(root, `.${requested}`);
+  if (!file.startsWith(root) || !fs.existsSync(file)) {
+    response.writeHead(404);
+    response.end('Not found');
+    return;
+  }
+  response.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(response);
+}).listen(Number(process.env.WEB_PORT || 4173), () => {
+  console.log(`pmocsys-web listening on ${process.env.WEB_PORT || 4173}`);
+});
