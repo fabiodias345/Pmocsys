@@ -22,8 +22,6 @@ else {
   document.querySelector('#user-name').textContent = name;
   document.querySelector('#user-initial').textContent = name.trim().charAt(0).toUpperCase();
   const admin = user.role === 'admin';
-  document.querySelector('#access-label').textContent = admin ? 'Administrador — acesso completo' : `${user.establishment_code || 'Estabelecimento'} — acesso restrito`;
-  document.querySelector('#access-description').textContent = admin ? 'Usuários comuns visualizam apenas seu estabelecimento.' : `Você visualiza somente os equipamentos do ${user.establishment_name || 'seu estabelecimento'}.`;
   if (!admin) document.querySelector('#establishment-control').hidden = true;
   loadEquipment();
 }

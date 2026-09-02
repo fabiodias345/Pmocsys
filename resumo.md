@@ -20,11 +20,18 @@
 - A lista HU (`maquinas.csv`) foi importada para a unidade HU.
 - A tabela de equipamentos exibe modelo, marca, série, capacidade, estabelecimento, setor e criticidade; MEDIA aparece em azul.
 
+## Nova fase: planejamento operacional
+
+- Especificação registrada na ADR 0006.
+- Implementação será realizada em outra máquina.
+- O APK deverá exigir QR Code, foto inicial, execução, foto final, checklist e assinatura antes de concluir ou faturar.
+- A geração diária será uma proposta para revisão do administrador.
+
 ## Próximo passo
 
 - Revisar e consolidar duplicidades de FUEL e registros incompletos.
 - Cadastrar usuários comuns com o estabelecimento HU ou HE correspondente.
-- Definir a periodicidade operacional associada a cada criticidade, se necessário.
+- Levar a ADR 0006 para a máquina de desenvolvimento da próxima fase.
 
 ## Acesso local
 
