@@ -28,20 +28,16 @@ body { margin: 0; min-width: 320px; }
   animation: panel-in .65s ease-out both;
 }
 
-.brand-block { display: flex; align-items: center; justify-content: center; gap: 15px; color: #65bdd1; }
-.brand-mark { font-size: 56px; line-height: .7; transform: rotate(20deg); }
-.brand-name { margin: 0; font-size: 38px; font-weight: 700; letter-spacing: -.06em; }
-.brand-tagline { margin: 2px 0 0; font-size: 12px; letter-spacing: .07em; color: #69909a; }
-.company-name { margin: 50px 0 36px; color: #39738b; font-size: 42px; font-weight: 600; line-height: 1.08; }
+.company-name { margin: 0 0 36px; color: #39738b; font-size: 42px; font-weight: 600; line-height: 1.08; }
 .divider { width: 46px; height: 1px; margin: 0 auto 33px; background: rgba(72, 146, 163, .35); }
-h1 { margin: 0 0 17px; color: #111f25; font-size: 28px; font-weight: 500; }
+h1 { margin: 0 0 26px; color: #111f25; font-size: 28px; font-weight: 500; }
 form { display: grid; gap: 16px; }
 .field { display: grid; gap: 5px; text-align: left; }
 .field span { color: #4e737e; font-size: 16px; font-weight: 600; }
 input { width: 100%; border: 1px solid rgba(109, 175, 188, .42); border-radius: 10px; padding: 17px 18px; color: #173746; background: rgba(255,255,255,.62); font: inherit; font-size: 17px; outline: 0; }
 input::placeholder { color: #789099; }
 input:focus { border-color: #3ab7c6; box-shadow: 0 0 0 3px rgba(58, 183, 198, .16); }
-button { margin-top: 4px; border: 0; border-radius: 10px; padding: 18px; color: #12323c; background: #5cc9cf; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .2s, background .2s; }
+button { margin-top: 4px; border: 0; border-radius: 10px; padding: 18px; color: #12323c; background: #5cc9cf; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; transition: transform .2s, background .2s; }
 button:hover { background: #48bbc5; transform: translateY(-1px); }
 button:active { transform: translateY(0); }
 .forgot-link { display: inline-block; margin-top: 25px; color: #5b7c84; font-size: 14px; text-underline-offset: 3px; }
