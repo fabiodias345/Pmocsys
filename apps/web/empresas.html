@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Empresas | PMOCSYS</title><link rel="stylesheet" href="./empresas.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./dashboard.html"><span class="brand-mark">+</span><span><strong>PMOCSYS</strong><small>Gestão de manutenção HVAC</small></span></a>
+    <nav class="topnav" aria-label="Navegação principal"><a href="./dashboard.html">Visão geral</a><a href="./equipamentos.html">Equipamentos</a><a href="./ordens-servico-mockup.html">Ordens de serviço</a><a href="./agenda.html">Agenda operacional</a><a class="active" href="./empresas.html">Empresas</a><a href="#equipe">Equipe</a><a href="#relatorios">Relatórios</a><a href="#financeiro">Financeiro</a><a href="#documentacao">Documentação</a></nav>
+    <div class="user"><span id="user-initial">U</span><span id="user-name">Usuário</span></div>
+  </header>
+  <main class="page">
+    <section class="page-head"><p>CADASTRO DA CONTRATADA</p><h1>Empresa e contrato</h1><span>Dados da empresa responsável pelo contrato de manutenção.</span></section>
+    <form id="company-form">
+      <section class="card"><div class="card-head"><div><h2>Dados da empresa</h2><span>Identificação, contatos e responsáveis.</span></div><b class="tag">CONTRATADA</b></div>
+        <div class="grid">
+          <label class="wide">Razão social *<input name="legalName" required></label><label>Nome fantasia<input name="tradeName"></label><label>CNPJ *<input name="document" required></label>
+          <label>Inscrição estadual<input name="stateRegistration"></label><label>Inscrição municipal<input name="municipalRegistration"></label><label>Natureza jurídica<input name="legalNature" placeholder="Ex.: LTDA"></label>
+          <label>E-mail administrativo<input name="adminEmail" type="email"></label><label>Telefone<input name="phone"></label><label>WhatsApp<input name="whatsapp"></label>
+          <label>Logradouro<input name="addressLine"></label><label>Número<input name="addressNumber"></label><label>Complemento<input name="addressComplement"></label><label>Bairro<input name="neighborhood"></label><label>Cidade<input name="city"></label><label>UF<input name="state" maxlength="2"></label><label>CEP<input name="postalCode"></label>
+        </div>
+        <h3>Responsáveis</h3><div class="grid">
+          <label>Representante legal<input name="legalRepresentativeName"></label><label>CPF do representante<input name="legalRepresentativeCpf"></label>
+          <label>Responsável técnico<input name="technicalManagerName"></label><label>Registro profissional<input name="technicalManagerRegistry" placeholder="CREA, CFT ou equivalente"></label><label>E-mail técnico<input name="technicalManagerEmail" type="email"></label><label>Telefone técnico<input name="technicalManagerPhone"></label>
+        </div>
+      </section>
+      <section class="card"><div class="card-head"><div><h2>Engenheiro respons&aacute;vel pela assinatura do PMOC</h2><span>Profissional que assina o PMOC e responde tecnicamente pelo documento.</span></div><b class="tag">ASSINATURA PMOC</b></div>
+        <div class="grid">
+          <label class="wide">Nome completo *<input name="pmocSignerName" required></label><label>CPF<input name="pmocSignerCpf"></label>
+          <label>Conselho profissional<input name="pmocSignerRegistryType" placeholder="Ex.: CREA-PR"></label><label>N&ordm; do registro<input name="pmocSignerRegistry"></label><label>Especialidade<input name="pmocSignerSpecialty" placeholder="Ex.: Engenharia Mec&acirc;nica"></label>
+          <label>E-mail profissional<input name="pmocSignerEmail" type="email"></label><label>Telefone / WhatsApp<input name="pmocSignerPhone"></label><label>ART ou RRT<input name="pmocSignerArtNumber" placeholder="N&ordm; da ART/RRT, quando aplic&aacute;vel"></label>
+        </div>
+      </section>      <section class="card"><div class="card-head"><div><h2>Licitação e contrato vigente</h2><span>Preencha após a adjudicação. Pode ficar vazio enquanto a contratação não estiver definida.</span></div><b class="tag planned">PLANEJADO</b></div>
+        <div class="grid">
+          <label>Nº do processo<input name="processNumber"></label><label>Nº do contrato<input name="contractNumber"></label><label>Órgão contratante<input name="contractingBody" placeholder="Universidade Estadual de Londrina"></label>
+          <label>Início da vigência<input name="startsOn" type="date"></label><label>Fim da vigência<input name="endsOn" type="date"></label><label>Valor global (R$)<input name="contractValue" inputmode="decimal"></label>
+          <label class="wide">Objeto do contrato<textarea name="objectSummary" rows="3" placeholder="Ex.: Manutenção preventiva e corretiva dos sistemas de climatização."></textarea></label>
+          <label>Fiscal do contrato<input name="inspectorName"></label><label>E-mail do fiscal<input name="inspectorEmail" type="email"></label><label>Telefone do fiscal<input name="inspectorPhone"></label><label>Documento do contrato<input name="documentName" placeholder="Nome do arquivo, se houver"></label>
+        </div>
+      </section>
+      <p id="form-message" class="message" aria-live="polite"></p><div class="actions"><button type="reset" class="secondary">Limpar alterações</button><button type="submit" class="primary">Salvar cadastro</button></div>
+    </form>
+  </main>
+  <script src="./empresas.js"></script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+if (window.location.hash === '#ordens') window.location.replace('./ordens-servico-mockup.html');
 const apiUrl = 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
 const user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agenda operacional | PMOCSYS</title><link rel="stylesheet" href="./equipamentos.css"><link rel="stylesheet" href="./agenda.css"></head>
+<body>
+<header class="topbar"><a class="brand" href="./dashboard.html"><span class="brand-mark">+</span><span><strong>PMOCSYS</strong><small>Gestão de manutenção HVAC</small></span></a><nav class="topnav" aria-label="Navegação principal"><a href="./dashboard.html">Visão geral</a><a href="./equipamentos.html">Equipamentos</a><a href="./ordens-servico-mockup.html">Ordens de serviço</a><a class="active" href="./agenda.html">Agenda operacional</a><a href="#empresas">Empresas</a><a href="#equipe">Equipe</a><a href="#relatorios">Relatórios</a><a href="#financeiro">Financeiro</a><a href="#documentacao">Documentação</a></nav><div class="user"><span id="user-initial">U</span><span id="user-name">Usuário</span></div></header>
+<main class="page">
+<section class="page-head"><div><p>PLANEJAMENTO DIÁRIO DE LIMPEZA</p><h1>Agenda operacional</h1><span>Gere o roteiro do dia, acompanhe as equipes e marque os serviços concluídos.</span></div><div class="head-actions"><button class="primary" id="generate-agenda" type="button">Gerar agenda</button></div></section>
+<section class="agenda-toolbar">
+  <label>Data<select id="agenda-date"><option value="today">Hoje</option><option value="tomorrow">Amanhã</option></select></label>
+  <label>Data específica<input id="agenda-date-picker" type="date"></label>
+  <div class="agenda-summary"><span>Pendentes: <strong id="summary-pending">–</strong></span><span>Concluídas hoje: <strong id="summary-done">–</strong></span><span>Sem equipe: <strong id="summary-unassigned">–</strong></span></div>
+</section>
+<div id="alert-banner" class="agenda-alert" hidden></div>
+<section id="teams-section" class="agenda-teams"></section>
+<section class="agenda-panel" id="classification-panel" hidden>
+  <div class="table-title"><div><h2>Máquinas sem criticidade</h2><span>Classifique para liberar a higienização na agenda.</span></div></div>
+  <div class="table-wrap"><table><thead><tr><th>FUEL</th><th>ESTABELECIMENTO</th><th>SETOR</th><th>LOCAL</th><th>CRITICIDADE</th><th>AÇÃO</th></tr></thead><tbody id="classification-list"><tr class="empty-row"><td colspan="6"><div class="empty-state"><strong>Nenhuma pendência</strong><span>Todas as máquinas já possuem criticidade definida.</span></div></td></tr></tbody></table></div>
+</section>
+</main>
+<script src="./agenda.js?v=1"></script>
+</body></html>
