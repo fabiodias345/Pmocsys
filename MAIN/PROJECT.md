@@ -1,5 +1,8 @@
 # PMOCSYS — Projeto
 
+> Estado em 06/09/2026: consultar o [PRD](../prd.md). As fases abaixo registram
+> a evolução original; a Fase 0 já foi superada pelos módulos operacionais.
+
 ## Objetivo
 
 Construir um sistema confiável para planejar, executar, comprovar e acompanhar rotinas de

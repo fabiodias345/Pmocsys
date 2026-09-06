@@ -1,80 +1,224 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { collectDue, compareDue, buildVisits, assignVisits } = require('../src/scheduler');
+const planner = require('../src/planner');
+const { allowedServiceTypes, TEAM_ROLE_LABELS } = require('../src/scheduler');
 
-const equipment = (id, establishmentId = 1, criticality = 'ALTA', sector = 'UTI') => ({ id, unitId: 10, establishmentId, sector, criticality, tag: `TAG-${id}`, location: null });
+// Helper: máquina base. O histórico é passado via map "last" no formato do
+// banco: `${id}:${serviceType}` → data da última conclusão.
+const equipment = (id, establishmentId = 1, criticality = 'ALTA', sector = 'UTI', tag = `TAG-${id}`) => ({ id, unitId: 10, establishmentId, sector, criticality, tag, location: null });
 
-test('coleta vencidos considerando último serviço e ordens abertas', () => {
-  const last = new Map([['1:filter_cleaning', '2026-08-01']]);
-  const open = new Set(['2:filter_cleaning']);
-  const due = collectDue([equipment(1), equipment(2), equipment(3)], last, open, '2026-09-04');
-  const keys = due.map((item) => `${item.equipmentId}:${item.serviceType}`);
-  assert.ok(keys.includes('1:filter_cleaning')); // venceu (01/08 + 30 = 31/08 < 04/09)
-  assert.ok(keys.includes('1:hygienization')); // nunca executado
-  assert.ok(!keys.includes('2:filter_cleaning')); // ordem aberta → ignorado
-  assert.ok(keys.includes('2:hygienization')); // sem ordem aberta → entra
-  assert.ok(keys.includes('3:filter_cleaning'));
+test('workingDaysFrom: só dias úteis até o fim do mês', () => {
+  // Setembro/2026: dia 04 é sexta; 05/06 fim de semana.
+  const days = planner.workingDaysFrom('2026-09-04');
+  assert.ok(days.includes('2026-09-04'));
+  assert.ok(days.includes('2026-09-07'));
+  assert.ok(!days.includes('2026-09-05'));
+  assert.ok(!days.includes('2026-09-06'));
+  assert.equal(days[days.length - 1], '2026-09-30');
 });
 
-test('máquina sem criticidade entra com higienização como BAIXA', () => {
-  const due = collectDue([equipment(1, 1, null)], new Map(), new Set(), '2026-09-04');
-  const types = due.map((item) => item.serviceType);
-  assert.deepEqual(types, ['filter_cleaning', 'hygienization']);
-  const hygienization = due.find((item) => item.serviceType === 'hygienization');
-  assert.equal(hygienization.overdue, 9999); // nunca executada → prioridade máxima
+test('workingDaysFrom: feriados e bloqueios são pulados quando informados', () => {
+  const excluded = new Set(['2026-09-07', '2026-09-11']);
+  const days = planner.workingDaysFrom('2026-09-04', excluded);
+  assert.ok(days.includes('2026-09-04'));
+  assert.ok(!days.includes('2026-09-07'), '07/09 é feriado (Independência)');
+  assert.ok(!days.includes('2026-09-11'), 'dia bloqueado também sai');
+  assert.ok(days.includes('2026-09-08'));
 });
 
-test('ordena por atraso e criticidade', () => {
-  const due = collectDue(
-    [equipment(1, 1, 'BAIXA', 'Setor B'), equipment(2, 1, 'ALTA', 'Setor A'), equipment(3, 1, 'MEDIA', 'Setor A')],
-    new Map(),
-    new Set(),
-    '2026-09-04'
-  );
-  // Todas nunca executadas: desempate por criticidade ALTA > MEDIA > BAIXA e setor.
-  // Cada equipamento gera 2 itens (filtro + higienização); avalia só o filtro.
-  const ordered = due.filter((item) => item.serviceType === 'filter_cleaning').sort(compareDue);
-  assert.deepEqual(ordered.map((item) => item.equipmentId), [2, 3, 1]);
+test('monthHygieneCandidates: nunca executada entra com prioridade máxima', () => {
+  const candidates = planner.monthHygieneCandidates([equipment(1)], new Map(), '2026-09-04', new Set());
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].serviceType, 'hygienization');
+  assert.equal(candidates[0].overdueDays, 9999);
 });
 
-test('agrupa filtro + higienização da mesma máquina em uma visita', () => {
-  const due = collectDue([equipment(1)], new Map(), new Set(), '2026-09-04');
-  const visits = buildVisits(due);
-  assert.equal(visits.length, 1);
-  assert.equal(visits[0].services.length, 2);
-  assert.equal(visits[0].minutes, 20 + 90);
+test('monthHygieneCandidates: higienização que vence no mês entra mesmo sem estar vencida na data', () => {
+  const last = new Map([['hygienization:1', '2026-06-15']]); // ALTA → vence 2026-09-13
+  const candidates = planner.monthHygieneCandidates([equipment(1)], last, '2026-09-04', new Set());
+  assert.equal(candidates.length, 1, 'vence dentro do mês → reservada');
+  assert.ok(candidates[0].overdueDays >= 0);
 });
 
-test('distribui visitas respeitando capacidade e prioriza máquina nunca feita', () => {
-  const due = collectDue([equipment(1), equipment(2), equipment(3)], new Map(), new Set(), '2026-09-04');
-  const visits = buildVisits(due);
-  const teams = [{ id: 1, establishmentId: 1, capacityMinutes: 250, active: true }];
-  const { assigned, unassigned, teamLoad } = assignVisits(visits, teams);
-  // Cada visita tem 110 min; capacidade 250 → 2 visitas completas (220 min) e
-  // a 3ª entra pelo fallback com o filtro (20 min) quando a combinada não cabe.
-  assert.equal(assigned.length, 3);
+test('monthHygieneCandidates: próxima data após o fim do mês fica de fora', () => {
+  const last = new Map([['hygienization:1', '2026-08-01']]); // BAIXA? ALTA → 2026-10-30 (fora de setembro)
+  const candidates = planner.monthHygieneCandidates([equipment(1)], last, '2026-09-04', new Set());
+  assert.equal(candidates.length, 0);
+});
+
+test('monthHygieneCandidates: máquina sem criticidade é BAIXA (anual)', () => {
+  const last = new Map([['hygienization:1', '2026-08-01']]); // BAIXA → vence 2027-08-01 (fora)
+  const candidates = planner.monthHygieneCandidates([equipment(1, 1, null)], last, '2026-09-04', new Set());
+  assert.equal(candidates.length, 0);
+  const never = planner.monthHygieneCandidates([equipment(1, 1, null)], new Map(), '2026-09-04', new Set());
+  assert.equal(never.length, 1);
+});
+
+test('monthHygieneCandidates: máquina já servida no mês (ignored) não é reservada de novo', () => {
+  const ignored = new Set([1]);
+  const candidates = planner.monthHygieneCandidates([equipment(1), equipment(2)], new Map(), '2026-09-04', ignored);
+  assert.deepEqual(candidates.map((item) => item.equipmentId), [2]);
+});
+
+test('dayFilterCandidates: nunca filtrada entra; com filtro vencido também; futuro não', () => {
+  const last = new Map([
+    ['filter_cleaning:1', '2026-08-01'], // vence 08-31 ≤ 09-04
+    ['filter_cleaning:2', '2026-08-20'], // vence 09-19 > 09-04
+  ]);
+  const candidates = planner.dayFilterCandidates([equipment(1), equipment(2), equipment(3)], last, '2026-09-04', new Set(), new Set());
+  const ids = candidates.map((item) => item.equipmentId).sort();
+  assert.deepEqual(ids, [1, 3]);
+  assert.equal(candidates.find((item) => item.equipmentId === 3).overdueDays, 9999);
+});
+
+test('dayFilterCandidates: regra anti-2x — máquina com higienização no mês não recebe filtro', () => {
+  const last = new Map([
+    ['filter_cleaning:1', '2026-08-01'], // filtro vencido
+    ['filter_cleaning:2', '2026-08-01'],
+  ]);
+  const skip = new Set([1]); // 1 reservada para higienização no mês
+  const candidates = planner.dayFilterCandidates([equipment(1), equipment(2)], last, '2026-09-04', new Set(), skip);
+  assert.deepEqual(candidates.map((item) => item.equipmentId), [2]);
+});
+
+test('dayFilterCandidates: máquina com filtro aberto fica de fora', () => {
+  const last = new Map([['filter_cleaning:1', '2026-08-01']]);
+  const candidates = planner.dayFilterCandidates([equipment(1)], last, '2026-09-04', new Set([1]), new Set());
+  assert.equal(candidates.length, 0);
+});
+
+test('buildMonthReservations: espalha pelos dias úteis respeitando capacidade diária', () => {
+  const candidates = [1, 2, 3, 4, 5, 6].map((id) => ({ equipmentId: id, establishmentId: 1, sector: 'A', criticality: 'ALTA', tag: `T-${id}`, serviceType: 'hygienization', minutes: 90, overdueDays: 9999 }));
+  const workingDays = ['2026-09-07', '2026-09-08', '2026-09-09'];
+  const teams = [{ id: 10, perDay: 2 }];
+  const { assigned, overflowByEstablishment } = planner.buildMonthReservations({ candidatesByEstablishment: new Map([[1, candidates]]), workingDays, teamsByEstablishment: new Map([[1, teams]]), existingByEstablishment: new Map() });
+  assert.equal(assigned.length, 6);
+  const byDay = new Map();
+  for (const order of assigned) {
+    byDay.set(order.scheduledFor, (byDay.get(order.scheduledFor) || 0) + 1);
+  }
+  assert.deepEqual([...byDay.values()].sort(), [2, 2, 2]);
+  assert.equal(overflowByEstablishment.get(1).length, 0);
+});
+
+test('buildMonthReservations: o que não couber no mês vira overflow por estabelecimento', () => {
+  const candidates = [1, 2, 3, 4].map((id) => ({ equipmentId: id, establishmentId: 1, sector: 'A', criticality: 'ALTA', tag: `T-${id}`, serviceType: 'hygienization', minutes: 90, overdueDays: 9999 }));
+  const workingDays = ['2026-09-07']; // 1 dia útil disponível
+  const teams = [{ id: 10, perDay: 2 }];
+  const { assigned, overflowByEstablishment } = planner.buildMonthReservations({ candidatesByEstablishment: new Map([[1, candidates]]), workingDays, teamsByEstablishment: new Map([[1, teams]]), existingByEstablishment: new Map() });
+  assert.equal(assigned.length, 2);
+  assert.equal(overflowByEstablishment.get(1).length, 2);
+});
+
+test('buildMonthReservations: reservas existentes não são contadas de novo (idempotência)', () => {
+  const candidates = [1, 2, 3, 4].map((id) => ({ equipmentId: id, establishmentId: 1, sector: 'A', criticality: 'ALTA', tag: `T-${id}`, serviceType: 'hygienization', minutes: 90, overdueDays: 9999 }));
+  const workingDays = ['2026-09-07', '2026-09-08'];
+  const teams = [{ id: 10, perDay: 2 }];
+  const first = planner.buildMonthReservations({ candidatesByEstablishment: new Map([[1, candidates]]), workingDays, teamsByEstablishment: new Map([[1, teams]]), existingByEstablishment: new Map() });
+  // O mesmo dia/equipe que já recebeu 2 reservas não recebe mais (perDay = 2).
+  const used = new Map([['2026-09-07|10', 2], ['2026-09-08|10', 2]]);
+  const second = planner.buildMonthReservations({ candidatesByEstablishment: new Map([[1, candidates]]), workingDays, teamsByEstablishment: new Map([[1, teams]]), existingByEstablishment: new Map([[1, used]]) });
+  assert.equal(second.assigned.length, 0, 'capacidade do mês já preenchida → nada novo');
+  assert.equal(second.overflowByEstablishment.get(1).length, 4);
+  assert.equal(first.assigned.length, 4);
+});
+
+test('assignDayServices: aloca por capacidade em minutos e devolve o que não couber', () => {
+  const services = [
+    { equipmentId: 1, serviceType: 'hygienization', minutes: 90, overdueDays: 9999, criticality: 'ALTA', sector: 'A', tag: 'T-1' },
+    { equipmentId: 2, serviceType: 'hygienization', minutes: 90, overdueDays: 9999, criticality: 'ALTA', sector: 'A', tag: 'T-2' },
+    { equipmentId: 3, serviceType: 'hygienization', minutes: 90, overdueDays: 9999, criticality: 'ALTA', sector: 'A', tag: 'T-3' },
+  ];
+  const teams = [{ id: 1, capacityMinutes: 250, usedMinutes: 0 }];
+  const { assigned, unassigned, load } = planner.assignDayServices(services, teams);
+  assert.equal(assigned.length, 2); // 90 + 90 = 180 ≤ 250
   assert.equal(unassigned.length, 1);
-  assert.equal(unassigned[0].services[0].serviceType, 'hygienization');
-  assert.equal(teamLoad.get(1), 240);
+  assert.equal(unassigned[0].equipmentId, 3);
+  assert.equal(load.get(1), 180);
 });
 
-test('separa serviços de uma visita quando a combinada não cabe', () => {
-  const due = collectDue([equipment(1)], new Map(), new Set(), '2026-09-04');
-  const visits = buildVisits(due);
-  const teams = [{ id: 1, establishmentId: 1, capacityMinutes: 100, active: true }];
-  const { assigned, unassigned } = assignVisits(visits, teams);
-  // 110 min combinados não cabem em 100; o filtro (20 min) cabe sozinho.
-  assert.equal(assigned.length, 1);
-  assert.equal(assigned[0].visit.services[0].serviceType, 'filter_cleaning');
-  assert.equal(unassigned.length, 1);
-  assert.equal(unassigned[0].services[0].serviceType, 'hygienization');
+test('dailyServiceCapacity: número de serviços por dia conforme duração', () => {
+  const team480 = { capacityMinutes: 480 };
+  assert.equal(planner.dailyServiceCapacity(team480, 'hygienization'), 5); // 480/90
+  assert.equal(planner.dailyServiceCapacity(team480, 'filter_cleaning'), 50); // 480/9.6 → 50 filtros/dia por equipe
+  const team120 = { capacityMinutes: 120 };
+  assert.equal(planner.dailyServiceCapacity(team120, 'hygienization'), 1); // mínimo 1
 });
 
-test('ignora equipes de outro estabelecimento', () => {
-  const due = collectDue([equipment(1, 1)], new Map(), new Set(), '2026-09-04');
-  const visits = buildVisits(due);
-  const teams = [{ id: 5, establishmentId: 99, capacityMinutes: 480, active: true }];
-  const { assigned, unassigned } = assignVisits(visits, teams);
-  assert.equal(assigned.length, 0);
-  assert.equal(unassigned.length, 1);
+test('papéis: allowedServiceTypes respeita a regra de cada equipe', () => {
+  assert.deepEqual(allowedServiceTypes('filter'), ['filter_cleaning']);
+  assert.deepEqual(allowedServiceTypes('hygienization'), ['hygienization']);
+  assert.deepEqual(allowedServiceTypes('corrective'), ['hygienization']);
+  assert.deepEqual(allowedServiceTypes('general'), ['filter_cleaning', 'hygienization']);
+  assert.ok(TEAM_ROLE_LABELS.general);
+});
+
+test('dayServiceTypes: automático segue o papel; override restringe ou desativa o dia', () => {
+  const general = { id: 1, role: 'general', establishmentId: 1 };
+  const filterTeam = { id: 2, role: 'filter', establishmentId: 1 };
+  const hygieneTeam = { id: 3, role: 'hygienization', establishmentId: 1 };
+  const correctiveTeam = { id: 4, role: 'corrective', establishmentId: 1 };
+  assert.deepEqual(planner.dayServiceTypes(general, 'auto', new Set()), ['filter_cleaning', 'hygienization']);
+  assert.deepEqual(planner.dayServiceTypes(filterTeam, 'auto', new Set()), ['filter_cleaning']);
+  assert.deepEqual(planner.dayServiceTypes(hygieneTeam, 'auto', new Set()), ['hygienization']);
+  assert.deepEqual(planner.dayServiceTypes(correctiveTeam, 'auto', new Set(['1'])), [], 'corretiva aberta no hospital → nada');
+  assert.deepEqual(planner.dayServiceTypes(correctiveTeam, 'auto', new Set()), ['hygienization'], 'sem corretiva → higienização');
+  assert.deepEqual(planner.dayServiceTypes(filterTeam, 'hygienization', new Set()), ['hygienization'], 'override: equipe de filtro higieniza no dia');
+  assert.deepEqual(planner.dayServiceTypes(hygieneTeam, 'filter', new Set()), ['filter_cleaning'], 'override: equipe de higienização filtra no dia');
+  assert.deepEqual(planner.dayServiceTypes(general, 'disabled', new Set()), [], 'desativada → nada no dia');
+});
+
+test('nextWorkingDayKey: pula fim de semana (rolagem natural)', () => {
+  assert.equal(planner.nextWorkingDayKey('2026-09-04'), '2026-09-07'); // sex → seg
+  assert.equal(planner.nextWorkingDayKey('2026-09-07'), '2026-09-08');
+});
+
+test('nextWorkingDayKey: pula feriados/bloqueios na rolagem', () => {
+  const excluded = new Set(['2026-09-07']); // 07/09 feriado nacional
+  assert.equal(planner.nextWorkingDayKey('2026-09-04', excluded), '2026-09-08', 'sex → pula 07/09 (feriado) → 08/09');
+  assert.equal(planner.nextWorkingDayKey('2026-09-08', excluded), '2026-09-09');
+});
+
+test('buildMonthReservations: equipe bloqueada em uma data não recebe reserva nela', () => {
+  const candidates = [1, 2, 3].map((id) => ({ equipmentId: id, establishmentId: 1, sector: 'A', criticality: 'ALTA', tag: `T-${id}`, serviceType: 'hygienization', minutes: 90, overdueDays: 9999 }));
+  const workingDays = ['2026-09-07', '2026-09-08'];
+  const teams = [{ id: 10, perDay: 2, blockedDays: new Set(['2026-09-07']) }];
+  const { assigned, overflowByEstablishment } = planner.buildMonthReservations({ candidatesByEstablishment: new Map([[1, candidates]]), workingDays, teamsByEstablishment: new Map([[1, teams]]), existingByEstablishment: new Map() });
+  const dates = assigned.map((order) => order.scheduledFor);
+  assert.ok(!dates.includes('2026-09-07'), 'dia bloqueado não recebe reserva');
+  assert.equal(assigned.length, 2, 'dia livre comporta 2 (capacidade diária)');
+  assert.equal(overflowByEstablishment.get(1).length, 1, 'o que não couber vira overflow');
+});
+
+test('buildMonthReservations: excedente da reserva vai para o backup (equipe de filtro) nos últimos dias úteis', () => {
+  // 6 candidatas, primary comporta 2/dia × 2 dias = 4; as 2 restantes vão para
+  // a equipe de filtro (backup) apenas no último dia útil disponível.
+  const candidates = [1, 2, 3, 4, 5, 6].map((id) => ({ equipmentId: id, establishmentId: 1, sector: 'A', criticality: 'ALTA', tag: `T-${id}`, serviceType: 'hygienization', minutes: 90, overdueDays: 9999 }));
+  const workingDays = ['2026-09-07', '2026-09-08'];
+  const { assigned, overflowByEstablishment } = planner.buildMonthReservations({
+    candidatesByEstablishment: new Map([[1, candidates]]),
+    workingDays,
+    teamsByEstablishment: new Map([[1, { primary: [{ id: 10, perDay: 2 }], backup: [{ id: 11, perDay: 5 }] }]]),
+    existingByEstablishment: new Map(),
+  });
+  assert.equal(assigned.length, 6, 'tudo alocado: 4 na primary + 2 no backup');
+  const backupOrders = assigned.filter((order) => order.teamId === 11);
+  assert.equal(backupOrders.length, 2);
+  assert.ok(backupOrders.every((order) => order.scheduledFor === '2026-09-08'), 'backup só nos últimos dias úteis');
+  assert.equal(overflowByEstablishment.get(1).length, 0);
+});
+
+test('buildMonthReservations: backup respeita bloqueio e devolve overflow do que nem ele comporta', () => {
+  // 6 candidatas, primary comporta 2/dia × 1 dia = 2; backup comporta 2/dia × 1
+  // dia = 2; sobram 2 em overflow.
+  const candidates = [1, 2, 3, 4, 5, 6].map((id) => ({ equipmentId: id, establishmentId: 1, sector: 'A', criticality: 'ALTA', tag: `T-${id}`, serviceType: 'hygienization', minutes: 90, overdueDays: 9999 }));
+  const workingDays = ['2026-09-07'];
+  const { assigned, overflowByEstablishment } = planner.buildMonthReservations({
+    candidatesByEstablishment: new Map([[1, candidates]]),
+    workingDays,
+    teamsByEstablishment: new Map([[1, { primary: [{ id: 10, perDay: 2 }], backup: [{ id: 11, perDay: 2, blockedDays: new Set(['2026-09-07']) }] }]]),
+    existingByEstablishment: new Map(),
+  });
+  assert.equal(assigned.length, 2, 'backup bloqueado no único dia → nada alocado nele');
+  assert.equal(overflowByEstablishment.get(1).length, 4);
 });

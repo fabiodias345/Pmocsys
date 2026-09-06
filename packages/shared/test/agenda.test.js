@@ -9,6 +9,9 @@ const {
   daysOverdue,
   isWorkingDay,
   nextWorkingDay,
+  monthKey,
+  endOfMonthKey,
+  filterCleaningSuppressed,
 } = require('../src/domain');
 
 test('periodicidade do filtro é mensal para todas as máquinas', () => {
@@ -75,4 +78,23 @@ test('dias úteis ignoram fim de semana', () => {
 
 test('PERIODICITY_DAYS espelha as regras de negócio', () => {
   assert.deepEqual(PERIODICITY_DAYS.hygienization, { ALTA: 90, MEDIA: 180, BAIXA: 365 });
+});
+
+test('monthKey e endOfMonthKey delimitam o mês da data alvo', () => {
+  assert.equal(monthKey('2026-09-04'), '2026-09');
+  assert.equal(endOfMonthKey('2026-09-04'), '2026-09-30');
+  assert.equal(endOfMonthKey('2026-02-10'), '2026-02-28');
+});
+
+test('filtro é suprimido no mês da higienização (anti-duplicação)', () => {
+  // Nunca higienizada: 1ª higienização pendente → filtro aguarda.
+  assert.equal(filterCleaningSuppressed(null, 'ALTA', '2026-09-04'), true);
+  // Higienizada no próprio mês → sem filtro no mês.
+  assert.equal(filterCleaningSuppressed('2026-09-10', 'ALTA', '2026-09-04'), true);
+  // ALTA higienizada em 15/08 → próxima 13/11: setembro fica livre para o filtro.
+  assert.equal(filterCleaningSuppressed('2026-08-15', 'ALTA', '2026-09-04'), false);
+  // Em novembro (mês da próxima higienização) o filtro volta a ser suprimido.
+  assert.equal(filterCleaningSuppressed('2026-08-15', 'ALTA', '2026-11-06'), true);
+  // BAIXA (anual): filtro liberado nos meses entre higienizações.
+  assert.equal(filterCleaningSuppressed('2026-08-15', 'BAIXA', '2027-06-03'), false);
 });

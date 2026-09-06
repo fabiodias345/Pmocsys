@@ -1,17 +1,23 @@
 # ADR 0006: planejamento operacional e execução rastreável
 
+> Atualização em 06/09/2026: planejamento histórico parcialmente sucedido pelo
+> [ADR 0007](0007-agenda-operacional.md) e pelo [PRD](../../prd.md).
+> Agenda, clima, leitura assistida e preços já possuem código. Intervalos atuais:
+> filtro 30 dias; higienização ALTA 90, MEDIA 180 e BAIXA/ausente 365 dias.
+> APK e bloqueio financeiro por evidências seguem pendentes.
+
 - Status: planejado
 - Data: 2026-09-02
 
 ## Contexto
 
-O PMOCSYS possui 877 equipamentos cadastrados: 786 no HU e 91 no HE/HU. A próxima fase será desenvolvida em outra máquina e não será implementada neste ciclo.
+O PMOCSYS possui 877 equipamentos cadastrados: 786 no HU e 91 no AEHU. A próxima fase será desenvolvida em outra máquina e não será implementada neste ciclo.
 
 ## Diretrizes planejadas
 
 - O administrador gera às 8h uma proposta diária de serviços.
 - A proposta considera periodicidade, criticidade, histórico, setor e capacidade das equipes.
-- A Equipe 5 permanece dedicada ao HE/HU; apoio do HU exige aprovação administrativa.
+- A Equipe 5 permanece dedicada ao AEHU; apoio do HU exige aprovação administrativa.
 - A Equipe 1 e 2 atendem limpeza de filtros por setores fixos; Equipe 3 atua em preventivas e Equipe 4 em corretivas.
 - A mesma máquina não pode receber duas cobranças do mesmo tipo de serviço no mesmo ciclo mensal.
 - A IA apenas recomenda prioridades, rotas e redistribuições; o administrador aprova e libera a agenda.

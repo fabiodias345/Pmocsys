@@ -2,12 +2,12 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Empresas | PMOCSYS</title><link rel="stylesheet" href="./empresas.css">
+  <title>Empresas | PMOCSYS</title><link rel="stylesheet" href="./empresas.css"><link rel="stylesheet" href="./shared.css?v=3">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./dashboard.html"><span class="brand-mark">+</span><span><strong>PMOCSYS</strong><small>Gestão de manutenção HVAC</small></span></a>
-    <nav class="topnav" aria-label="Navegação principal"><a href="./dashboard.html">Visão geral</a><a href="./equipamentos.html">Equipamentos</a><a href="./ordens-servico-mockup.html">Ordens de serviço</a><a href="./agenda.html">Agenda operacional</a><a class="active" href="./empresas.html">Empresas</a><a href="#equipe">Equipe</a><a href="#relatorios">Relatórios</a><a href="#financeiro">Financeiro</a><a href="#documentacao">Documentação</a></nav>
+    <a class="brand" href="./dashboard.html">+ PMOCSYS</a>
+    <nav class="topnav" aria-label="Navegação principal"><a href="./dashboard.html">Visão geral</a><a href="./equipamentos.html">Equipamentos</a><a href="./ordens-servico-mockup.html">Ordens de serviço</a><a href="./agenda.html">Agenda operacional</a><a class="active" href="./empresas.html">Documentação</a><a href="./equipes.html">Equipes</a><a href="./usuarios.html" data-admin-only>Administradores</a><a href="#relatorios">Relatórios</a><a href="./pagamentos.html">Financeiro</a><a href="#documentacao">PMOC</a></nav>
     <div class="user"><span id="user-initial">U</span><span id="user-name">Usuário</span></div>
   </header>
   <main class="page">
@@ -39,9 +39,21 @@
           <label>Fiscal do contrato<input name="inspectorName"></label><label>E-mail do fiscal<input name="inspectorEmail" type="email"></label><label>Telefone do fiscal<input name="inspectorPhone"></label><label>Documento do contrato<input name="documentName" placeholder="Nome do arquivo, se houver"></label>
         </div>
       </section>
-      <p id="form-message" class="message" aria-live="polite"></p><div class="actions"><button type="reset" class="secondary">Limpar alterações</button><button type="submit" class="primary">Salvar cadastro</button></div>
+            <section class="card"><div class="card-head"><div><h2>Local de execução</h2><span>Hospital onde os serviços de climatização serão realizados.</span></div><b class="tag">HOSPITAL</b></div>
+        <div class="grid">
+          <label class="wide">Nome do estabelecimento *<input name="siteName" value="Hospital Universitário de Londrina" required></label><label>CNPJ principal / UEL<input name="siteDocument" value="78.640.489/0001-53"></label>
+          <label>E-mail do setor<input name="siteEmail" type="email" value="dmpe@uel.br"></label><label>Telefone geral<input name="sitePhone" value="(43) 3371-2000"></label>
+          <label class="wide">Logradouro<input name="siteAddressLine" value="Av. Robert Koch"></label><label>Número<input name="siteAddressNumber" value="60"></label><label>Bairro<input name="siteNeighborhood" value="Vila Operária"></label>
+          <label>Cidade<input name="siteCity" value="Londrina"></label><label>UF<input name="siteState" maxlength="2" value="PR"></label><label>CEP<input name="sitePostalCode" value="86038-440"></label>
+        </div>
+        <h3>Gestor e fiscais do contrato</h3><div class="grid">
+          <label>Gestor do contrato<input name="contractManagerName"></label><label>E-mail do gestor<input name="contractManagerEmail" type="email"></label><label>Telefone do gestor<input name="contractManagerPhone"></label>
+          <label>Fiscal 1<input name="inspector1Name"></label><label>E-mail do fiscal 1<input name="inspector1Email" type="email"></label><label>Telefone do fiscal 1<input name="inspector1Phone"></label>
+          <label>Fiscal 2<input name="inspector2Name"></label><label>E-mail do fiscal 2<input name="inspector2Email" type="email"></label><label>Telefone do fiscal 2<input name="inspector2Phone"></label>
+        </div>
+      </section><p id="form-message" class="message" aria-live="polite"></p><div class="actions"><button type="reset" class="secondary">Limpar alterações</button><button type="submit" class="primary">Salvar cadastro</button></div>
     </form>
   </main>
   <script src="./empresas.js"></script>
-</body>
+<script src="./access.js"></script></body>
 </html>

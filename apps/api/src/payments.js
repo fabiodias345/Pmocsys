@@ -1,0 +1,22 @@
+const { pool } = require('./db');
+const { financialAdmin, technicalAdmin } = require('./access');
+const TYPES = ['corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'movement'];
+const json = (response, status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, PUT, OPTIONS' }); response.end(JSON.stringify(body)); };
+async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
+async function handlePayments(request, response, user, url) {
+  if (!url.pathname.startsWith('/service-prices')) return false;
+  if (!financialAdmin(user)) return json(response, 403, { error: 'forbidden' });
+  if (request.method === 'GET' && url.pathname === '/service-prices') {
+    const result = await pool.query('SELECT id, service_type, unit_price, provider_name, active FROM service_prices WHERE company_id=$1 ORDER BY service_type', [user.companyId]);
+    return json(response, 200, { prices: result.rows });
+  }
+  if (!financialAdmin(user)) return json(response, 403, { error: 'forbidden' });
+  const match = url.pathname.match(/^\/service-prices\/(\d+)$/);
+  if (request.method !== 'PUT' || !match) return false;
+  const item = await body(request); const price = Number(item.unitPrice);
+  if (!TYPES.includes(String(item.serviceType)) || !Number.isFinite(price) || price < 0) return json(response, 400, { error: 'valid_price_required' });
+  const result = await pool.query('UPDATE service_prices SET service_type=$2, unit_price=$3, provider_name=$4, active=$5, updated_at=now() WHERE id=$1 AND company_id=$6 RETURNING id, service_type, unit_price, provider_name, active', [Number(match[1]), item.serviceType, price, String(item.providerName || '').trim() || null, item.active !== false, user.companyId]);
+  if (!result.rows[0]) return json(response, 404, { error: 'price_not_found' });
+  return json(response, 200, { price: result.rows[0] });
+}
+module.exports = { handlePayments, TYPES };

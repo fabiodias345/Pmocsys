@@ -1,67 +1,61 @@
 # PMOCSYS
 
-Sistema profissional para gestão de PMOC, independente do sistema legado em Apps Script.
+Sistema de gestão de climatização/PMOC hospitalar, independente do legado Apps Script.
 
-## Fase 0
+## Documentação
 
-Esta fase estabelece a base do produto: repositório, documentação, decisões arquiteturais,
-ambiente Docker com PostgreSQL e um backend mínimo verificável. Não há migração, IA, clima,
-Meta ou WhatsApp implementados nesta etapa.
+- [PRD atualizado](prd.md): requisitos, funcionalidades e pendências.
+- [Visão do projeto](MAIN/PROJECT.md): objetivos e arquitetura.
+- [Resumo operacional](resumo.md): acompanhamento.
+- [Decisões arquiteturais](docs/adr/): histórico.
+- [Regras da agenda](docs/regras-agenda-operacional.md): planejamento e equipes.
 
-## Princípios
+## Estado atual
 
-- código e documentação em português quando isso melhorar o contexto operacional;
-- serviços desacoplados e executáveis em Linux;
-- PostgreSQL como banco de dados alvo;
-- testes obrigatórios para regras, backend e saídas geradas;
-- evolução incremental, com arquivos pequenos e revisão por pull request;
-- o legado é referência de negócio, nunca dependência de execução.
+Interface web e API para autenticação, frota HU/HE, contratada, agenda preventiva,
+equipes, usuários administrativos, ordens e preços de serviços. Agenda com reserva
+mensal, modos diários, bloqueios de calendário, redistribuição e clima informativo.
+Leitura assistida por IA depende de configuração e homologação externa.
+
+APK, evidências obrigatórias, emissão de PMOC e faturamento completo permanecem pendentes.
+O PRD registra limites de implementação/homologação; a Fase 0 já foi superada.
 
 ## Estrutura
 
-```text
-PMOCSYS/
-├── apps/
-│   ├── api/                 # API HTTP e testes do backend
-│   └── web/                 # reservado para a interface web
-├── packages/
-│   └── shared/              # contratos e tipos compartilhados
-├── database/
-│   └── migrations/          # migrações PostgreSQL versionadas
-├── docs/
-│   ├── adr/                 # decisões arquiteturais
-│   └── operations/          # execução, backup e suporte
-├── infra/
-│   └── docker/              # artefatos de infraestrutura
-├── tests/
-│   └── outputs/             # fixtures e contratos de saídas
-├── MAIN/
-│   └── PROJECT.md           # visão, escopo e roadmap
-├── docker-compose.yml
-└── package.json
-```
+- `apps/api`: API HTTP Node.js e testes.
+- `apps/web`: HTML/CSS/JavaScript e servidor estático.
+- `packages/shared`: regras de domínio e calendário.
+- `database/migrations`: migrações PostgreSQL.
+- `docs`: ADRs, contratos e fontes da frota.
+- `scripts`: importação da frota.
 
 ## Execução local
 
-Requisitos: Docker Desktop e Node.js 20+.
+Requisitos: Node.js 20+ e Docker Desktop para o banco local.
 
 ```powershell
-npm test
+npm install
 docker compose up -d postgres
+$env:PORT = '3003'
 npm run api
 ```
 
-O endpoint de verificação fica em `http://localhost:3000/health`.
+Em outro terminal:
 
-## Fluxo de contribuição
+```powershell
+npm run web
+```
 
-1. criar uma branch curta a partir da branch principal;
-2. registrar mudanças de arquitetura em `docs/adr/` quando aplicável;
-3. adicionar testes junto da alteração;
-4. abrir pull request com escopo, evidências e impacto de migração;
-5. somente integrar após revisão e checks verdes.
+Web: `http://localhost:4173`. Health: `http://localhost:3003/health`.
+A API usa 3000 sem `PORT`, mas as telas atuais apontam para 3003.
+O Compose expõe PostgreSQL em 5434 por padrão. A API aceita `DATABASE_URL`;
+sem essa variável usa a configuração local padrão de `apps/api/src/db.js`.
+Migrações precisam ser aplicadas separadamente: Compose não cria o domínio automaticamente.
+Há duas migrações com prefixo `016`; identificar arquivos pelo nome completo.
 
-## Fora do escopo da Fase 0
+## Verificação e contribuição
 
-Não implementar ainda integração com Meta/WhatsApp, previsão climática, IA, autenticação
-completa, emissão de PMOC, migração de dados do Apps Script ou telas de negócio.
+`npm test` executa os testes existentes. Para mudanças pontuais, usar
+`node --test <arquivos afetados>` e smoke HTTP quando pertinente.
+Preservar arquitetura, permissões, separação por empresa e histórico concluído.
+Atualizar PRD e ADRs junto de mudanças de requisitos; não versionar segredos.

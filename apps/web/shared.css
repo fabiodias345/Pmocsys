@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: #f6f8f7; color: #17231f; font-family: Arial, sans-serif; }
+.topbar { min-height: 120px; display: flex; align-items: center; gap: 28px; padding: 24px 36px 0; background: #fff; border-bottom: 1px solid #dce5df; }
+.topbar .brand { display: block; min-width: 270px; color: #154a38; font-size: 21px; font-weight: 700; text-decoration: none; }
+.topbar .brand-mark, .topbar .brand small { display: none; }
+.topnav { display: flex; align-self: stretch; align-items: center; gap: 26px; flex: 1; white-space: nowrap; }
+.topnav a { height: 100%; display: flex; align-items: center; border-bottom: 3px solid transparent; color: #53635c; font-size: 14px; text-decoration: none; }
+.topnav a.active, .topnav a:hover { color: #175f48; border-color: #175f48; }
+.topbar .user { border: 0; color: #31433b; font-size: 14px; }
+.topbar .user span:first-child { display: none; }
+@media (max-width: 1200px) { .topbar { gap: 12px; padding-left: 20px; padding-right: 20px; } .topbar .brand { min-width: 210px; } .topnav { gap: 11px; } .topnav a { font-size: 12px; } }
+@media (max-width: 900px) { .topbar { min-height: 0; flex-wrap: wrap; padding-top: 14px; } .topnav { order: 3; flex-basis: 100%; height: 40px; overflow: auto; } }
+
+/* Baseline visual da Visão geral */
+body, body button, body input, body select, body textarea {
+  font-family: Arial, sans-serif !important;
+}
+
+.page-head h1 { color: #164b38; font-size: 33px !important; }
+.page-head p { color: #778780; font-size: 10px !important; letter-spacing: 1.8px !important; font-weight: 700; }
+.page-head span { color: #617069; font-size: 14px !important; }
+.primary, .secondary, .export, .row-action, .clear { font-family: Arial, sans-serif !important; }
+.table-title h2, .card h2, .equipment-panel h2 { font-size: 18px !important; }
+th { font-size: 10px !important; }
+td { font-size: 13px !important; }
+/* Escala desktop idêntica à regra final da Visão geral */
+@media (min-width: 901px) {
+  .topbar { min-height: 104px !important; height: 104px !important; padding: 12px 48px 0 !important; gap: 34px !important; }
+  .topbar .brand { min-width: 300px !important; font-size: 20px !important; }
+  .topbar .topnav { gap: 32px !important; }
+  .topbar .topnav a { font-size: 17px !important; font-weight: 600 !important; }
+  .topbar .user { font-size: 15px !important; }
+  .page { padding: 28px 36px 48px !important; }
+  .page-head { margin-bottom: 20px !important; }
+  .page-head h1 { margin: 4px 0 0 !important; font-size: 33px !important; }
+  .page-head p { font-size: 12px !important; }
+  .page-head span { font-size: 17px !important; }
+  .page .card, .page .stat, .page .summary article { font-size: 19px !important; }
+  .page .card strong, .page .stat strong, .page .summary strong { font-size: 48px !important; }
+  .page h2, .page .table-title h2, .page .team-head h3 { font-size: 23px !important; }
+  .page th { font-size: 13px !important; }
+  .page td, .page .order-item .order-main b { font-size: 17px !important; }
+  .page td small, .page .order-item .order-main small, .page .stat small, .page .stat em { font-size: 13px !important; }
+  .page .tag, .page .badge, .page .status, .page .open { font-size: 13px !important; }
+  .page .primary, .page .secondary, .page .clear, .page .export, .page .row-action { font-size: 15px !important; }
+  .page label, .page input, .page select, .page textarea { font-size: 15px !important; }
+}

@@ -1,8 +1,24 @@
 .agenda-toolbar{display:flex;align-items:end;gap:16px;margin-bottom:18px;padding:18px 20px;border:1px solid #dce5df;background:#fff;flex-wrap:wrap}
+/* Previsão do tempo básica no cabeçalho (ao lado de "Agenda operacional") */
+.page-title-group{display:flex;align-items:end;gap:26px;min-width:0}
+.weather-mini{display:flex;align-items:center;gap:9px;padding:8px 14px;border:1px solid #dce5df;border-radius:8px;background:#fff;color:#263a31;font-size:13px;white-space:nowrap}
+.weather-mini[hidden]{display:none}
+.page-head .weather-mini .weather-icon{display:inline-block;margin:0;color:inherit;font-size:20px;line-height:1}
+.page-head .weather-mini .weather-text{display:grid;gap:2px;margin:0;color:#263a31;font-size:13px;line-height:1.15}
+.page-head .weather-mini .weather-text b{display:block;margin:0;color:#174d3a;font-size:13px}
+.page-head .weather-mini .weather-text small{display:block;margin:0;color:#728078;font-size:11px}
+.page-head .weather-mini .weather-text small.rain{color:#2a6ca8}
 .agenda-toolbar label{display:grid;gap:6px;color:#687870;font-size:12px;font-weight:bold}
 .agenda-toolbar select,.agenda-toolbar input{border:1px solid #ccd9d2;border-radius:6px;background:#fff;padding:12px 13px;color:#263a31;font:inherit;font-size:14px;min-width:220px}
 .agenda-summary{display:flex;gap:22px;margin-left:auto;align-items:center;color:#63736b;font-size:14px}
 .agenda-summary strong{color:#174d3a;font-size:17px}
+.team-modes{display:flex;align-items:end;gap:10px;margin-bottom:18px;padding:12px 20px;border:1px solid #dce5df;border-left:5px solid #175f48;background:#fff;flex-wrap:wrap}
+.team-modes[hidden]{display:none}
+.team-modes-title{color:#687870;font-size:12px;font-weight:bold;margin:0 4px 16px 0}
+.team-mode{display:grid;gap:4px;color:#687870;font-size:11px;font-weight:bold}
+.team-mode select{border:1px solid #ccd9d2;border-radius:6px;padding:7px 8px;font:inherit;font-size:13px;background:#fff;color:#263a31;min-width:160px}
+.team-mode select.mode-non-auto{border-color:#c67b20;background:#fff8ea}
+.team-mode select.mode-disabled{border-color:#a53c22;background:#fff5f2}
 .agenda-alert{margin-bottom:18px;padding:16px 20px;border:1px solid #e3b44c;border-left:5px solid #c67b20;background:#fff8ea;color:#7a5412;border-radius:6px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .agenda-alert strong{color:#9e6118}
 .agenda-alert .alert-actions{margin-left:auto;display:flex;gap:10px;align-items:center}
@@ -25,6 +41,11 @@
 .order-item .badge{white-space:nowrap}
 .order-item .conclude{margin-left:6px;border:0;border-radius:6px;padding:8px 12px;background:#175f48;color:#fff;font:inherit;font-size:12px;font-weight:bold;cursor:pointer;white-space:nowrap}
 .order-item .conclude:hover{background:#0f4a37}
+.danger-button{border:1px solid #e0b7a8;background:#fff5f2;color:#a53c22}
+.danger-button:hover{background:#fde8e1}
+.order-item .remove{margin-left:6px;border:1px solid #e0b7a8;border-radius:6px;padding:8px 10px;background:#fff5f2;color:#a53c22;font:inherit;font-size:12px;font-weight:bold;cursor:pointer;white-space:nowrap}
+.order-item .remove:hover{background:#fde8e1}
+.head-actions .danger-button{padding:10px 14px;font-size:13px}
 .order-item.done .order-main b{color:#4f8258;text-decoration:line-through}
 .agenda-panel{border:1px solid #dce5df;background:#fff}
 .agenda-panel .table-wrap{max-height:420px;overflow:auto}
@@ -32,4 +53,15 @@
 .classify-save{border:0;border-radius:6px;padding:8px 12px;background:#175f48;color:#fff;font:inherit;font-size:12px;font-weight:bold;cursor:pointer;margin-left:6px}
 .agenda-note{margin-top:16px;padding:14px 18px;border:1px solid #dce5df;border-radius:8px;background:#fff;color:#617069;font-size:13px}
 .agenda-note strong{color:#174d3a}
+.block-form{display:flex;align-items:end;gap:8px;margin:0 4px 10px 0}
+.block-form input{border:1px solid #ccd9d2;border-radius:6px;padding:8px 10px;font:inherit;font-size:13px;background:#fff;color:#263a31}
+.block-form input[type=text]{min-width:260px}
+.block-form .primary{padding:9px 14px;font-size:13px;border:0;border-radius:6px;background:#175f48;color:#fff;font-weight:bold;cursor:pointer}
+.block-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;width:100%}
+.block-list li{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid #e3d8c0;border-radius:6px;background:#fffaf0;color:#7a5a12;font-size:13px}
+.block-list li.holiday{background:#f2f6f3;border-color:#dce5df;color:#617069}
+.block-list li b{min-width:96px}
+.block-list li span{flex:1}
+.block-list li small{color:#9b7a2d;font-size:11px}
+.block-list .remove{margin-left:auto;border:1px solid #e0b7a8;border-radius:5px;padding:5px 9px;background:#fff5f2;color:#a53c22;font:inherit;font-size:12px;cursor:pointer}
 @media(max-width:900px){.agenda-summary{margin-left:0;flex-wrap:wrap;gap:12px}.agenda-teams{grid-template-columns:1fr}}

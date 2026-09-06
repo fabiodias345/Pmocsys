@@ -12,7 +12,10 @@ const SERVICE_LABELS = Object.freeze({
   filter_cleaning: 'Limpeza de filtro',
   hygienization: 'Higienização',
 });
-const SERVICE_DURATION_MINUTES = Object.freeze({ filter_cleaning: 20, hygienization: 90 });
+// Duração média por serviço (min). Filtro: 9.6 min → 50/dia por equipe de
+// filtro com jornada de 480 min → 100 filtros/dia com as duas equipes do HU
+// (regra operacional aprovada). Higienização: 90 min → 5/dia por equipe.
+const SERVICE_DURATION_MINUTES = Object.freeze({ filter_cleaning: 9.6, hygienization: 90 });
 const WORKDAY_MINUTES = 480;
 const CRITICALITIES = Object.freeze(['ALTA', 'MEDIA', 'BAIXA']);
 const PERIODICITY_DAYS = Object.freeze({
@@ -87,6 +90,31 @@ function daysOverdue(lastCompletedAt, serviceType, criticality, targetDate) {
   return Math.max(0, diff);
 }
 
+// Chave do mês (YYYY-MM) a partir de uma data ou chave de data.
+function monthKey(value) {
+  return toDateKey(value).slice(0, 7);
+}
+
+// Último dia do mês da chave de data (YYYY-MM-DD).
+function endOfMonthKey(dateKey) {
+  const value = new Date(`${dateKey}T00:00:00Z`);
+  const year = value.getUTCFullYear();
+  const month = value.getUTCMonth() + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+}
+
+// Regra anti-duplicação: no mês em que a máquina tem higienização (vence no
+// mês, já venceu ou foi higienizada no próprio mês), a limpeza de filtro é
+// dispensada — evita limpar 2x a mesma máquina no mesmo mês e pagar 2x.
+function filterCleaningSuppressed(lastHygieneAt, criticality, targetDate) {
+  const target = monthKey(targetDate);
+  if (lastHygieneAt && monthKey(lastHygieneAt) === target) return true; // já higienizada neste mês
+  const nextHygiene = computeNextDue(lastHygieneAt, 'hygienization', criticality); // null = nunca higienizada
+  if (nextHygiene === null) return true; // primeira higienização pendente → filtro aguarda
+  return monthKey(nextHygiene) <= target; // higienização vence neste mês (ou venceu e segue pendente)
+}
+
 function createServiceOrder(input) {
   if (!input || !Number.isInteger(input.unitId) || input.unitId <= 0) {
     throw new TypeError('unitId invalido');
@@ -121,5 +149,8 @@ module.exports = {
   computeNextDue,
   isDue,
   daysOverdue,
+  monthKey,
+  endOfMonthKey,
+  filterCleaningSuppressed,
   createServiceOrder,
 };

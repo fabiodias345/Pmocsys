@@ -1,0 +1,12 @@
+.rule { margin-bottom: 22px; padding: 14px 16px; border: 1px solid #bcd9cc; border-left: 4px solid #14755a; border-radius: 5px; background: #f1f8f4; color: #29483b; }
+.team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; }
+.team-card { padding: 20px; border: 1px solid #d9e4dd; border-radius: 6px; background: #fff; box-shadow: 0 2px 6px rgba(22,75,56,.05); }
+.team-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #e3ebe6; }
+.team-head h2 { margin: 0; color: #164b38; font-size: 20px; }.team-head p { margin: 5px 0 0; color: #667970; font-size: 13px; }
+.status { display: inline-block; padding: 5px 8px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; }.status.ready { color: #075d43; background: #dff3e9; }.status.blocked { color: #9e350c; background: #fff0e6; }
+.member { padding: 15px 0 8px; }.member + .member { border-top: 1px solid #edf1ee; }.member h3 { margin: 0; font-size: 11px; color: #64766e; text-transform: uppercase; letter-spacing: .6px; }.member p { margin: 6px 0; color: #17231f; }.member small { color: #65756e; }
+.cert-list { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 12px 0; }.cert { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px; border: 1px solid #dfe7e2; border-radius: 4px; font-size: 12px; }.cert button { border: 0; background: transparent; color: #17654e; text-decoration: underline; cursor: pointer; font-size: 12px; }.cert.expired, .cert.missing { border-color: #f0b89d; background: #fff6f1; }.cert.expires_30 { border-color: #f0c466; background: #fff9e9; }.cert.expires_90 { border-color: #e2d494; background: #fffdf0; }
+.compose { width: 100%; margin-top: 8px; }.form-grid small { display: block; margin-top: 5px; color: #6e7e76; font-size: 11px; }
+@media (max-width: 600px) { .team-grid { grid-template-columns: 1fr; }.team-head { display: block; }.team-head .status { margin-top: 10px; } }
+
+.team-actions { display:flex; gap:8px; margin-top:12px; } .team-actions button { flex:1; } .danger { color:#9d3108 !important; border-color:#e7b6a2 !important; background:#fff8f5 !important; } .member-actions { display:flex; gap:10px; margin-top:8px; } .link-button { border:0; padding:0; background:transparent; color:#17654e; cursor:pointer; text-decoration:underline; font-size:12px; } .link-button.danger { background:transparent !important; border:0 !important; }

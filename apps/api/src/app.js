@@ -1,8 +1,9 @@
 const { pool } = require('./db');
 const { hashPassword, verifyPassword, signToken, verifyToken } = require('./security');
+const { technicalAdmin, webAdmin } = require('./access');
 
 function json(response, status, body) {
-  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS' });
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 
@@ -22,7 +23,7 @@ function nullable(value) {
   return normalized || null;
 }
 
-function isAdmin(user) { return user.role === 'admin'; }
+function isAdmin(user) { return technicalAdmin(user); }
 
 function equipmentInput(body) {
   return {
@@ -68,16 +69,18 @@ async function handle(request, response) {
         throw error;
       } finally { client.release(); }
     }
-    if (request.method === 'POST' && url.pathname === '/auth/login') {
+    if (request.method === 'POST' && (url.pathname === '/auth/login' || url.pathname === '/auth/web-login')) {
       const body = await readBody(request);
       const result = await pool.query('SELECT u.id, u.company_id, u.full_name, u.email, u.role, u.password_hash, u.establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM users u LEFT JOIN establishments e ON e.id = u.establishment_id WHERE u.email = $1 AND u.active = true', [String(body.email || '').toLowerCase()]);
       const user = result.rows[0];
       if (!user || !verifyPassword(String(body.password || ''), user.password_hash)) return json(response, 401, { error: 'invalid_credentials' });
+      if (url.pathname === '/auth/web-login' && !webAdmin(user)) return json(response, 403, { error: 'web_access_not_allowed' });
       const account = accountFromUser(user);
       return json(response, 200, { user: account, token: signToken({ userId: user.id, companyId: user.company_id, role: user.role, establishmentId: user.establishment_id }) });
     }
     const user = authUser(request);
     if (!user && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 401, { error: 'unauthorized' });
+    if (user && !technicalAdmin(user) && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 403, { error: 'forbidden' });
     if (url.pathname === '/clients' && ['GET', 'POST'].includes(request.method)) {
       if (request.method === 'GET') {
         const result = await pool.query('SELECT id, name, document, email, phone, active, created_at FROM clients WHERE company_id = $1 ORDER BY id', [user.companyId]);

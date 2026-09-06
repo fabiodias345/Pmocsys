@@ -14,7 +14,7 @@ function parseJson(content) {
 }
 
 function prompt() {
-  return `Leia a solicitação de serviço da Universidade Estadual de Londrina nesta imagem. Retorne SOMENTE JSON válido, sem markdown, usando exatamente estas chaves: requestNumber, requestDate (YYYY-MM-DD), priority (low|normal|high|urgent), requestingOrg, requesterName, requesterContact, requesterEmail, executionLocation, serviceCode, serviceDescription, situation, paymentMode, budgetClassification, standardUnit, quantity, estimatedValue, teamName, technicianName, technicianPhone. Não invente valores: use null quando não estiver legível ou não existir. priority deve traduzir NORMAL para normal, ALTA para high, URGENTE para urgent e BAIXA para low.`;
+  return 'Read the UEL service request image. Return ONLY valid JSON, with exactly these keys: requestNumber, requestDate (YYYY-MM-DD), priority (low|normal|high|urgent), requestingOrg, requesterName, requesterContact, requesterEmail, executionLocation, serviceCode, serviceDescription, situation, paymentMode, budgetClassification, standardUnit, quantity, estimatedValue, teamName, technicianName, technicianPhone. Never invent values: use null when absent or unreadable. IMPORTANT: serviceDescription must copy fully and exclusively the text after the label Descricao:. Do not use, summarize, or repeat the text from the line Servico: in serviceDescription. Preserve the complete description, including all paragraphs. serviceCode is only the numeric code from Servico:. situation must come only from the field Serv.Local and be Sim or Nao. Map NORMAL to normal, ALTA to high, URGENTE to urgent, and BAIXA to low.';
 }
 
 async function parseServiceOrder(request, response, user) {

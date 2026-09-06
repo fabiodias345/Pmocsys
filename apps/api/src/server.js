@@ -4,17 +4,25 @@ const { handleServiceOrders } = require('./service-orders');
 const { parseServiceOrder } = require('./service-order-ai');
 const { handleAgenda } = require('./agenda');
 const { handleCompanyProfile } = require('./company-profile');
+const { handleTeamManagement } = require('./team-management');
 const { verifyToken } = require('./security');
+const { handleAdminUsers } = require('./admin-users');
+const { handlePayments } = require('./payments');
+const { fullAdmin, technicalAdmin } = require('./access');
 
 function serviceOrderUser(request) { const header = request.headers.authorization || ''; return verifyToken(header.startsWith('Bearer ') ? header.slice(7) : null); }
+function forbidden(response) { response.writeHead(403, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173' }); response.end(JSON.stringify({ error: 'forbidden' })); }
 function unauthorized(response) { response.writeHead(401, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173' }); response.end(JSON.stringify({ error: 'unauthorized' })); }
 
 function createServer() {
   return http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
-    if (url.pathname === '/service-orders/parse' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); return parseServiceOrder(request, response, user); }
+    if (url.pathname.startsWith('/service-prices') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); const handled = await handlePayments(request, response, user, url); if (handled !== false) return handled; }
+    if (url.pathname === '/admin-users' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); const handled = await handleAdminUsers(request, response, user, url); if (handled !== false) return handled; }
+    if (url.pathname === '/service-orders/parse' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); if (!technicalAdmin(user)) return forbidden(response); return parseServiceOrder(request, response, user); }
     if (url.pathname === '/company-profile' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); return handleCompanyProfile(request, response, user, url); }
     if (url.pathname === '/service-orders' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); const handled = await handleServiceOrders(request, response, user, url); if (handled !== false) return handled; }
+    if ((url.pathname === '/team-management' || url.pathname === '/technicians' || url.pathname.startsWith('/assistants') || url.pathname.match(/^\/teams\/\d+(?:\/composition)?$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); const handled = await handleTeamManagement(request, response, user, url); if (handled !== false) return handled; }
     if ((url.pathname === '/teams' || url.pathname.startsWith('/teams/') || url.pathname.startsWith('/agenda') || url.pathname.match(/^\/users\/\d+\/team$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(response); const handled = await handleAgenda(request, response, user, url); if (handled !== false) return handled; }
     return handle(request, response);
   });

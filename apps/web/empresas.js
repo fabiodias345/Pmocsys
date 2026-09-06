@@ -48,7 +48,7 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!token) return setMessage('Faça login para salvar o cadastro.');
   const values = Object.fromEntries(new FormData(form));
-  const company = Object.fromEntries(Object.entries(values).filter(([key]) => !['processNumber', 'contractNumber', 'contractingBody', 'startsOn', 'endsOn', 'contractValue', 'objectSummary', 'inspectorName', 'inspectorEmail', 'inspectorPhone', 'documentName'].includes(key)));
+  const company = Object.fromEntries(Object.entries(values).filter(([key]) => !['processNumber', 'contractNumber', 'contractingBody', 'startsOn', 'endsOn', 'contractValue', 'objectSummary', 'inspectorName', 'inspectorEmail', 'inspectorPhone', 'documentName', 'siteName', 'siteDocument', 'siteEmail', 'sitePhone', 'siteAddressLine', 'siteAddressNumber', 'siteNeighborhood', 'siteCity', 'siteState', 'sitePostalCode', 'contractManagerName', 'contractManagerEmail', 'contractManagerPhone', 'inspector1Name', 'inspector1Email', 'inspector1Phone', 'inspector2Name', 'inspector2Email', 'inspector2Phone'].includes(key)));
   const contract = Object.fromEntries(Object.entries(values).filter(([key]) => !(key in company)));
   try {
     setMessage('Salvando...');
