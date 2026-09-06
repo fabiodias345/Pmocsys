@@ -1,6 +1,8 @@
 const { pool } = require('./db');
 const { hashPassword, verifyPassword, signToken, verifyToken } = require('./security');
 const { technicalAdmin, webAdmin } = require('./access');
+const crypto = require('node:crypto');
+const { sendVerificationEmail } = require('./verification-email');
 
 function json(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
@@ -52,17 +54,26 @@ async function handle(request, response) {
       await pool.query('SELECT 1');
       return json(response, 200, { service: 'pmocsys-api', status: 'ok' });
     }
+    if (request.method === 'GET' && url.pathname === '/auth/verify-email') {
+      const tokenHash = crypto.createHash('sha256').update(url.searchParams.get('token') || '').digest('hex');
+      const result = await pool.query('UPDATE users SET active = true, email_verified_at = now(), email_verification_token_hash = NULL, email_verification_expires_at = NULL WHERE email_verification_token_hash = $1 AND email_verification_expires_at > now() RETURNING id, email', [tokenHash]);
+      if (!result.rows[0]) return json(response, 400, { error: 'invalid_or_expired_verification' });
+      return json(response, 200, { verified: true, email: result.rows[0].email });
+    }
     if (request.method === 'POST' && url.pathname === '/auth/register') {
       const body = await readBody(request);
-      if (!body.companyName || !body.name || !body.email || !body.password || body.password.length < 8) return json(response, 400, { error: 'invalid_registration' });
+      const registrationEmail = String(body.email || '').trim().toLowerCase();
+      if (!body.companyName || !body.name || !/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@uel\.br$/.test(registrationEmail) || !body.password || body.password.length < 8) return json(response, 400, { error: 'institutional_email_required' });
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         const company = await client.query('INSERT INTO companies (legal_name, document) VALUES ($1, $2) RETURNING id', [body.companyName, body.document || `pending-${Date.now()}`]);
-        const user = await client.query('INSERT INTO users (company_id, full_name, email, role, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id, company_id, full_name, email, role', [company.rows[0].id, body.name, body.email.toLowerCase(), 'admin', hashPassword(body.password)]);
+        const token = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+        const user = await client.query("INSERT INTO users (company_id, full_name, email, role, password_hash, active, email_verification_token_hash, email_verification_expires_at) VALUES ($1, $2, $3, $4, $5, false, $6, now() + interval '24 hours') RETURNING id, company_id, full_name, email, role", [company.rows[0].id, body.name, registrationEmail, 'admin', hashPassword(body.password), tokenHash]);
         await client.query('COMMIT');
-        const account = user.rows[0];
-        return json(response, 201, { user: account, token: signToken({ userId: account.id, companyId: account.company_id, role: account.role }) });
+        await sendVerificationEmail(user.rows[0].email, user.rows[0].full_name, token);
+        return json(response, 201, { user: user.rows[0], verification_required: true });
       } catch (error) {
         await client.query('ROLLBACK');
         if (error.code === '23505') return json(response, 409, { error: 'account_already_exists' });
@@ -71,9 +82,10 @@ async function handle(request, response) {
     }
     if (request.method === 'POST' && (url.pathname === '/auth/login' || url.pathname === '/auth/web-login')) {
       const body = await readBody(request);
-      const result = await pool.query('SELECT u.id, u.company_id, u.full_name, u.email, u.role, u.password_hash, u.establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM users u LEFT JOIN establishments e ON e.id = u.establishment_id WHERE u.email = $1 AND u.active = true', [String(body.email || '').toLowerCase()]);
+      const result = await pool.query('SELECT u.id, u.company_id, u.full_name, u.email, u.role, u.password_hash, u.email_verified_at, u.establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM users u LEFT JOIN establishments e ON e.id = u.establishment_id WHERE u.email = $1 AND u.active = true', [String(body.email || '').toLowerCase()]);
       const user = result.rows[0];
       if (!user || !verifyPassword(String(body.password || ''), user.password_hash)) return json(response, 401, { error: 'invalid_credentials' });
+      if (!user.email_verified_at) return json(response, 403, { error: 'email_not_verified' });
       if (url.pathname === '/auth/web-login' && !webAdmin(user)) return json(response, 403, { error: 'web_access_not_allowed' });
       const account = accountFromUser(user);
       return json(response, 200, { user: account, token: signToken({ userId: user.id, companyId: user.company_id, role: user.role, establishmentId: user.establishment_id }) });
