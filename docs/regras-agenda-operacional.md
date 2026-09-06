@@ -41,8 +41,15 @@
 | 4 | HU | corrective | **Exclusiva de manuten&ccedil;&atilde;o corretiva**; higieniza&ccedil;&atilde;o apenas se n&atilde;o houver corretiva aberta; nunca limpeza de filtro |
 | 5 | HE | general | Faz tudo no HE, em **fases**: 1&ordm; as higieniza&ccedil;&otilde;es do m&ecirc;s, 2&ordm; as limpezas de filtro |
 
-- **[proposta]** Equipe 4 entra na higieniza&ccedil;&atilde;o apenas quando n&atilde;o houver **nenhuma**
+- Equipe 4 entra na higieniza&ccedil;&atilde;o apenas quando n&atilde;o houver **nenhuma**
   ordem corretiva aberta no hospital naquele dia (n&atilde;o basta n&atilde;o ter corretiva dela).
+- **Gatilho de prioridade (em tempo real):** quando entra uma O.S. corretiva
+  (ex.: ar do centro cir&uacute;rgico para), ela &eacute; atribu&iacute;da &agrave; Equipe 4 e as
+  higieniza&ccedil;&otilde;es abertas dela s&atilde;o canceladas **na hora** — as m&aacute;quinas voltam
+  &agrave; fila (pr&oacute;ximo dia &uacute;til, sem equipe) e s&atilde;o redistribu&iacute;das na pr&oacute;xima
+  gera&ccedil;&atilde;o (Equipe 3 primeiro, backup nas equipes 1&ndash;2 nos &uacute;ltimos dias &uacute;teis).
+  N&atilde;o &eacute; preciso regenerar a agenda; ao fechar a &uacute;ltima corretiva, a Equipe 4
+  volta a ser eleg&iacute;vel automaticamente.
 
 ## 4. Planejamento mensal (reserva das higieniza&ccedil;&otilde;es do m&ecirc;s)
 

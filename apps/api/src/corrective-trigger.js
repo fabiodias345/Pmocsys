@@ -1,41 +1,18 @@
 // Gatilho de prioridade corretiva (regra do negócio): a equipe de papel
 // 'corrective' (Equipe 4) é prioridade de manutenção corretiva. Quando entra
 // uma O.S. corretiva num estabelecimento, ela é atribuída à equipe e as
-// higienizações preventivas abertas dela são CANCELADAS NA HORA (rolando as
-// máquinas para o próximo dia útil, onde outra equipe pode absorver na próxima
-// geração) — sem esperar o admin regenerar a agenda. Quando a última corretiva
+// higienizações preventivas abertas dela são CANCELADAS NA HORA (as máquinas
+// voltam à fila de candidatos e a próxima geração as redistribui com as regras
+// do mês) — sem esperar o admin regenerar a agenda. Quando a última corretiva
 // fecha, o caminho inverso acontece naturalmente: a equipe volta a ser
 // elegível na próxima geração (correctiveBusy deixa de conter o estabelecimento).
 const { pool } = require('./db');
-const { nextWorkingDayKey } = require('./planner');
-const { addDays, isWorkingDay } = require('../../../packages/shared/src/domain');
-const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
-
-// Dias bloqueados (feriados + bloqueios da empresa) a partir de uma data, para
-// a rolagem usar o próximo dia realmente útil.
-async function blockedKeysFrom(companyId, fromDate) {
-  const year = Number(fromDate.slice(0, 4));
-  const keys = nationalHolidaySet([year, year + 1]);
-  const result = await pool.query(`SELECT to_char(date, 'YYYY-MM-DD') AS d FROM non_working_days WHERE company_id = $1`, [companyId]);
-  for (const row of result.rows) keys.add(row.d);
-  return keys;
-}
-
-async function nextWorkingDay(companyId, fromDate) {
-  const keys = await blockedKeysFrom(companyId, fromDate);
-  let day = fromDate;
-  while (!isWorkingDay(day) || keys.has(day)) day = addDays(day, 1);
-  return day;
-}
 
 // Chamado quando uma O.S. corretiva é criada (ou reaberta) num estabelecimento.
 // 1. Atribui a O.S. à equipe corrective do estabelecimento (team_name como
 //    fallback legível).
-// 2. Cancela as higienizações preventivas abertas dessa equipe — do dia da O.S.
-//    em diante (passado/concluído não se mexe) — rolando a MÁQUINA para o
-//    próximo dia útil: ela volta a ser elegível na próxima geração (Equipe 3
-//    absorve quando couber). Idempotente: só rola quem ainda está no dia de
-//    origem com a equipe corrective.
+// 2. Remove as higienizações preventivas abertas dessa equipe (somente status
+//    aberto — concluídas/pagas não se mexem, é histórico de faturamento).
 async function onCorrectiveOrderCreated({ companyId, serviceOrderId, establishmentId }) {
   if (!establishmentId) return { assigned: false, rolledOrders: 0 };
   const client = await pool.connect();
@@ -54,13 +31,13 @@ async function onCorrectiveOrderCreated({ companyId, serviceOrderId, establishme
       WHERE t.company_id = $1 AND t.establishment_id = $2 AND t.role = 'corrective'
         AND ag.service_type = 'hygienization' AND ag.status IN ('planned', 'scheduled', 'in_progress')
       ORDER BY ag.scheduled_for`, [companyId, establishmentId])).rows;
-    // Rolagem: máquina volta para o próximo dia útil SEM equipe (fila de
-    // reserva) — a próxima geração distribui de novo com as regras do mês
-    // (Equipe 3 primeiro, backup nos últimos dias, sem duplicar).
+    // Cancela (remove) as ordens preventivas abertas da equipe: as máquinas
+    // voltam à fila de candidatos da reserva mensal e a próxima geração as
+    // redistribui com as regras do mês (Equipe 3 primeiro, backup das equipes
+    // 1–2 nos últimos dias úteis, sem duplicar e sem órfãs).
     let rolled = 0;
     for (const row of open) {
-      const nextDay = await nextWorkingDay(companyId, row.day);
-      await client.query(`UPDATE agenda_services SET team_id = NULL, scheduled_for = $2, status = 'planned' WHERE id = $1`, [row.id, nextDay]);
+      await client.query(`DELETE FROM agenda_services WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress')`, [row.id]);
       rolled++;
     }
     await client.query('COMMIT');

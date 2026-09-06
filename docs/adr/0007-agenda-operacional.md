@@ -53,6 +53,7 @@ Equipamentos sem criticidade s&atilde;o tratados como BAIXA na agenda (higieniza
 - `agenda_services`: servi&ccedil;os preventivos, com equipe, situa&ccedil;&atilde;o e datas de execu&ccedil;&atilde;o.
 - `agenda_alerts`: alertas de apoio entre estabelecimentos.
 - `service_orders`: exclusivamente para manuten&ccedil;&atilde;o corretiva.
+- Gatilho de prioridade corretiva (`corrective-trigger.js`): ao cadastrar uma O.S. corretiva (`POST /service-orders` com `serviceType: 'corrective'`), ela &eacute; atribu&iacute;da &agrave; equipe `corrective` do estabelecimento (preenche `team_name`) e as higieniza&ccedil;&otilde;es preventivas abertas dessa equipe s&atilde;o canceladas **na hora** (ficam `planned` sem equipe no pr&oacute;ximo dia &uacute;til, voltando &agrave; fila de reserva) — sem esperar regenerar a agenda. Quando a &uacute;ltima corretiva fecha, a equipe volta a ser eleg&iacute;vel na pr&oacute;xima gera&ccedil;&atilde;o.
 
 ## Consequ&ecirc;ncias
 
