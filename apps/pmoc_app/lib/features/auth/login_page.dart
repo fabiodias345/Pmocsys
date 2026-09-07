@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.onSubmit});
+  const LoginPage({super.key, required this.onSubmit, this.onBiometric});
 
   final Future<String?> Function(String login, String password) onSubmit;
+  final Future<String?> Function()? onBiometric;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -112,6 +113,14 @@ class _LoginPageState extends State<LoginPage> {
                       icon: const Icon(Icons.login),
                       label: Text(_submitting ? 'Entrando...' : 'Entrar'),
                     ),
+                    if (widget.onBiometric != null) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _submitting ? null : _submitBiometric,
+                        icon: const Icon(Icons.fingerprint),
+                        label: const Text('Entrar com biometria'),
+                      ),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -146,6 +155,21 @@ class _LoginPageState extends State<LoginPage> {
       _loginController.text,
       _passwordController.text,
     );
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      _error = error;
+    });
+  }
+
+  Future<void> _submitBiometric() async {
+    final authenticate = widget.onBiometric;
+    if (authenticate == null) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final error = await authenticate();
     if (!mounted) return;
     setState(() {
       _submitting = false;

@@ -6,6 +6,7 @@ import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
 import '../features/maquinas/machines_page.dart';
 import '../services/api_client.dart';
+import '../services/biometric_auth_service.dart';
 import '../services/session_storage.dart';
 import '../shared/widgets/feature_placeholder_page.dart';
 import 'pmoc_theme.dart';
@@ -44,8 +45,10 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   final _api = ApiClient();
   final _storage = const SessionStorage();
+  final _biometric = BiometricAuthService();
   bool _restoring = true;
   ApiSession? _session;
+  ApiSession? _pendingBiometricSession;
 
   @override
   void initState() {
@@ -56,6 +59,20 @@ class _AuthGateState extends State<AuthGate> {
   Future<void> _restore() async {
     if (widget.remoteAuth) {
       final session = await _storage.read();
+      if (session != null) {
+        final biometricAvailable = await _biometric.isAvailable();
+        if (biometricAvailable) {
+          await _storage.setBiometricEnabled(true);
+          final authenticated = await _biometric.authenticate();
+          if (!authenticated && mounted) {
+            setState(() {
+              _pendingBiometricSession = session;
+              _restoring = false;
+            });
+            return;
+          }
+        }
+      }
       if (session != null && mounted) {
         setState(() {
           _session = session;
@@ -82,6 +99,7 @@ class _AuthGateState extends State<AuthGate> {
     try {
       final session = await _api.loginApp(login: login, password: password);
       await _storage.save(session);
+      await _storage.setBiometricEnabled(await _biometric.isAvailable());
       if (mounted) setState(() => _session = session);
       return null;
     } on ApiException catch (error) {
@@ -96,6 +114,20 @@ class _AuthGateState extends State<AuthGate> {
     if (mounted) setState(() => _session = null);
   }
 
+  Future<String?> _submitBiometric() async {
+    final session = _pendingBiometricSession;
+    if (session == null) return 'Nenhuma sessÃ£o biomÃ©trica disponÃ­vel.';
+    final authenticated = await _biometric.authenticate();
+    if (!authenticated) return 'Biometria nÃ£o confirmada.';
+    if (mounted) {
+      setState(() {
+        _pendingBiometricSession = null;
+        _session = session;
+      });
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_restoring) {
@@ -103,7 +135,10 @@ class _AuthGateState extends State<AuthGate> {
     }
     final session = _session;
     if (session == null) {
-      return LoginPage(onSubmit: _submitLogin);
+      return LoginPage(
+        onSubmit: _submitLogin,
+        onBiometric: _pendingBiometricSession == null ? null : _submitBiometric,
+      );
     }
     return AppShell(
       api: _api,
