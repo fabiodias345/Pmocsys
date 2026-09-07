@@ -1,0 +1,26 @@
+.checklist-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.checklist-card{background:#fff;border:1px solid #dce7e1;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.checklist-card h2{margin:0;font-size:16px;color:#17634d}
+.checklist-card .meta{color:#72847c;font-size:11px}
+.checklist-card.inactive{opacity:.55}
+.checklist-card ul{margin:0;padding-left:18px;color:#41564e;font-size:12px;display:grid;gap:3px}
+.checklist-card .req{color:#c65a31}
+.card-actions{margin-top:auto;display:flex;gap:8px}
+.card-actions button{padding:8px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer}
+.card-actions .edit{border:1px solid #abc9ba;background:#fff;color:#17634d}
+.card-actions .deactivate{border:1px solid #e0c3b5;background:#fff;color:#b75f1b}
+
+.modal-wide .modal-card{width:min(760px,100%)}
+.fields-title{margin:16px 0 8px;color:#d8782f;font-size:11px;letter-spacing:1.2px;text-transform:uppercase}
+.field-list{display:grid;gap:10px;max-height:46vh;overflow:auto;padding:4px 2px}
+.field-row{display:grid;grid-template-columns:26px minmax(180px,2fr) 130px 90px 90px 80px 1fr auto;gap:8px;align-items:center;border:1px solid #e3ede8;padding:8px;border-radius:6px;background:#fbfdfc}
+.field-row input,.field-row select{border:1px solid #d8e5de;border-radius:5px;padding:7px;font-size:12px;width:100%}
+.field-row .order{color:#72847c;font-size:12px;text-align:center}
+.field-row .remove{border:0;background:transparent;color:#c65a31;font-size:16px;cursor:pointer}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px}
+.form-grid label{display:grid;gap:5px;color:#678078;font-size:11px}
+.form-grid input,.form-grid select{border:1px solid #d8e5de;border-radius:5px;padding:9px;font-size:12px}
+.form-message{color:#c65a31;font-size:12px;min-height:16px;margin:8px 0}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;border-top:1px solid #dce7e1;padding-top:14px;margin-top:8px}
+.modal-actions button{padding:10px 16px;border-radius:6px;font-weight:600;cursor:pointer}
+@media(max-width:900px){.field-row{grid-template-columns:26px 1fr 1fr;grid-auto-rows:auto}}

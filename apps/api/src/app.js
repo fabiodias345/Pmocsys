@@ -4,8 +4,8 @@ const { technicalAdmin, webAdmin } = require('./access');
 const crypto = require('node:crypto');
 const { sendVerificationEmail } = require('./verification-email');
 
-function json(response, status, body) {
-  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
+function json(response, status, body, request) {
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (request && ['http://localhost:4173','http://127.0.0.1:4173'].includes(request.headers.origin) ? request.headers.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 
@@ -47,23 +47,23 @@ function accountFromUser(user) {
 }
 
 async function handle(request, response) {
-  if (request.method === 'OPTIONS') return json(response, 204, {});
+  if (request.method === 'OPTIONS') return json(response, 204, {}, request);
   const url = new URL(request.url, 'http://localhost');
   try {
     if (request.method === 'GET' && url.pathname === '/health') {
       await pool.query('SELECT 1');
-      return json(response, 200, { service: 'pmocsys-api', status: 'ok' });
+      return json(response, 200, { service: 'pmocsys-api', status: 'ok' }, request);
     }
     if (request.method === 'GET' && url.pathname === '/auth/verify-email') {
       const tokenHash = crypto.createHash('sha256').update(url.searchParams.get('token') || '').digest('hex');
       const result = await pool.query('UPDATE users SET active = true, email_verified_at = now(), email_verification_token_hash = NULL, email_verification_expires_at = NULL WHERE email_verification_token_hash = $1 AND email_verification_expires_at > now() RETURNING id, email', [tokenHash]);
-      if (!result.rows[0]) return json(response, 400, { error: 'invalid_or_expired_verification' });
-      return json(response, 200, { verified: true, email: result.rows[0].email });
+      if (!result.rows[0]) return json(response, 400, { error: 'invalid_or_expired_verification' }, request);
+      return json(response, 200, { verified: true, email: result.rows[0].email }, request);
     }
     if (request.method === 'POST' && url.pathname === '/auth/register') {
       const body = await readBody(request);
       const registrationEmail = String(body.email || '').trim().toLowerCase();
-      if (!body.companyName || !body.name || !/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@uel\.br$/.test(registrationEmail) || !body.password || body.password.length < 8) return json(response, 400, { error: 'institutional_email_required' });
+      if (!body.companyName || !body.name || !/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@uel\.br$/.test(registrationEmail) || !body.password || body.password.length < 8) return json(response, 400, { error: 'institutional_email_required' }, request);
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -73,10 +73,10 @@ async function handle(request, response) {
         const user = await client.query("INSERT INTO users (company_id, full_name, email, role, password_hash, active, email_verification_token_hash, email_verification_expires_at) VALUES ($1, $2, $3, $4, $5, false, $6, now() + interval '24 hours') RETURNING id, company_id, full_name, email, role", [company.rows[0].id, body.name, registrationEmail, 'admin', hashPassword(body.password), tokenHash]);
         await client.query('COMMIT');
         await sendVerificationEmail(user.rows[0].email, user.rows[0].full_name, token);
-        return json(response, 201, { user: user.rows[0], verification_required: true });
+        return json(response, 201, { user: user.rows[0], verification_required: true }, request);
       } catch (error) {
         await client.query('ROLLBACK');
-        if (error.code === '23505') return json(response, 409, { error: 'account_already_exists' });
+        if (error.code === '23505') return json(response, 409, { error: 'account_already_exists' }, request);
         throw error;
       } finally { client.release(); }
     }
@@ -84,36 +84,36 @@ async function handle(request, response) {
       const body = await readBody(request);
       const result = await pool.query('SELECT u.id, u.company_id, u.full_name, u.email, u.role, u.password_hash, u.email_verified_at, u.establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM users u LEFT JOIN establishments e ON e.id = u.establishment_id WHERE u.email = $1 AND u.active = true', [String(body.email || '').toLowerCase()]);
       const user = result.rows[0];
-      if (!user || !verifyPassword(String(body.password || ''), user.password_hash)) return json(response, 401, { error: 'invalid_credentials' });
-      if (!user.email_verified_at) return json(response, 403, { error: 'email_not_verified' });
-      if (url.pathname === '/auth/web-login' && !webAdmin(user)) return json(response, 403, { error: 'web_access_not_allowed' });
+      if (!user || !verifyPassword(String(body.password || ''), user.password_hash)) return json(response, 401, { error: 'invalid_credentials' }, request);
+      if (!user.email_verified_at) return json(response, 403, { error: 'email_not_verified' }, request);
+      if (url.pathname === '/auth/web-login' && !webAdmin(user)) return json(response, 403, { error: 'web_access_not_allowed' }, request);
       const account = accountFromUser(user);
-      return json(response, 200, { user: account, token: signToken({ userId: user.id, companyId: user.company_id, role: user.role, establishmentId: user.establishment_id }) });
+      return json(response, 200, { user: account, token: signToken({ userId: user.id, companyId: user.company_id, role: user.role, establishmentId: user.establishment_id }, request) });
     }
     const user = authUser(request);
-    if (!user && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 401, { error: 'unauthorized' });
-    if (user && !technicalAdmin(user) && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 403, { error: 'forbidden' });
+    if (!user && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 401, { error: 'unauthorized' }, request);
+    if (user && !technicalAdmin(user) && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 403, { error: 'forbidden' }, request);
     if (url.pathname === '/clients' && ['GET', 'POST'].includes(request.method)) {
       if (request.method === 'GET') {
         const result = await pool.query('SELECT id, name, document, email, phone, active, created_at FROM clients WHERE company_id = $1 ORDER BY id', [user.companyId]);
-        return json(response, 200, { clients: result.rows });
+        return json(response, 200, { clients: result.rows }, request);
       }
       const body = await readBody(request);
-      if (!body.name) return json(response, 400, { error: 'name_required' });
+      if (!body.name) return json(response, 400, { error: 'name_required' }, request);
       const result = await pool.query('INSERT INTO clients (company_id, name, document, email, phone) VALUES ($1, $2, $3, $4, $5) RETURNING *', [user.companyId, body.name, body.document || null, body.email || null, body.phone || null]);
-      return json(response, 201, { client: result.rows[0] });
+      return json(response, 201, { client: result.rows[0] }, request);
     }
     if (request.method === 'GET' && url.pathname === '/establishments') {
       const scope = isAdmin(user) ? '' : ' AND e.id = $2';
       const params = isAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
       const result = await pool.query(`SELECT e.id, e.code, e.name FROM establishments e WHERE e.company_id = $1 AND e.active = true${scope} ORDER BY e.code`, params);
-      return json(response, 200, { establishments: result.rows });
+      return json(response, 200, { establishments: result.rows }, request);
     }
     if (request.method === 'GET' && url.pathname === '/units') {
       const scope = isAdmin(user) ? '' : ' AND u.establishment_id = $2';
       const params = isAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
       const result = await pool.query(`SELECT u.id, u.name, c.name AS client_name, e.id AS establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM units u JOIN clients c ON c.id = u.client_id LEFT JOIN establishments e ON e.id = u.establishment_id WHERE c.company_id = $1 AND u.active = true${scope} ORDER BY e.code, c.name, u.name`, params);
-      return json(response, 200, { units: result.rows });
+      return json(response, 200, { units: result.rows }, request);
     }
     if (request.method === 'GET' && url.pathname === '/equipment') {
       const filters = ['c.company_id = $1'];
@@ -124,32 +124,32 @@ async function handle(request, response) {
       if (isAdmin(user) && establishmentId) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(Number(establishmentId)); }
       if (sector) { filters.push(`e.sector = $${params.length + 1}`); params.push(sector); }
       const result = await pool.query(`SELECT e.id, e.unit_id, e.tag AS fuel, e.qr_code, e.location, e.model, e.manufacturer, e.serial_number, e.capacity_label, e.criticality, e.sector, u.name AS unit_name, COALESCE(e.establishment_id, u.establishment_id) AS establishment_id, est.code AS establishment_code, est.name AS establishment_name FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(e.establishment_id, u.establishment_id) WHERE ${filters.join(' AND ')} ORDER BY CASE WHEN e.tag IS NULL THEN 1 ELSE 0 END, lower(e.tag), e.tag, e.serial_number`, params);
-      return json(response, 200, { equipment: result.rows });
+      return json(response, 200, { equipment: result.rows }, request);
     }
     if (request.method === 'POST' && url.pathname === '/equipment') {
       const item = equipmentInput(await readBody(request));
-      if (!Number.isInteger(item.unitId) || !item.model) return json(response, 400, { error: 'unit_and_equipment_required' });
+      if (!Number.isInteger(item.unitId) || !item.model) return json(response, 400, { error: 'unit_and_equipment_required' }, request);
       const unit = await allowedUnit(item.unitId, user);
-      if (!unit) return json(response, 404, { error: 'unit_not_found' });
+      if (!unit) return json(response, 404, { error: 'unit_not_found' }, request);
       const result = await pool.query('INSERT INTO equipment (unit_id, establishment_id, tag, qr_code, manufacturer, model, serial_number, capacity_label, location, criticality, sector) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id', [item.unitId, unit.establishment_id, item.tag, item.qrCode, item.manufacturer, item.model, item.serialNumber, item.capacityLabel, item.location, item.criticality, item.sector]);
-      return json(response, 201, { equipment: result.rows[0] });
+      return json(response, 201, { equipment: result.rows[0] }, request);
     }
     const equipmentMatch = url.pathname.match(/^\/equipment\/(\d+)$/);
     if (request.method === 'PUT' && equipmentMatch) {
       const id = Number(equipmentMatch[1]);
       const item = equipmentInput(await readBody(request));
-      if (!Number.isInteger(item.unitId) || !item.model) return json(response, 400, { error: 'unit_and_equipment_required' });
+      if (!Number.isInteger(item.unitId) || !item.model) return json(response, 400, { error: 'unit_and_equipment_required' }, request);
       const ownership = await pool.query('SELECT e.id FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id WHERE e.id = $1 AND c.company_id = $2 AND ($3 OR COALESCE(e.establishment_id, u.establishment_id) = $4)', [id, user.companyId, isAdmin(user), user.establishmentId]);
       const unit = await allowedUnit(item.unitId, user);
-      if (!ownership.rows[0] || !unit) return json(response, 404, { error: 'equipment_or_unit_not_found' });
+      if (!ownership.rows[0] || !unit) return json(response, 404, { error: 'equipment_or_unit_not_found' }, request);
       await pool.query('UPDATE equipment SET unit_id = $1, establishment_id = $2, tag = $3, qr_code = $4, manufacturer = $5, model = $6, serial_number = $7, capacity_label = $8, location = $9, criticality = $10, sector = $11 WHERE id = $12', [item.unitId, unit.establishment_id, item.tag, item.qrCode, item.manufacturer, item.model, item.serialNumber, item.capacityLabel, item.location, item.criticality, item.sector, id]);
-      return json(response, 200, { updated: true });
+      return json(response, 200, { updated: true }, request);
     }
-    return json(response, 404, { error: 'not_found' });
+    return json(response, 404, { error: 'not_found' }, request);
   } catch (error) {
     console.error(error.message);
-    if (error.code === '23505') return json(response, 409, { error: 'duplicate_equipment_identifier' });
-    return json(response, 500, { error: 'internal_error' });
+    if (error.code === '23505') return json(response, 409, { error: 'duplicate_equipment_identifier' }, request);
+    return json(response, 500, { error: 'internal_error' }, request);
   }
 }
 

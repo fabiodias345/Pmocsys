@@ -34,8 +34,8 @@ async function seed() {
   const teamHe = await pool.query(`INSERT INTO teams (company_id, establishment_id, name, capacity_minutes, role) VALUES ($1, $2, 'Equipe 5', 120, 'general') RETURNING id`, [companyId, heId]);
   const teamHuId = teamHu.rows[0].id;
   const teamHeId = teamHe.rows[0].id;
-  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash) VALUES ($1, 'Admin Teste', $2, 'admin', $3)`, [companyId, `admin-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
-  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, establishment_id, team_id) VALUES ($1, 'Tecnico HE', $2, 'technician', $3, $4, $5)`, [companyId, `tech-${suffix}@test.local`, hashPassword('SenhaTeste123'), heId, teamHeId]);
+  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at) VALUES ($1, 'Admin Teste', $2, 'admin', $3, now())`, [companyId, `admin-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
+  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at, establishment_id, team_id) VALUES ($1, 'Tecnico HE', $2, 'technician', $3, now(), $4, $5)`, [companyId, `tech-${suffix}@test.local`, hashPassword('SenhaTeste123'), heId, teamHeId]);
   return { companyId, suffix, unitHuId, unitHeId, eq, teamHuId, teamHeId, adminEmail: `admin-${suffix}@test.local`, techEmail: `tech-${suffix}@test.local`, huId, heId };
 }
 

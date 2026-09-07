@@ -1,8 +1,8 @@
 const currentUser = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');
 const role = currentUser?.role;
 const allowed = {
-  admin: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'empresas.html', 'equipes.html', 'usuarios.html', 'pagamentos.html'],
-  admin_technical: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'empresas.html', 'equipes.html'],
+  admin: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'empresas.html', 'equipes.html', 'checklists.html', 'usuarios.html', 'pagamentos.html'],
+  admin_technical: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'empresas.html', 'equipes.html', 'checklists.html'],
   admin_financial: ['dashboard.html', 'pagamentos.html'],
 };
 const page = location.pathname.split('/').pop() || 'index.html';

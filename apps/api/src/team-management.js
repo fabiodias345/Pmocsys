@@ -3,9 +3,18 @@ const { hashPassword } = require('./security');
 const { technicalAdmin } = require('./access');
 
 const TYPES = ['NR10', 'NR11', 'NR12', 'NR35'];
-const json = (response, status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); };
+const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); };
 const text = (value) => String(value ?? '').trim() || null;
 const admin = (user) => user.role === 'admin';
+const crypto = require('node:crypto');
+function photoInput(item) {
+  if (!item.photoData) return { data: null, mime: null, sha256: null, source: null, serviceId: null };
+  const match = String(item.photoData).match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) throw Object.assign(new Error('invalid_photo'), { code: 'invalid_photo' });
+  const buffer = Buffer.from(match[2], 'base64');
+  if (!buffer.length || buffer.length > 5 * 1024 * 1024) throw Object.assign(new Error('invalid_photo'), { code: 'invalid_photo' });
+  return { data: match[2], mime: match[1], sha256: crypto.createHash('sha256').update(buffer).digest('hex'), source: text(item.photoSource) || 'apk_first_service', serviceId: Number.isInteger(Number(item.photoServiceId)) ? Number(item.photoServiceId) : null };
+}
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 function expiry(type, completedOn, supplied) {
   if (supplied) return supplied;
@@ -25,7 +34,8 @@ function certificationStatus(row) {
 async function listManagement(companyId) {
   const result = await pool.query(`SELECT t.id, t.name, t.role, e.code AS establishment_code,
     tech.id AS technician_id, tech.full_name AS technician_name, tech.login AS technician_login,
-    ass.id AS assistant_id, ass.full_name AS assistant_name
+    tech.photo_data AS technician_photo_data, tech.photo_mime_type AS technician_photo_mime_type, tech.photo_sha256 AS technician_photo_sha256,
+    ass.id AS assistant_id, ass.full_name AS assistant_name, ass.photo_data AS assistant_photo_data, ass.photo_mime_type AS assistant_photo_mime_type, ass.photo_sha256 AS assistant_photo_sha256
     FROM teams t JOIN establishments e ON e.id = t.establishment_id
     LEFT JOIN team_compositions tc ON tc.team_id = t.id
     LEFT JOIN technicians tech ON tech.id = tc.technician_id
@@ -50,59 +60,59 @@ async function listManagement(companyId) {
   });
 }
 async function listPeople(companyId, table) {
-  const columns = table === 'technicians' ? 'id, full_name, login, email, phone, active' : 'id, full_name, phone, active';
+  const columns = table === 'technicians' ? 'id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at' : 'id, full_name, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at';
   const result = await pool.query(`SELECT ${columns} FROM ${table} WHERE company_id = $1 ORDER BY active DESC, lower(full_name)`, [companyId]);
   return result.rows;
 }
 async function handleTeamManagement(request, response, user, url) {
   try {
-    if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' });
-    if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user.companyId) });
-    if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user.companyId, 'technicians') });
-    if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user.companyId, 'assistants') });
+    if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+    if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user.companyId, request) });
+    if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user.companyId, 'technicians', request) });
+    if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user.companyId, 'assistants', request) });
     if (request.method === 'POST' && url.pathname === '/technicians') {
-      const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || '');
-      if (!fullName || !login || password.length < 8) return json(response, 400, { error: 'technician_name_login_and_password_required' });
-      const result = await pool.query(`INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, full_name, login, email, phone, active`, [user.companyId, fullName, login, hashPassword(password), text(item.email), text(item.phone)]);
-      return json(response, 201, { technician: result.rows[0] });
+      const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || ''); const photo = photoInput(item);
+      if (!fullName || !login || password.length < 8) return json(response, 400, { error: 'technician_name_login_and_password_required' }, request);
+      const result = await pool.query(`INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone, photo_data, photo_mime_type, photo_sha256, photo_captured_at, photo_source, photo_service_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $7 IS NULL THEN NULL ELSE now() END,$10,$11) RETURNING id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at`, [user.companyId, fullName, login, hashPassword(password), text(item.email), text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
+      return json(response, 201, { technician: result.rows[0] }, request);
     }
     const technician = url.pathname.match(/^\/technicians\/(\d+)$/);
     if (request.method === 'PATCH' && technician) {
-      const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || '');
-      if (!fullName || !login || (password && password.length < 8)) return json(response, 400, { error: 'valid_technician_data_required' });
-      const result = await pool.query(`UPDATE technicians SET full_name=$2, login=$3, email=$4, phone=$5, password_hash=COALESCE($6,password_hash), updated_at=now()
-        WHERE id=$1 AND company_id=$7 RETURNING id, full_name, login, email, phone, active`, [Number(technician[1]), fullName, login, text(item.email), text(item.phone), password ? hashPassword(password) : null, user.companyId]);
-      if (!result.rows[0]) return json(response, 404, { error: 'technician_not_found' });
-      return json(response, 200, { technician: result.rows[0] });
+      const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || ''); const photo = photoInput(item);
+      if (!fullName || !login || (password && password.length < 8)) return json(response, 400, { error: 'valid_technician_data_required' }, request);
+      const result = await pool.query(`UPDATE technicians SET full_name=$2, login=$3, email=$4, phone=$5, password_hash=COALESCE($6,password_hash), photo_data=COALESCE($8,photo_data), photo_mime_type=COALESCE($9,photo_mime_type), photo_sha256=COALESCE($10,photo_sha256), photo_captured_at=CASE WHEN $8 IS NULL THEN photo_captured_at ELSE now() END, photo_source=COALESCE($11,photo_source), photo_service_id=COALESCE($12,photo_service_id), updated_at=now()
+        WHERE id=$1 AND company_id=$7 RETURNING id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at`, [Number(technician[1]), fullName, login, text(item.email), text(item.phone), password ? hashPassword(password) : null, user.companyId, photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
+      if (!result.rows[0]) return json(response, 404, { error: 'technician_not_found' }, request);
+      return json(response, 200, { technician: result.rows[0] }, request);
     }
     if (request.method === 'DELETE' && technician) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         const owner = await client.query('SELECT id FROM technicians WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(technician[1]), user.companyId]);
-        if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'technician_not_found' }); }
+        if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'technician_not_found' }, request); }
         await client.query('DELETE FROM team_compositions WHERE technician_id=$1', [Number(technician[1])]);
         const result = await client.query('DELETE FROM technicians WHERE id=$1 AND company_id=$2 RETURNING id', [Number(technician[1]), user.companyId]);
         await client.query('COMMIT');
-        return json(response, 200, { deleted: true, id: result.rows[0].id });
+        return json(response, 200, { deleted: true, id: result.rows[0].id }, request);
       } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }    if (request.method === 'POST' && url.pathname === '/assistants') {
-      const item = await body(request); const fullName = text(item.fullName);
-      if (!fullName) return json(response, 400, { error: 'assistant_name_required' });
-      const result = await pool.query('INSERT INTO assistants (company_id, full_name, phone) VALUES ($1,$2,$3) RETURNING id, full_name, phone, active', [user.companyId, fullName, text(item.phone)]);
-      return json(response, 201, { assistant: result.rows[0] });
+      const item = await body(request); const fullName = text(item.fullName); const photo = photoInput(item);
+      if (!fullName) return json(response, 400, { error: 'assistant_name_required' }, request);
+      const result = await pool.query('INSERT INTO assistants (company_id, full_name, phone, photo_data, photo_mime_type, photo_sha256, photo_captured_at, photo_source, photo_service_id) VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $4 IS NULL THEN NULL ELSE now() END,$7,$8) RETURNING id, full_name, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at', [user.companyId, fullName, text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
+      return json(response, 201, { assistant: result.rows[0] }, request);
     }
     const assistantCert = url.pathname.match(/^\/assistants\/(\d+)\/certifications$/);
     if (request.method === 'POST' && assistantCert) {
       const item = await body(request); const assistantId = Number(assistantCert[1]); const type = text(item.type)?.toUpperCase(); const completedOn = text(item.completedOn);
-      if (!TYPES.includes(type) || !/^\d{4}-\d{2}-\d{2}$/.test(completedOn || '')) return json(response, 400, { error: 'certification_type_and_completion_date_required' });
+      if (!TYPES.includes(type) || !/^\d{4}-\d{2}-\d{2}$/.test(completedOn || '')) return json(response, 400, { error: 'certification_type_and_completion_date_required' }, request);
       const owner = await pool.query('SELECT id FROM assistants WHERE id=$1 AND company_id=$2', [assistantId, user.companyId]);
-      if (!owner.rows[0]) return json(response, 404, { error: 'assistant_not_found' });
+      if (!owner.rows[0]) return json(response, 404, { error: 'assistant_not_found' }, request);
       const expiresOn = expiry(type, completedOn, text(item.expiresOn));
       const result = await pool.query(`INSERT INTO assistant_certifications (assistant_id, certification_type, completed_on, expires_on, certificate_name)
         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (assistant_id, certification_type) DO UPDATE SET completed_on=EXCLUDED.completed_on, expires_on=EXCLUDED.expires_on, certificate_name=EXCLUDED.certificate_name, active=true, updated_at=now()
         RETURNING id, assistant_id, certification_type, completed_on, expires_on, certificate_name`, [assistantId, type, completedOn, expiresOn, text(item.certificateName)]);
-      return json(response, 200, { certification: { ...result.rows[0], ...certificationStatus(result.rows[0]) } });
+      return json(response, 200, { certification: { ...result.rows[0], ...certificationStatus(result.rows[0], request) } });
     }    const composition = url.pathname.match(/^\/teams\/(\d+)\/composition$/);
     if (request.method === 'POST' && composition) {
       const item = await body(request); const teamId = Number(composition[1]); const technicianId = Number(item.technicianId); const assistantId = Number(item.assistantId);
@@ -111,11 +121,11 @@ async function handleTeamManagement(request, response, user, url) {
         pool.query('SELECT id FROM technicians WHERE id=$1 AND company_id=$2 AND active=true', [technicianId, user.companyId]),
         pool.query('SELECT id FROM assistants WHERE id=$1 AND company_id=$2 AND active=true', [assistantId, user.companyId]),
       ]);
-      if (!team.rows[0] || !technician.rows[0] || !assistant.rows[0]) return json(response, 400, { error: 'valid_team_technician_and_assistant_required' });
+      if (!team.rows[0] || !technician.rows[0] || !assistant.rows[0]) return json(response, 400, { error: 'valid_team_technician_and_assistant_required' }, request);
       const result = await pool.query(`INSERT INTO team_compositions (team_id, technician_id, assistant_id) VALUES ($1,$2,$3)
         ON CONFLICT (team_id) DO UPDATE SET technician_id=EXCLUDED.technician_id, assistant_id=EXCLUDED.assistant_id, updated_at=now()
         RETURNING team_id, technician_id, assistant_id`, [teamId, technicianId, assistantId]);
-      return json(response, 200, { composition: result.rows[0] });
+      return json(response, 200, { composition: result.rows[0] }, request);
     }
     const team = url.pathname.match(/^\/teams\/(\d+)$/);
     if (request.method === 'DELETE' && team) {
@@ -123,30 +133,31 @@ async function handleTeamManagement(request, response, user, url) {
       try {
         await client.query('BEGIN');
         const owner = await client.query('SELECT id FROM teams WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(team[1]), user.companyId]);
-        if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'team_not_found' }); }
+        if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'team_not_found' }, request); }
         await client.query('UPDATE users SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
         await client.query('UPDATE agenda_services SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
         await client.query('DELETE FROM team_compositions WHERE team_id=$1', [Number(team[1])]);
         const result = await client.query('DELETE FROM teams WHERE id=$1 AND company_id=$2 RETURNING id', [Number(team[1]), user.companyId]);
         await client.query('COMMIT');
-        return json(response, 200, { deleted: true, id: result.rows[0].id });
+        return json(response, 200, { deleted: true, id: result.rows[0].id }, request);
       } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }    const cert = url.pathname.match(/^\/technicians\/(\d+)\/certifications$/);
     if (request.method === 'POST' && cert) {
       const item = await body(request); const technicianId = Number(cert[1]); const type = text(item.type)?.toUpperCase(); const completedOn = text(item.completedOn);
-      if (!TYPES.includes(type) || !/^\d{4}-\d{2}-\d{2}$/.test(completedOn || '')) return json(response, 400, { error: 'certification_type_and_completion_date_required' });
+      if (!TYPES.includes(type) || !/^\d{4}-\d{2}-\d{2}$/.test(completedOn || '')) return json(response, 400, { error: 'certification_type_and_completion_date_required' }, request);
       const owner = await pool.query('SELECT id FROM technicians WHERE id=$1 AND company_id=$2', [technicianId, user.companyId]);
-      if (!owner.rows[0]) return json(response, 404, { error: 'technician_not_found' });
+      if (!owner.rows[0]) return json(response, 404, { error: 'technician_not_found' }, request);
       const expiresOn = expiry(type, completedOn, text(item.expiresOn));
       const result = await pool.query(`INSERT INTO technician_certifications (technician_id, certification_type, completed_on, expires_on, certificate_name)
         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (technician_id, certification_type) DO UPDATE SET completed_on=EXCLUDED.completed_on, expires_on=EXCLUDED.expires_on, certificate_name=EXCLUDED.certificate_name, active=true, updated_at=now()
         RETURNING id, technician_id, certification_type, completed_on, expires_on, certificate_name`, [technicianId, type, completedOn, expiresOn, text(item.certificateName)]);
-      return json(response, 200, { certification: { ...result.rows[0], ...certificationStatus(result.rows[0]) } });
+      return json(response, 200, { certification: { ...result.rows[0], ...certificationStatus(result.rows[0], request) } });
     }
     return false;
   } catch (error) {
     console.error(error.message);
-    return json(response, error.code === '23505' ? 409 : 500, { error: error.code === '23505' ? 'duplicate_or_person_already_assigned' : 'internal_error' });
+    if (error.code === 'invalid_photo') return json(response, 400, { error: 'invalid_photo' }, request);
+    return json(response, error.code === '23505' ? 409 : 500, { error: error.code === '23505' ? 'duplicate_or_person_already_assigned' : 'internal_error' }, request);
   }
 }
 
