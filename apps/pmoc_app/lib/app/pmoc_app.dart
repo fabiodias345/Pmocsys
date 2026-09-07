@@ -4,6 +4,7 @@ import '../features/auth/login_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
+import '../features/maquinas/machines_page.dart';
 import '../services/api_client.dart';
 import '../services/session_storage.dart';
 import '../shared/widgets/feature_placeholder_page.dart';
@@ -129,12 +130,19 @@ class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
 
   void _openServices() => setState(() => _currentIndex = 1);
+  void _openMachines() => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) =>
+          MachinesPage(api: widget.api, token: widget.session.token),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
       DashboardPage(
         onOpenServices: _openServices,
+        onOpenMachines: _openMachines,
         technicianName: widget.session.technicianName,
         teamName: (widget.session.team['name'] as String?) ?? '',
         isDemo: !widget.remote,

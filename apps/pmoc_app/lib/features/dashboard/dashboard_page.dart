@@ -7,6 +7,7 @@ class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
     required this.onOpenServices,
+    this.onOpenMachines,
     this.technicianName = 'Técnico',
     this.teamName = 'Equipe',
     this.isDemo = false,
@@ -14,6 +15,7 @@ class DashboardPage extends StatefulWidget {
   });
 
   final VoidCallback onOpenServices;
+  final VoidCallback? onOpenMachines;
   final String technicianName;
   final String teamName;
   final bool isDemo;
@@ -143,7 +145,9 @@ class _DashboardPageState extends State<DashboardPage>
                                 color: const Color(0xFFA5E75C),
                                 icon: Icons.air_outlined,
                                 height: cardHeight,
-                                onTap: () => _showUnavailable('Máquinas'),
+                                onTap:
+                                    widget.onOpenMachines ??
+                                    () => _showUnavailable('Máquinas'),
                               ),
                             ),
                             const SizedBox(height: 14),
