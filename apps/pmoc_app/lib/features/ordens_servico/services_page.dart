@@ -1,0 +1,609 @@
+import 'package:flutter/material.dart';
+
+import '../../services/api_client.dart';
+import '../checklist/checklist_page.dart';
+
+/// Rótulo em português para cada tipo de serviço da agenda.
+String serviceTypeLabel(String type) {
+  return switch (type) {
+    'filter_cleaning' => 'Limpeza de filtro',
+    'hygienization' => 'Higienização',
+    'corrective' => 'Corretiva',
+    'duct' => 'Duto',
+    'exhaust' => 'Exaustão',
+    'pressure' => 'Pressão',
+    'air_quality' => 'Qualidade do ar',
+    'movement' => 'Movimentação',
+    _ => type.isEmpty ? 'Serviço' : type,
+  };
+}
+
+class ServiceRecord {
+  const ServiceRecord({
+    required this.id,
+    required this.equipment,
+    required this.location,
+    required this.scheduledFor,
+    required this.status,
+  });
+
+  final String id;
+  final String equipment;
+  final String location;
+  final String scheduledFor;
+  final ServiceStatus status;
+}
+
+enum ServiceStatus { pending, inProgress, completed }
+
+const demoServices = <ServiceRecord>[
+  ServiceRecord(
+    id: 'OS-2026-001',
+    equipment: 'Split 24.000 BTU',
+    location: 'HU · Bloco A · Sala 102',
+    scheduledFor: 'Hoje · 08:00',
+    status: ServiceStatus.pending,
+  ),
+  ServiceRecord(
+    id: 'OS-2026-002',
+    equipment: 'Chiller 120 TR',
+    location: 'HU · Casa de máquinas',
+    scheduledFor: 'Hoje · 10:30',
+    status: ServiceStatus.inProgress,
+  ),
+  ServiceRecord(
+    id: 'OS-2026-003',
+    equipment: 'Fan coil 15 TR',
+    location: 'HU · Bloco C · UTI',
+    scheduledFor: 'Amanhã · 08:00',
+    status: ServiceStatus.pending,
+  ),
+];
+
+/// Formata a data local como YYYY-MM-DD (chave usada pela agenda).
+String todayKey() {
+  final now = DateTime.now();
+  final month = now.month.toString().padLeft(2, '0');
+  final day = now.day.toString().padLeft(2, '0');
+  return '${now.year}-$month-$day';
+}
+
+class ServicesPage extends StatefulWidget {
+  const ServicesPage({super.key, required this.api, required this.session});
+
+  final ApiClient api;
+  final ApiSession session;
+
+  @override
+  State<ServicesPage> createState() => _ServicesPageState();
+}
+
+class _ServicesPageState extends State<ServicesPage> {
+  bool _demo = false;
+  bool _loading = true;
+  String? _error;
+  DayRoute? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    // Sessão de demonstração não fala com a API.
+    _demo = widget.session.token == 'demo';
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (_demo) {
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final route = await widget.api.fetchRoute(
+        date: todayKey(),
+        token: widget.session.token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _route = route;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Serviços')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_error != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Serviços')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.cloud_off_outlined, size: 48),
+                const SizedBox(height: 12),
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tentar novamente'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Serviços')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        children: [
+          if (_demo) ...[
+            const _DemoNotice(),
+            const SizedBox(height: 20),
+          ],
+          Text(
+            _demo ? 'Ordens programadas' : 'Rota de hoje',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          if (_demo)
+            for (final service in demoServices)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _ServiceCard(
+                  service: service,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ServiceDetailPage(service: service),
+                    ),
+                  ),
+                ),
+              )
+          else
+            ..._realOrders(context),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _realOrders(BuildContext context) {
+    final orders = _route?.orders ?? const <RouteOrder>[];
+    if (orders.isEmpty) {
+      return [
+        Card(
+          child: const Padding(
+            padding: EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Icon(Icons.event_available_outlined, size: 40),
+                SizedBox(height: 10),
+                Text(
+                  'Nenhum serviço programado para hoje.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      for (final order in orders)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _RealOrderCard(
+            order: order,
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RealServiceDetailPage(
+                    api: widget.api,
+                    session: widget.session,
+                    order: order,
+                    checklist: _route?.checklistFor(order.serviceType),
+                  ),
+                ),
+              );
+              if (mounted) _load();
+            },
+          ),
+        ),
+    ];
+  }
+}
+
+class ServiceDetailPage extends StatelessWidget {
+  const ServiceDetailPage({super.key, required this.service});
+
+  final ServiceRecord service;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(service.id)),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          _ServiceHeader(service: service),
+          const SizedBox(height: 20),
+          Text(
+            'Equipamento',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.ac_unit_outlined)),
+              title: Text(service.equipment),
+              subtitle: Text('${service.location}\nPatrimônio: demonstração'),
+              isThreeLine: true,
+            ),
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ChecklistPage(
+                  service: service,
+                  onComplete: () {},
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('Iniciar checklist'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Detalhe de uma ordem real da rota, com checklist do dicionário.
+class RealServiceDetailPage extends StatelessWidget {
+  const RealServiceDetailPage({
+    super.key,
+    required this.api,
+    required this.session,
+    required this.order,
+    required this.checklist,
+  });
+
+  final ApiClient api;
+  final ApiSession session;
+  final RouteOrder order;
+  final RouteChecklist? checklist;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(order.fuel ?? 'Ordem #${order.id}')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _StatusBadge(label: _orderStatusLabel(order.status)),
+                  const SizedBox(height: 14),
+                  Text(
+                    serviceTypeLabel(order.serviceType),
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(order.location ?? 'Local não informado'),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.place_outlined, size: 18),
+                      const SizedBox(width: 6),
+                      Text('Setor: ${order.sector ?? '-'}'),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(Icons.speed_outlined, size: 18),
+                      const SizedBox(width: 6),
+                      Text('Criticidade: ${order.criticality ?? '-'}'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Evidências obrigatórias',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Para concluir o serviço é necessário preencher o checklist e registrar a foto do equipamento.',
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ChecklistPage(
+                  service: _toDemoRecord(order),
+                  checklist: checklist,
+                  submission: ChecklistSubmission(
+                    api: api,
+                    session: session,
+                    orderId: order.id,
+                    equipmentId: order.equipmentId,
+                    serviceType: order.serviceType,
+                  ),
+                  onComplete: () {},
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('Executar checklist'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+ServiceRecord _toDemoRecord(RouteOrder order) => ServiceRecord(
+  id: order.fuel ?? 'Ordem #${order.id}',
+  equipment: serviceTypeLabel(order.serviceType),
+  location: order.location ?? '',
+  scheduledFor: order.scheduledFor ?? '',
+  status: ServiceStatus.pending,
+);
+
+String _orderStatusLabel(String status) {
+  return switch (status) {
+    'planned' => 'Em triagem',
+    'scheduled' => 'Programada',
+    'in_progress' => 'Em execução',
+    'completed' => 'Concluída',
+    'cancelled' => 'Cancelada',
+    _ => status,
+  };
+}
+
+class _DemoNotice extends StatelessWidget {
+  const _DemoNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.secondaryContainer,
+      child: const Padding(
+        padding: EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Dados de demonstração. A integração operacional será feita em uma próxima fase.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServiceCard extends StatelessWidget {
+  const _ServiceCard({required this.service, required this.onTap});
+
+  final ServiceRecord service;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      service.id,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  _StatusBadge(label: _demoStatusLabel(service.status)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                service.equipment,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(service.location),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(
+                    Icons.schedule_outlined,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(service.scheduledFor),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RealOrderCard extends StatelessWidget {
+  const _RealOrderCard({required this.order, required this.onTap});
+
+  final RouteOrder order;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      order.fuel ?? 'Máquina #${order.equipmentId}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  _StatusBadge(label: _orderStatusLabel(order.status)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                serviceTypeLabel(order.serviceType),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(order.location ?? 'Local não informado'),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(Icons.place_outlined, size: 18),
+                  const SizedBox(width: 6),
+                  Text('Setor: ${order.sector ?? '-'}'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ServiceHeader extends StatelessWidget {
+  const _ServiceHeader({required this.service});
+
+  final ServiceRecord service;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _StatusBadge(label: _demoStatusLabel(service.status)),
+            const SizedBox(height: 14),
+            Text(
+              service.equipment,
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(service.location),
+            const SizedBox(height: 12),
+            Text(
+              service.scheduledFor,
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _demoStatusLabel(ServiceStatus status) {
+  return switch (status) {
+    ServiceStatus.pending => 'Pendente',
+    ServiceStatus.inProgress => 'Em execução',
+    ServiceStatus.completed => 'Concluído',
+  };
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final effective = Theme.of(context).colorScheme.primary;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: effective.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: effective,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}

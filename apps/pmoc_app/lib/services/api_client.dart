@@ -1,0 +1,312 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+class ApiSession {
+  const ApiSession({
+    required this.token,
+    required this.technician,
+    required this.team,
+  });
+
+  final String token;
+  final Map<String, dynamic> technician;
+  final Map<String, dynamic> team;
+
+  String get technicianName =>
+      (technician['name'] as String?) ?? (technician['full_name'] as String?) ?? '';
+
+  factory ApiSession.fromJson(Map<String, dynamic> json) => ApiSession(
+    token: json['token'] as String,
+    technician: Map<String, dynamic>.from(json['technician'] as Map),
+    team: Map<String, dynamic>.from(json['team'] as Map),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'token': token,
+    'technician': technician,
+    'team': team,
+  };
+}
+
+/// Ordem da rota do dia retornada por /app/route.
+class RouteOrder {
+  const RouteOrder({
+    required this.id,
+    required this.equipmentId,
+    required this.serviceType,
+    required this.status,
+    required this.scheduledFor,
+    required this.fuel,
+    required this.location,
+    required this.sector,
+    required this.criticality,
+  });
+
+  final int id;
+  final int? equipmentId;
+  final String serviceType;
+  final String status;
+  final String? scheduledFor;
+  final String? fuel;
+  final String? location;
+  final String? sector;
+  final String? criticality;
+
+  factory RouteOrder.fromJson(Map<String, dynamic> json) => RouteOrder(
+    id: (json['id'] as num).toInt(),
+    equipmentId: (json['equipmentId'] as num?)?.toInt(),
+    serviceType: (json['serviceType'] as String?) ?? '',
+    status: (json['status'] as String?) ?? 'scheduled',
+    scheduledFor: json['scheduledFor'] as String?,
+    fuel: json['fuel'] as String?,
+    location: json['location'] as String?,
+    sector: json['sector'] as String?,
+    criticality: json['criticality'] as String?,
+  );
+}
+
+/// Campo do dicionário de checklists (service_checklist_fields).
+class ChecklistField {
+  const ChecklistField({
+    required this.id,
+    required this.label,
+    required this.fieldType,
+    required this.required,
+    this.minValue,
+    this.maxValue,
+    this.unit,
+    this.helpText,
+  });
+
+  final int id;
+  final String label;
+  final String fieldType; // yes_no | text | number | photo | signature
+  final bool required;
+  final double? minValue;
+  final double? maxValue;
+  final String? unit;
+  final String? helpText;
+
+  factory ChecklistField.fromJson(Map<String, dynamic> json) => ChecklistField(
+    id: (json['id'] as num).toInt(),
+    label: (json['label'] as String?) ?? '',
+    fieldType: (json['field_type'] as String?) ?? 'text',
+    required: (json['required'] as bool?) ?? true,
+    minValue: (json['min_value'] as num?)?.toDouble(),
+    maxValue: (json['max_value'] as num?)?.toDouble(),
+    unit: json['unit'] as String?,
+    helpText: json['help_text'] as String?,
+  );
+}
+
+/// Checklist (service_checklist_defs + fields) da rota do dia.
+class RouteChecklist {
+  const RouteChecklist({
+    required this.id,
+    required this.serviceType,
+    required this.version,
+    required this.fields,
+  });
+
+  final int id;
+  final String serviceType;
+  final int version;
+  final List<ChecklistField> fields;
+
+  factory RouteChecklist.fromJson(Map<String, dynamic> json) => RouteChecklist(
+    id: (json['id'] as num).toInt(),
+    serviceType: (json['service_type'] as String?) ?? '',
+    version: (json['version'] as num?)?.toInt() ?? 1,
+    fields: (json['fields'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(ChecklistField.fromJson)
+        .toList(),
+  );
+}
+
+/// Resposta da rota do dia.
+class DayRoute {
+  const DayRoute({
+    required this.date,
+    required this.team,
+    required this.technician,
+    required this.orders,
+    required this.checklists,
+  });
+
+  final String date;
+  final Map<String, dynamic> team;
+  final Map<String, dynamic> technician;
+  final List<RouteOrder> orders;
+  final List<RouteChecklist> checklists;
+
+  factory DayRoute.fromJson(Map<String, dynamic> json) => DayRoute(
+    date: (json['date'] as String?) ?? '',
+    team: Map<String, dynamic>.from(json['team'] as Map? ?? const {}),
+    technician: Map<String, dynamic>.from(
+      json['technician'] as Map? ?? const {},
+    ),
+    orders: (json['orders'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(RouteOrder.fromJson)
+        .toList(),
+    checklists: (json['checklists'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(RouteChecklist.fromJson)
+        .toList(),
+  );
+
+  RouteChecklist? checklistFor(String serviceType) {
+    for (final checklist in checklists) {
+      if (checklist.serviceType == serviceType) return checklist;
+    }
+    return null;
+  }
+}
+
+/// Estado do cadastro do técnico (GET /app/profile-status).
+class ProfileStatus {
+  const ProfileStatus({
+    required this.complete,
+    required this.missing,
+    required this.needsRecheck,
+  });
+
+  final bool complete;
+  final List<String> missing;
+  final bool needsRecheck;
+
+  factory ProfileStatus.fromJson(Map<String, dynamic> json) => ProfileStatus(
+    complete: (json['complete'] as bool?) ?? false,
+    missing: (json['missing'] as List? ?? []).map((e) => e.toString()).toList(),
+    needsRecheck: (json['needsRecheck'] as bool?) ?? true,
+  );
+}
+
+/// Resultado da sincronização (POST /app/sync).
+class SyncResult {
+  const SyncResult({required this.synced, required this.rejected});
+
+  final int synced;
+  final int rejected;
+
+  factory SyncResult.fromJson(Map<String, dynamic> json) => SyncResult(
+    synced: (json['synced'] as num?)?.toInt() ?? 0,
+    rejected: (json['rejected'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class ApiClient {
+  ApiClient({String? baseUrl})
+    : baseUrl =
+          baseUrl ??
+          const String.fromEnvironment(
+            'PMOC_API_URL',
+            defaultValue: 'http://localhost:3003',
+          );
+
+  final String baseUrl;
+
+  /// Login do técnico no APK (POST /app/login). Usa login+senha do cadastro.
+  Future<ApiSession> loginApp({
+    required String login,
+    required String password,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/login'),
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode({'login': login.trim(), 'password': password}),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return ApiSession.fromJson(payload);
+  }
+
+  /// Rota do dia da equipe do técnico (GET /app/route?date=YYYY-MM-DD).
+  Future<DayRoute> fetchRoute({required String date, String? token}) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/route?date=$date'),
+      headers: _headers(token),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return DayRoute.fromJson(payload);
+  }
+
+  /// Sincroniza registros concluídos (POST /app/sync).
+  Future<SyncResult> syncServices({
+    required List<Map<String, dynamic>> records,
+    required String token,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/sync'),
+      headers: _headers(token, json: true),
+      body: jsonEncode({'records': records}),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return SyncResult.fromJson(payload);
+  }
+
+  /// Estado do cadastro de identificação (GET /app/profile-status).
+  Future<ProfileStatus> fetchProfileStatus({required String token}) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/profile-status'),
+      headers: _headers(token),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return ProfileStatus.fromJson(payload);
+  }
+
+  /// Envia a foto de identificação do técnico (POST /app/profile-photo).
+  /// [bytes] são os bytes da imagem; [mimeType] ex.: image/jpeg.
+  Future<void> uploadProfilePhoto({
+    required List<int> bytes,
+    required String mimeType,
+    required String token,
+  }) async {
+    final base64 = base64Encode(bytes);
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/profile-photo'),
+      headers: _headers(token, json: true),
+      body: jsonEncode({'photoData': 'data:$mimeType;base64,$base64'}),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+  }
+
+  Map<String, String> _headers(String? token, {bool json = false}) => {
+    if (json) 'content-type': 'application/json',
+    if (token != null && token.isNotEmpty) 'authorization': 'Bearer $token',
+  };
+
+  Map<String, dynamic> _decode(http.Response response) {
+    final decoded = jsonDecode(response.body);
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+  }
+
+  String _messageFor(Map<String, dynamic> payload) {
+    return switch (payload['error']) {
+      'invalid_credentials' => 'Login ou senha incorretos.',
+      'technician_not_found' => 'Técnico não encontrado.',
+      'records_required' => 'Nenhum registro para sincronizar.',
+      'order_not_found_or_not_yours' =>
+        'Ordem não encontrada ou de outra equipe.',
+      'unauthorized' => 'Sessão expirada. Faça login novamente.',
+      'invalid_date' => 'Data inválida.',
+      'invalid_photo' => 'Foto inválida (máximo 5 MB).',
+      _ => 'Não foi possível acessar a API PMOC.',
+    };
+  }
+}
+
+class ApiException implements Exception {
+  const ApiException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}

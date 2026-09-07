@@ -1,0 +1,189 @@
+import 'package:flutter/material.dart';
+
+import '../features/auth/login_page.dart';
+import '../features/dashboard/dashboard_page.dart';
+import '../features/equipes/team_page.dart';
+import '../features/ordens_servico/services_page.dart';
+import '../services/api_client.dart';
+import '../services/session_storage.dart';
+import '../shared/widgets/feature_placeholder_page.dart';
+import 'pmoc_theme.dart';
+
+class PmocApp extends StatelessWidget {
+  const PmocApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'PMOC',
+      theme: PmocTheme.light,
+      home: const AuthGate(),
+    );
+  }
+}
+
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  static const _remoteAuth = bool.fromEnvironment(
+    'PMOC_REMOTE_AUTH',
+    defaultValue: false,
+  );
+  final _api = ApiClient();
+  final _storage = const SessionStorage();
+  bool _restoring = true;
+  ApiSession? _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    if (_remoteAuth) {
+      final session = await _storage.read();
+      if (session != null && mounted) {
+        setState(() {
+          _session = session;
+          _restoring = false;
+        });
+        return;
+      }
+    }
+    if (mounted) setState(() => _restoring = false);
+  }
+
+  Future<String?> _submitLogin(String login, String password) async {
+    if (!_remoteAuth) {
+      // Modo demonstração: entra sem API.
+      setState(() {
+        _session = const ApiSession(
+          token: 'demo',
+          technician: {'name': 'Técnico (demonstração)', 'id': 0},
+          team: {'name': 'Equipe (demonstração)', 'id': 0},
+        );
+      });
+      return null;
+    }
+    try {
+      final session = await _api.loginApp(login: login, password: password);
+      await _storage.save(session);
+      if (mounted) setState(() => _session = session);
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'API indisponível. Verifique o endereço do servidor.';
+    }
+  }
+
+  Future<void> _logout() async {
+    await _storage.clear();
+    if (mounted) setState(() => _session = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_restoring) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final session = _session;
+    if (session == null) {
+      return LoginPage(onSubmit: _submitLogin);
+    }
+    return AppShell(
+      api: _api,
+      session: session,
+      remote: _remoteAuth,
+      onLogout: _logout,
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({
+    super.key,
+    required this.api,
+    required this.session,
+    required this.remote,
+    required this.onLogout,
+  });
+
+  final ApiClient api;
+  final ApiSession session;
+  final bool remote;
+  final Future<void> Function() onLogout;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int _currentIndex = 0;
+
+  void _openServices() => setState(() => _currentIndex = 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = <Widget>[
+      DashboardPage(
+        onOpenServices: _openServices,
+        technicianName: widget.session.technicianName,
+        teamName: (widget.session.team['name'] as String?) ?? '',
+        isDemo: !widget.remote,
+        onLogout: widget.onLogout,
+      ),
+      ServicesPage(api: widget.api, session: widget.session),
+      TeamPage(api: widget.api, session: widget.session, remote: widget.remote),
+      const FeaturePlaceholderPage(
+        title: 'Mais',
+        description:
+            'Relatorios, sincronizacao e configuracoes serao incluidos nas proximas fases.',
+        icon: Icons.grid_view_rounded,
+      ),
+    ];
+
+    return Scaffold(
+      backgroundColor: _currentIndex == 0 ? const Color(0xFF060D13) : null,
+      body: _currentIndex == 0
+          ? pages[0]
+          : SafeArea(child: pages[_currentIndex]),
+      bottomNavigationBar: _currentIndex == 0
+          ? null
+          : NavigationBar(
+              selectedIndex: _currentIndex,
+              onDestinationSelected: (index) =>
+                  setState(() => _currentIndex = index),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
+                  label: 'Inicio',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.assignment_outlined),
+                  selectedIcon: Icon(Icons.assignment),
+                  label: 'Servicos',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.groups_outlined),
+                  selectedIcon: Icon(Icons.groups),
+                  label: 'Equipe',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.grid_view_outlined),
+                  selectedIcon: Icon(Icons.grid_view),
+                  label: 'Mais',
+                ),
+              ],
+            ),
+    );
+  }
+}
