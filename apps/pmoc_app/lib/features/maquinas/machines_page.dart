@@ -270,7 +270,7 @@ class _MachinesPageState extends State<MachinesPage> {
                             ),
                           )
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
                             itemCount: machines.length,
                             itemBuilder: (_, index) =>
                                 _machineCard(machines[index]),
@@ -344,37 +344,56 @@ class _MachinesPageState extends State<MachinesPage> {
           size: 29,
         ),
         const SizedBox(width: 10),
-        const Expanded(
-          child: Text(
-            'Sincronizado',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 16,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '${_machines.length}',
-          style: const TextStyle(
-            color: Color(0xFFE0E8EF),
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
-        ),
-        const SizedBox(width: 7),
-        const Icon(Icons.circle, size: 8, color: Color(0xFF74DFFF)),
-        const SizedBox(width: 5),
-        Text(
-          _syncStatusLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Color(0xFFDCECF7),
-            fontWeight: FontWeight.w600,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Sincronizado',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${_machines.length}',
+                    style: const TextStyle(
+                      color: Color(0xFFE0E8EF),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  const Icon(Icons.circle, size: 7, color: Color(0xFF74DFFF)),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      _syncStatusLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFDCECF7),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ],
@@ -384,8 +403,12 @@ class _MachinesPageState extends State<MachinesPage> {
   String get _syncStatusLabel {
     if (widget.api == null || widget.token == 'demo') return 'Local';
     if (_lastSyncAt == null) return 'Offline';
-    final value = _lastSyncAt!.toLocal().toString().substring(0, 16);
-    return 'Atualizado ${value.replaceFirst('T', ' ')}';
+    final value = _lastSyncAt!.toLocal();
+    final day = value.day.toString().padLeft(2, '0');
+    final month = value.month.toString().padLeft(2, '0');
+    final hour = value.hour.toString().padLeft(2, '0');
+    final minute = value.minute.toString().padLeft(2, '0');
+    return 'Atualizado $day/$month Ã s $hour:$minute';
   }
 
   Widget _searchField() {
