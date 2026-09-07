@@ -39,12 +39,16 @@
           <label>Fiscal do contrato<input name="inspectorName"></label><label>E-mail do fiscal<input name="inspectorEmail" type="email"></label><label>Telefone do fiscal<input name="inspectorPhone"></label><label>Documento do contrato<input name="documentName" placeholder="Nome do arquivo, se houver"></label>
         </div>
       </section>
-            <section class="card"><div class="card-head"><div><h2>Local de execução</h2><span>Hospital onde os serviços de climatização serão realizados.</span></div><b class="tag">HOSPITAL</b></div>
+            <section class="card"><div class="card-head"><div><h2>Locais de execução</h2><span>Unidades onde os serviços de climatização serão realizados.</span></div><b class="tag">HOSPITAIS</b></div>
         <div class="grid">
           <label class="wide">Nome do estabelecimento *<input name="siteName" value="Hospital Universitário de Londrina" required></label><label>CNPJ principal / UEL<input name="siteDocument" value="78.640.489/0001-53"></label>
           <label>E-mail do setor<input name="siteEmail" type="email" value="dmpe@uel.br"></label><label>Telefone geral<input name="sitePhone" value="(43) 3371-2000"></label>
           <label class="wide">Logradouro<input name="siteAddressLine" value="Av. Robert Koch"></label><label>Número<input name="siteAddressNumber" value="60"></label><label>Bairro<input name="siteNeighborhood" value="Vila Operária"></label>
           <label>Cidade<input name="siteCity" value="Londrina"></label><label>UF<input name="siteState" maxlength="2" value="PR"></label><label>CEP<input name="sitePostalCode" value="86038-440"></label>
+        </div>
+        <div class="execution-sites" aria-label="Enderecos das unidades de execucao">
+          <article class="execution-site"><h3>AEHU — Ambulatório de Especialidades do Hospital Universitário da UEL</h3><p>Rodovia Celso Garcia Cid, km 380 (s/n), Campus Universitário da UEL<br>Londrina — PR, CEP 86055-900</p><a href="tel:+554333715790">(43) 3371-5790</a></article>
+          <article class="execution-site"><h3>Hemocentro do Centro — Unidade de Coleta Central do Hemocentro Regional de Londrina (HU)</h3><p>R. Pref. Hugo Cabral, 677 — Centro<br>Londrina — PR, CEP 86020-110</p><a href="tel:+554333712425">(43) 3371-2425</a></article>
         </div>
         <h3>Gestor e fiscais do contrato</h3><div class="grid">
           <label>Gestor do contrato<input name="contractManagerName"></label><label>E-mail do gestor<input name="contractManagerEmail" type="email"></label><label>Telefone do gestor<input name="contractManagerPhone"></label>
