@@ -408,7 +408,7 @@ class _MachinesPageState extends State<MachinesPage> {
     final month = value.month.toString().padLeft(2, '0');
     final hour = value.hour.toString().padLeft(2, '0');
     final minute = value.minute.toString().padLeft(2, '0');
-    return 'Atualizado $day/$month Ã s $hour:$minute';
+    return 'Atualizado $day/$month $hour:$minute';
   }
 
   Widget _searchField() {
