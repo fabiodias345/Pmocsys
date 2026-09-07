@@ -250,8 +250,10 @@ class _MachinesPageState extends State<MachinesPage> {
                               alignment: Alignment.centerLeft,
                               child: Text(
                                 _error!,
-                                style: const TextStyle(
-                                  color: Color(0xFFFFB4AB),
+                                style: TextStyle(
+                                  color: _isOfflineMessage
+                                      ? const Color(0xFFFFD180)
+                                      : const Color(0xFFFFB4AB),
                                   fontSize: 12,
                                 ),
                               ),
@@ -402,14 +404,19 @@ class _MachinesPageState extends State<MachinesPage> {
 
   String get _syncStatusLabel {
     if (widget.api == null || widget.token == 'demo') return 'Local';
-    if (_lastSyncAt == null) return 'Offline';
+    if (_lastSyncAt == null) return 'Sem dados locais';
     final value = _lastSyncAt!.toLocal();
     final day = value.day.toString().padLeft(2, '0');
     final month = value.month.toString().padLeft(2, '0');
     final hour = value.hour.toString().padLeft(2, '0');
     final minute = value.minute.toString().padLeft(2, '0');
-    return 'Atualizado $day/$month $hour:$minute';
+    final prefix = _isOfflineMessage
+        ? 'Offline • última atualização'
+        : 'Atualizado';
+    return '$prefix $day/$month $hour:$minute';
   }
+
+  bool get _isOfflineMessage => _error?.startsWith('Modo offline') == true;
 
   Widget _searchField() {
     return TextField(
