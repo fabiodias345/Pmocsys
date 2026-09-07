@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiSession {
@@ -200,15 +201,22 @@ class SyncResult {
 }
 
 class ApiClient {
-  ApiClient({String? baseUrl})
-    : baseUrl =
-          baseUrl ??
-          const String.fromEnvironment(
-            'PMOC_API_URL',
-            defaultValue: 'http://localhost:3003',
-          );
+  ApiClient({String? baseUrl}) : baseUrl = baseUrl ?? _configuredApiUrl();
 
   final String baseUrl;
+
+  static String _configuredApiUrl() {
+    const configured = String.fromEnvironment('PMOC_API_URL');
+    return configured.trim().isNotEmpty ? configured.trim() : _defaultApiUrl();
+  }
+
+  static String _defaultApiUrl() {
+    // No Android emulator, localhost aponta para o próprio aparelho.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:3003';
+    }
+    return 'http://localhost:3003';
+  }
 
   /// Login do técnico no APK (POST /app/login). Usa login+senha do cadastro.
   Future<ApiSession> loginApp({

@@ -73,11 +73,12 @@ class _MachinesPageState extends State<MachinesPage> {
       if (!mounted) return;
       setState(() => _machines = equipment.map(_fromApi).toList());
     } on ApiException catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.message;
           _machines = const [];
         });
+      }
     } catch (_) {
       if (mounted)
         setState(() {
