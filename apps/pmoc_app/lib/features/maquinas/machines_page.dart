@@ -80,11 +80,12 @@ class _MachinesPageState extends State<MachinesPage> {
         });
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = 'Não foi possível sincronizar agora.';
           _machines = const [];
         });
+      }
     }
   }
 
@@ -321,12 +322,16 @@ class _MachinesPageState extends State<MachinesPage> {
           size: 29,
         ),
         const SizedBox(width: 10),
-        const Text(
-          'Sincronizado',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: 16,
+        const Expanded(
+          child: Text(
+            'Sincronizado',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -338,10 +343,12 @@ class _MachinesPageState extends State<MachinesPage> {
             fontSize: 16,
           ),
         ),
+        const SizedBox(width: 7),
         const Icon(Icons.circle, size: 8, color: Color(0xFF74DFFF)),
         const SizedBox(width: 5),
         Text(
           widget.api == null || widget.token == 'demo' ? 'Local' : 'Online',
+          maxLines: 1,
           style: const TextStyle(
             color: Color(0xFFDCECF7),
             fontWeight: FontWeight.w600,
