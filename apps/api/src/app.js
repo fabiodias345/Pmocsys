@@ -4,8 +4,13 @@ const { technicalAdmin, webAdmin } = require('./access');
 const crypto = require('node:crypto');
 const { sendVerificationEmail } = require('./verification-email');
 
+function corsOrigin(request) {
+  const origin = request?.headers?.origin || '';
+  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return origin;
+  return 'http://localhost:4173';
+}
 function json(response, status, body, request) {
-  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (request && ['http://localhost:4173','http://127.0.0.1:4173'].includes(request.headers.origin) ? request.headers.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': corsOrigin(request), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 

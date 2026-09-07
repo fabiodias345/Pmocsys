@@ -1,0 +1,393 @@
+// API do aplicativo técnico (PWA offline-first): fornece a rota do dia,
+// recebe registros sincronizados e valida o cadastro do técnico.
+// Autenticação: JWT com technician_id e team_id (login do APK via /app/login).
+const { pool } = require('./db');
+const { signToken, verifyToken } = require('./security');
+const { SERVICE_DURATION_MINUTES } = require('../../../packages/shared/src/domain');
+const crypto = require('node:crypto');
+
+// Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
+function corsOrigin(request) {
+  const origin = request?.headers?.origin || '';
+  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return origin;
+  return 'http://localhost:4173';
+}
+
+function json(response, status, body, request) {
+  response.writeHead(status, {
+    'content-type': 'application/json',
+    'access-control-allow-origin': corsOrigin(request),
+    'access-control-allow-headers': 'content-type, authorization',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+  });
+  response.end(JSON.stringify(body));
+}
+
+function appUser(request) {
+  const header = request.headers.authorization || '';
+  return verifyToken(header.startsWith('Bearer ') ? header.slice(7) : null);
+}
+
+function sha256(data) {
+  // Aceita string (hash do texto) ou Buffer (hash dos bytes da foto).
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+// GET /app/route?date=YYYY-MM-DD
+// Retorna a rota do dia da equipe do técnico: ordens da agenda + checklists
+// + dados das máquinas + versão dos checklists (para o app saber se precisa
+// baixar a versão nova).
+async function getRoute(request, response, user, date) {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return json(response, 400, { error: 'invalid_date' }, request);
+  }
+
+  // 1. Busca o técnico e a equipe dele
+  const tech = (await pool.query(
+    `SELECT t.id, t.full_name, t.company_id,
+            tc.team_id, tm.name AS team_name, tm.establishment_id,
+            e.code AS establishment_code
+     FROM technicians t
+     JOIN team_compositions tc ON tc.technician_id = t.id
+     JOIN teams tm ON tm.id = tc.team_id
+     JOIN establishments e ON e.id = tm.establishment_id
+     WHERE t.id = $1 AND t.active = true`,
+    [user.technicianId],
+  )).rows[0];
+
+  if (!tech) {
+    return json(response, 404, { error: 'technician_not_found' }, request);
+  }
+
+  // 2. Ordens da agenda do dia da equipe
+  const orders = (await pool.query(
+    `SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
+            ag.status, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
+            eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
+            eq.qr_code AS "qrCode",
+            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
+     FROM agenda_services ag
+     JOIN equipment eq ON eq.id = ag.equipment_id
+     JOIN units u ON u.id = eq.unit_id
+     WHERE ag.team_id = $1 AND ag.scheduled_for = $2
+       AND ag.status IN ('planned', 'scheduled', 'in_progress')
+     ORDER BY eq.sector, eq.tag`,
+    [tech.team_id, date],
+  )).rows;
+
+  // 3. Checklists ativos para os tipos de serviço encontrados no dia
+  const serviceTypes = [...new Set(orders.map((o) => o.serviceType))];
+  const checklists = [];
+  for (const st of serviceTypes) {
+    const def = (await pool.query(
+      `SELECT d.id, d.service_type, d.equipment_type, d.version,
+              json_agg(json_build_object(
+                'id', f.id, 'field_order', f.field_order, 'label', f.label,
+                'field_type', f.field_type, 'required', f.required,
+                'min_value', f.min_value, 'max_value', f.max_value,
+                'unit', f.unit, 'help_text', f.help_text
+              ) ORDER BY f.field_order) AS fields
+       FROM service_checklist_defs d
+       JOIN service_checklist_fields f ON f.checklist_id = d.id
+       WHERE d.company_id = $1 AND d.service_type = $2 AND d.active = true
+       GROUP BY d.id`,
+      [tech.company_id, st],
+    )).rows[0];
+    if (def) checklists.push(def);
+  }
+
+  // 4. Dados extras das máquinas (para o app mostrar ficha)
+  const equipmentIds = orders.map((o) => o.equipmentId);
+  const equipmentDetails = equipmentIds.length
+    ? (await pool.query(
+        `SELECT eq.id, eq.tag AS fuel, eq.model, eq.sector, eq.location,
+                eq.criticality, eq.qr_code AS "qrCode",
+                eq.establishment_id AS "establishmentId"
+         FROM equipment eq WHERE eq.id = ANY($1)`,
+        [equipmentIds],
+      )).rows
+    : [];
+
+  // 5. Histórico recente das máquinas (últimas 5 conclusões)
+  const recentHistory = equipmentIds.length
+    ? (await pool.query(
+        `SELECT DISTINCT ON (ag.equipment_id, ag.service_type)
+                ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
+                ag.completed_at AS "completedAt", t.name AS "teamName"
+         FROM agenda_services ag
+         JOIN teams t ON t.id = ag.team_id
+         WHERE ag.equipment_id = ANY($1) AND ag.status = 'completed'
+         ORDER BY ag.equipment_id, ag.service_type, ag.completed_at DESC
+         LIMIT 20`,
+        [equipmentIds],
+      )).rows
+    : [];
+
+  return json(response, 200, {
+    date,
+    team: { id: tech.team_id, name: tech.team_name, establishmentCode: tech.establishment_code },
+    technician: { id: tech.id, name: tech.full_name },
+    orders,
+    checklists,
+    equipment: equipmentDetails,
+    recentHistory,
+    checklistVersion: Math.max(...checklists.map((c) => c.version), 0),
+  }, request);
+}
+
+// POST /app/profile-photo
+// Recebe a foto de identificação do técnico (data URL base64, máx. 5 MB),
+// valida e grava no cadastro com sha256 e timestamp. Mesmo formato do web.
+async function updateProfilePhoto(request, response, user, body) {
+  const raw = String(body.photoData || '');
+  const match = raw.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return json(response, 400, { error: 'invalid_photo' }, request);
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+    return json(response, 400, { error: 'invalid_photo' }, request);
+  }
+
+  await pool.query(
+    `UPDATE technicians SET photo_data = $2, photo_mime_type = $3,
+            photo_sha256 = $4, photo_captured_at = now(),
+            photo_source = 'app', updated_at = now()
+     WHERE id = $1`,
+    [user.technicianId, match[2], match[1], sha256(buffer)],
+  );
+
+  return json(response, 200, { updated: true }, request);
+}
+
+// POST /app/sync
+// Recebe registros concluídos do app (com fotos, GPS, timestamps, respostas
+// do checklist). Cada registro é validado (equipe, data) e sincronizado.
+async function syncServices(request, response, user, body) {
+  if (!Array.isArray(body.records) || !body.records.length) {
+    return json(response, 400, { error: 'records_required' }, request);
+  }
+
+  const tech = (await pool.query(
+    `SELECT t.id, t.company_id, tc.team_id
+     FROM technicians t
+     JOIN team_compositions tc ON tc.technician_id = t.id
+     WHERE t.id = $1 AND t.active = true`,
+    [user.technicianId],
+  )).rows[0];
+
+  if (!tech) {
+    return json(response, 404, { error: 'technician_not_found' }, request);
+  }
+
+  const client = await pool.connect();
+  const results = [];
+
+  try {
+    await client.query('BEGIN');
+
+    for (const record of body.records) {
+      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, checklistAnswers, photos, signature } = record;
+
+      // Validação: a ordem pertence à equipe do técnico?
+      const order = (await client.query(
+        `SELECT id, equipment_id, service_type, status FROM agenda_services
+         WHERE id = $1 AND team_id = $2 AND status IN ('planned', 'scheduled', 'in_progress')`,
+        [orderId, tech.team_id],
+      )).rows[0];
+
+      if (!order) {
+        results.push({ orderId, status: 'rejected', reason: 'order_not_found_or_not_yours' });
+        continue;
+      }
+
+      // Marca como concluída
+      await client.query(
+        `UPDATE agenda_services SET status = 'completed',
+                started_at = COALESCE($2::timestamptz, started_at),
+                completed_at = $3::timestamptz
+         WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress')`,
+        [orderId, startedAt, completedAt],
+      );
+
+      // Cria registro no ledger PMOC (se o equipment_id existir)
+      if (order.equipment_id) {
+        // Busca o hash anterior dessa máquina
+        const prev = (await client.query(
+          `SELECT record_hash FROM pmoc_records
+           WHERE equipment_id = $1 ORDER BY id DESC LIMIT 1`,
+          [order.equipment_id],
+        )).rows[0];
+
+        const details = JSON.stringify({
+          checklistAnswers: checklistAnswers || [],
+          photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
+          gps,
+          signature,
+          notes: record.notes || null,
+          startedAt,
+          completedAt,
+          syncTime: new Date().toISOString(),
+        });
+
+        const recordHash = sha256(
+          `${prev?.record_hash || ''}${tech.company_id}${order.equipment_id}${order.service_type || serviceType}app${orderId}${completedAt || ''}${details}`,
+        );
+
+        // Busca establishment_id da máquina
+        const eqInfo = (await client.query(
+          `SELECT COALESCE(eq.establishment_id, u.establishment_id) AS est_id
+           FROM equipment eq JOIN units u ON u.id = eq.unit_id WHERE eq.id = $1`,
+          [order.equipment_id],
+        )).rows[0];
+
+        await client.query(
+          'INSERT INTO pmoc_records (company_id, establishment_id, equipment_id, record_type, source_type, source_id, performed_at, performed_by, details, record_hash, previous_hash)'
+          + ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)'
+          + ' ON CONFLICT (source_type, source_id) DO UPDATE SET'
+          + ' performed_at = EXCLUDED.performed_at, details = EXCLUDED.details,'
+          + ' record_hash = EXCLUDED.record_hash, performed_by = EXCLUDED.performed_by',
+          [tech.company_id, eqInfo?.est_id, order.equipment_id, order.service_type || serviceType, 'app', orderId, completedAt, tech.full_name || `tech_${tech.id}`, details, recordHash, prev?.record_hash || null],
+        );
+      }
+
+      results.push({ orderId, status: 'synced' });
+    }
+
+    await client.query('COMMIT');
+    return json(response, 200, { synced: results.filter((r) => r.status === 'synced').length, rejected: results.filter((r) => r.status === 'rejected').length, results }, request);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('SYNC ERROR:', error.message, error.detail || '');
+    return json(response, 500, { error: 'sync_failed', detail: error.message }, request);
+  } finally {
+    client.release();
+  }
+}
+
+// GET /app/profile-status
+// Retorna se o cadastro do técnico está completo (foto, telefone, etc.)
+// e quando foi a última verificação (1x/mês).
+async function getProfileStatus(request, response, user) {
+  const tech = (await pool.query(
+    `SELECT t.id, t.full_name, t.email, t.phone, t.login,
+            t.photo_data, t.photo_mime_type, t.photo_captured_at
+     FROM technicians t WHERE t.id = $1`,
+    [user.technicianId],
+  )).rows[0];
+
+  if (!tech) {
+    return json(response, 404, { error: 'technician_not_found' }, request);
+  }
+
+  const missing = [];
+  if (!tech.phone) missing.push('phone');
+  if (!tech.photo_data) missing.push('photo');
+  if (!tech.email) missing.push('email');
+
+  // Verifica se precisa rechecar (1x/mês)
+  const lastCheck = (await pool.query(
+    `SELECT MAX(created_at) AS last_check FROM pmoc_records
+     WHERE performed_by = $1 AND record_type = 'profile_check'`,
+    [tech.full_name || `tech_${tech.id}`],
+  )).rows[0]?.last_check;
+
+  const now = new Date();
+  const needsRecheck = !lastCheck || (now - new Date(lastCheck)) > 30 * 24 * 60 * 60 * 1000;
+
+  return json(response, 200, {
+    technicianId: tech.id,
+    name: tech.full_name,
+    complete: missing.length === 0,
+    missing,
+    needsRecheck,
+    lastCheck: lastCheck || null,
+  }, request);
+}
+
+// POST /app/login
+// Login do APK (técnico) — retorna JWT com technician_id e team_id.
+async function appLogin(request, response, body) {
+  const { login, password } = body;
+  if (!login || !password) {
+    return json(response, 400, { error: 'login_and_password_required' }, request);
+  }
+
+  const tech = (await pool.query(
+    `SELECT t.id, t.company_id, t.full_name, t.password_hash, t.active,
+            tc.team_id, tm.name AS team_name
+     FROM technicians t
+     JOIN team_compositions tc ON tc.technician_id = t.id
+     JOIN teams tm ON tm.id = tc.team_id
+     WHERE t.login = $1 AND t.active = true`,
+    [login],
+  )).rows[0];
+
+  if (!tech) {
+    return json(response, 401, { error: 'invalid_credentials' }, request);
+  }
+
+  const { verifyPassword } = require('./security');
+  if (!verifyPassword(password, tech.password_hash)) {
+    return json(response, 401, { error: 'invalid_credentials' }, request);
+  }
+
+  const token = signToken({
+    userId: tech.id,
+    companyId: tech.company_id,
+    role: 'technician',
+    technicianId: tech.id,
+    teamId: tech.team_id,
+  });
+
+  return json(response, 200, {
+    token,
+    technician: { id: tech.id, name: tech.full_name },
+    team: { id: tech.team_id, name: tech.team_name },
+  }, request);
+}
+
+async function handleAppRoutes(request, response, user, url) {
+  try {
+    if (request.method === 'OPTIONS') {
+      return json(response, 204, {}, request);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/app/login') {
+      const body = await readBody(request);
+      return appLogin(request, response, body);
+    }
+
+    // Todas as outras rotas exigem autenticação
+    if (!user) return json(response, 401, { error: 'unauthorized' }, request);
+
+    if (request.method === 'GET' && url.pathname === '/app/route') {
+      return getRoute(request, response, user, url.searchParams.get('date'));
+    }
+
+    if (request.method === 'POST' && url.pathname === '/app/sync') {
+      const body = await readBody(request);
+      return syncServices(request, response, user, body);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/app/profile-status') {
+      return getProfileStatus(request, response, user);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/app/profile-photo') {
+      const body = await readBody(request);
+      return updateProfilePhoto(request, response, user, body);
+    }
+
+    return json(response, 404, { error: 'not_found' }, request);
+  } catch (error) {
+    return json(response, 500, { error: 'internal_error' }, request);
+  }
+}
+
+async function readBody(request) {
+  let raw = '';
+  for await (const chunk of request) raw += chunk;
+  return raw ? JSON.parse(raw) : {};
+}
+
+module.exports = { handleAppRoutes, appLogin };

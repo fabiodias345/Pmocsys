@@ -5,15 +5,23 @@ const crypto = require('node:crypto');
 const { sendVerificationEmail } = require('./verification-email');
 
 const ROLES = ['admin', 'admin_financial', 'admin_technical'];
-const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' }); response.end(JSON.stringify(body)); };
+const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); };
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 
 async function handleAdminUsers(request, response, user, url) {
-  if (url.pathname !== '/admin-users') return false;
+  if (!url.pathname.match(/^\/admin-users(?:\/\d+)?$/)) return false;
   if (!fullAdmin(user)) return json(response, 403, { error: 'admin_required' }, request);
   if (request.method === 'GET') {
     const result = await pool.query("SELECT id, full_name, email, phone, role, active, created_at FROM users WHERE company_id=$1 AND role IN ('admin','admin_financial','admin_technical') ORDER BY lower(full_name)", [user.companyId]);
     return json(response, 200, { users: result.rows }, request);
+  }
+  const userMatch = url.pathname.match(/^\/admin-users\/(\d+)$/);
+  if (request.method === 'DELETE' && userMatch) {
+    const targetId = Number(userMatch[1]);
+    if (targetId === Number(user.id)) return json(response, 400, { error: 'cannot_delete_current_user' }, request);
+    const result = await pool.query("DELETE FROM users WHERE id=$1 AND company_id=$2 AND role IN ('admin','admin_financial','admin_technical') RETURNING id", [targetId, user.companyId]);
+    if (!result.rows[0]) return json(response, 404, { error: 'administrative_user_not_found' }, request);
+    return json(response, 200, { deleted: true, id: result.rows[0].id }, request);
   }
   if (request.method !== 'POST') return false;
   try {

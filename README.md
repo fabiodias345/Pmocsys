@@ -49,11 +49,11 @@ npm run web
 Web: `http://localhost:4173`. Health: `http://localhost:3003/health`.
 A API usa 3000 sem `PORT`, mas as telas atuais apontam para 3003.
 
-### Confirma??o de e-mail administrativo
+### Confirmação de e-mail administrativo
 
-O cadastro de administradores exige endere?o institucional com dom?nio exato `@uel.br`.
-O usu?rio ? criado inativo e recebe um link de confirma??o v?lido por 24 horas; somente
-ap?s a confirma??o o login ? liberado. A migra??o `019_confirmacao_email.sql` deve ser
+O cadastro de administradores exige endereço institucional com domínio exato `@uel.br`.
+O usuário é criado inativo e recebe um link de confirmação válido por 24 horas; somente
+após a confirmação o login é liberado. A migração `019_confirmacao_email.sql` deve ser
 aplicada antes de iniciar a API.
 
 Para envio real, configure `RESEND_API_KEY`, `EMAIL_FROM` e `API_URL`. Sem `RESEND_API_KEY`,
@@ -65,7 +65,21 @@ Há duas migrações com prefixo `016`; identificar arquivos pelo nome completo.
 
 ## Verificação e contribuição
 
-`npm test` executa os testes existentes. Para mudanças pontuais, usar
+`npm test` executa os testes existentes e a verificação de linguagem
+(`npm run check:ptbr`). Para mudanças pontuais, usar
 `node --test <arquivos afetados>` e smoke HTTP quando pertinente.
 Preservar arquitetura, permissões, separação por empresa e histórico concluído.
 Atualizar PRD e ADRs junto de mudanças de requisitos; não versionar segredos.
+
+## Regra de linguagem (pt-BR)
+
+Todo texto voltado ao usuário — telas, mensagens, placeholders, alertas, README e
+PRD — deve estar em português do Brasil com acentuação correta e codificação UTF-8.
+
+- Usar acentos de verdade: `não`, `técnico`, `possível`, `máximo`, `identificação`.
+- Não usar transliterações sem acento (`Nao`, `possivel`, `tecnico`) nem mojibake
+  (interrogações no lugar de letras acentuadas — palavras como “Nao” e “possivel”
+  com ponto de interrogação no lugar dos acentos).
+- Identificadores de código e nomes de arquivos permanecem em inglês (convenção
+  existente); apenas o texto exibido ao usuário segue esta regra.
+- `npm run check:ptbr` detecta mojibake; rodar antes de publicar alterações.

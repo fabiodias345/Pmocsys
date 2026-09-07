@@ -35,4 +35,4 @@
 
 - Configurar a chave da IA para leitura assistida da solicita&ccedil;&atilde;o de servi&ccedil;o.
 - Cadastrar t&eacute;cnicos nas equipes.
-- Fase APK: QR Code, fotos, checklist e assinatura antes da conclus&atilde;o.
+- Fase APK em andamento: login do t&eacute;cnico, rota do dia, checklist din&acirc;mico com foto e sincroniza&ccedil;&atilde;o com o ledger implementados; falta QR Code, GPS e assinatura antes da conclus&atilde;o.

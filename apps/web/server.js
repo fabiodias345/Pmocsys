@@ -13,7 +13,7 @@ http.createServer((request, response) => {
     response.end('Not found');
     return;
   }
-  response.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
+  response.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store, max-age=0' });
   fs.createReadStream(file).pipe(response);
 }).listen(Number(process.env.WEB_PORT || 4173), () => {
   console.log(`pmocsys-web listening on ${process.env.WEB_PORT || 4173}`);

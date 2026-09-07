@@ -73,14 +73,14 @@ async function handleTeamManagement(request, response, user, url) {
     if (request.method === 'POST' && url.pathname === '/technicians') {
       const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || ''); const photo = photoInput(item);
       if (!fullName || !login || password.length < 8) return json(response, 400, { error: 'technician_name_login_and_password_required' }, request);
-      const result = await pool.query(`INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone, photo_data, photo_mime_type, photo_sha256, photo_captured_at, photo_source, photo_service_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $7 IS NULL THEN NULL ELSE now() END,$10,$11) RETURNING id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at`, [user.companyId, fullName, login, hashPassword(password), text(item.email), text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
+      const result = await pool.query(`INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone, photo_data, photo_mime_type, photo_sha256, photo_captured_at, photo_source, photo_service_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $7::text IS NULL THEN NULL ELSE now() END,$10,$11) RETURNING id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at`, [user.companyId, fullName, login, hashPassword(password), text(item.email), text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
       return json(response, 201, { technician: result.rows[0] }, request);
     }
     const technician = url.pathname.match(/^\/technicians\/(\d+)$/);
     if (request.method === 'PATCH' && technician) {
       const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || ''); const photo = photoInput(item);
       if (!fullName || !login || (password && password.length < 8)) return json(response, 400, { error: 'valid_technician_data_required' }, request);
-      const result = await pool.query(`UPDATE technicians SET full_name=$2, login=$3, email=$4, phone=$5, password_hash=COALESCE($6,password_hash), photo_data=COALESCE($8,photo_data), photo_mime_type=COALESCE($9,photo_mime_type), photo_sha256=COALESCE($10,photo_sha256), photo_captured_at=CASE WHEN $8 IS NULL THEN photo_captured_at ELSE now() END, photo_source=COALESCE($11,photo_source), photo_service_id=COALESCE($12,photo_service_id), updated_at=now()
+      const result = await pool.query(`UPDATE technicians SET full_name=$2, login=$3, email=$4, phone=$5, password_hash=COALESCE($6,password_hash), photo_data=COALESCE($8,photo_data), photo_mime_type=COALESCE($9,photo_mime_type), photo_sha256=COALESCE($10,photo_sha256), photo_captured_at=CASE WHEN $8::text IS NULL THEN photo_captured_at ELSE now() END, photo_source=COALESCE($11,photo_source), photo_service_id=COALESCE($12,photo_service_id), updated_at=now()
         WHERE id=$1 AND company_id=$7 RETURNING id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at`, [Number(technician[1]), fullName, login, text(item.email), text(item.phone), password ? hashPassword(password) : null, user.companyId, photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
       if (!result.rows[0]) return json(response, 404, { error: 'technician_not_found' }, request);
       return json(response, 200, { technician: result.rows[0] }, request);
@@ -99,8 +99,21 @@ async function handleTeamManagement(request, response, user, url) {
     }    if (request.method === 'POST' && url.pathname === '/assistants') {
       const item = await body(request); const fullName = text(item.fullName); const photo = photoInput(item);
       if (!fullName) return json(response, 400, { error: 'assistant_name_required' }, request);
-      const result = await pool.query('INSERT INTO assistants (company_id, full_name, phone, photo_data, photo_mime_type, photo_sha256, photo_captured_at, photo_source, photo_service_id) VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $4 IS NULL THEN NULL ELSE now() END,$7,$8) RETURNING id, full_name, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at', [user.companyId, fullName, text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
+      const result = await pool.query('INSERT INTO assistants (company_id, full_name, phone, photo_data, photo_mime_type, photo_sha256, photo_captured_at, photo_source, photo_service_id) VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,$7,$8) RETURNING id, full_name, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at', [user.companyId, fullName, text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId]);
       return json(response, 201, { assistant: result.rows[0] }, request);
+    }
+    const assistant = url.pathname.match(/^\/assistants\/(\d+)$/);
+    if (request.method === 'DELETE' && assistant) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const owner = await client.query('SELECT id FROM assistants WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(assistant[1]), user.companyId]);
+        if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'assistant_not_found' }, request); }
+        await client.query('DELETE FROM team_compositions WHERE assistant_id=$1', [Number(assistant[1])]);
+        const result = await client.query('DELETE FROM assistants WHERE id=$1 AND company_id=$2 RETURNING id', [Number(assistant[1]), user.companyId]);
+        await client.query('COMMIT');
+        return json(response, 200, { deleted: true, id: result.rows[0].id }, request);
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }
     const assistantCert = url.pathname.match(/^\/assistants\/(\d+)\/certifications$/);
     if (request.method === 'POST' && assistantCert) {

@@ -44,7 +44,7 @@ estabelecimento em consultas e alterações. A homologação completa por perfil
 | IA | Leitura assistida de imagem de solicitação | Depende de configuração e validação externa |
 | Clima | Consulta informativa Open-Meteo, cache e tolerância a falha | Não reprograma nem bloqueia por chuva |
 | Pagamentos | Tela de preços e valor estimado da OS | Não liquida pagamentos nem emite cobrança |
-| APK/evidências | Requisitos documentados | Não implementado |
+| APK/evidências | Login do técnico, rota do dia, checklist dinâmico com foto e sincronização com o ledger (API `/app/*` + app Flutter) | QR Code, GPS e assinatura pendentes |
 | Relatórios/integrações | Direção de produto documentada | PMOC/PDF final, Meta/WhatsApp e auditoria completa pendentes |
 
 ## 4. Requisitos funcionais
@@ -143,7 +143,9 @@ Para concluir e tornar faturável um serviço no fluxo definitivo, exigir:
 
 Sem qualquer evidência, manter pendente/em andamento e impedir cobrança.
 Impedir cobrança duplicada por equipamento, serviço e competência.
-APK, armazenamento, sincronização e validação servidor ainda precisam de implementação.
+O APK já autentica o técnico, carrega a rota do dia, executa o checklist
+(com foto) e sincroniza a conclusão para o ledger via `/app/sync`;
+QR Code, GPS e assinatura ainda pendentes de implementação.
 
 ## 5. Arquitetura e requisitos não funcionais
 
@@ -188,7 +190,7 @@ instrumentação ainda não foram definidas.
 4. Organizar migrações: dois arquivos têm prefixo `016`; identificar por nome completo
    e revisar o versionamento antes de automatizar sua aplicação.
 5. Configurar/homologar IA e cadastrar a composição real das equipes.
-6. Implementar APK e evidências obrigatórias validadas no servidor.
+6. Completar APK: QR Code, GPS e assinatura digital; homologar em aparelho real.
 7. Implementar medição/faturamento rastreável, relatórios PMOC e auditoria.
 8. Avaliar automação de agenda, regras de chuva e Meta/WhatsApp separadamente.
 
