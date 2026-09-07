@@ -57,7 +57,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Entre com o login do APK fornecido pela supervisão.',
+                      'Entre com o login técnico ou e-mail administrativo.',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 32),
@@ -66,15 +66,15 @@ class _LoginPageState extends State<LoginPage> {
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.username],
                       decoration: const InputDecoration(
-                        labelText: 'Login do APK',
-                        hintText: 'Ex.: tecnico.joao',
+                        labelText: 'Login ou e-mail',
+                        hintText: 'Ex.: tecnico.joao ou nome@uel.br',
                         prefixIcon: Icon(Icons.badge_outlined),
                         border: OutlineInputBorder(),
                       ),
                       validator: (value) {
                         final login = value?.trim() ?? '';
                         if (login.length < 3) {
-                          return 'Informe o login do APK.';
+                          return 'Informe o login ou e-mail.';
                         }
                         return null;
                       },

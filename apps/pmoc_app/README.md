@@ -17,10 +17,10 @@ Aplicativo Flutter para execução e auditoria de serviços PMOC.
 
 Pendências da fase APK: leitura de QR Code, GPS e assinatura digital.
 
-## Modo demonstração (padrão)
+## Modo demonstração (opcional)
 
-Sem `PMOC_REMOTE_AUTH`, o app entra com qualquer login/senha e mostra dados
-demonstrativos, sem chamar a API.
+O aplicativo usa a API por padrão. Para abrir apenas a demonstração local, use
+`--dart-define=PMOC_REMOTE_AUTH=false`.
 
 ## Autenticação na API local
 

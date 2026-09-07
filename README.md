@@ -36,7 +36,6 @@ Requisitos: Node.js 20+ e Docker Desktop para o banco local.
 ```powershell
 npm install
 docker compose up -d postgres
-$env:PORT = '3003'
 npm run api
 ```
 
@@ -47,7 +46,7 @@ npm run web
 ```
 
 Web: `http://localhost:4173`. Health: `http://localhost:3003/health`.
-A API usa 3000 sem `PORT`, mas as telas atuais apontam para 3003.
+A API usa 3003 por padrão, mesma porta configurada nas telas web.
 
 ### Confirmação de e-mail administrativo
 

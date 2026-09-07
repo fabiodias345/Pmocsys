@@ -106,6 +106,18 @@ test('app login: credenciais inválidas retornam 401', async (t) => {
   assert.equal(result.error, 'invalid_credentials');
 });
 
+test('app equipment: técnico recebe a frota do estabelecimento da equipe', async (t) => {
+  const fixture = await seed();
+  const { base } = await start(t, fixture);
+  const login = await appLogin(base, fixture.techLogin, 'Senha123');
+  const equipment = await appApi(base, login.token, '/app/equipment');
+
+  assert.equal(equipment.status, 200);
+  assert.equal(equipment.equipment.length, 3);
+  assert.equal(equipment.equipment[0].model, 'Split');
+  assert.equal(equipment.equipment[0].establishment_code, 'HU');
+});
+
 test('app route: retorna rota do dia com ordens e checklists', async (t) => {
   const fixture = await seed();
   const { base } = await start(t, fixture);

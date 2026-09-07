@@ -11,7 +11,15 @@ import '../shared/widgets/feature_placeholder_page.dart';
 import 'pmoc_theme.dart';
 
 class PmocApp extends StatelessWidget {
-  const PmocApp({super.key});
+  const PmocApp({
+    super.key,
+    this.remoteAuth = const bool.fromEnvironment(
+      'PMOC_REMOTE_AUTH',
+      defaultValue: true,
+    ),
+  });
+
+  final bool remoteAuth;
 
   @override
   Widget build(BuildContext context) {
@@ -19,23 +27,21 @@ class PmocApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'PMOC',
       theme: PmocTheme.light,
-      home: const AuthGate(),
+      home: AuthGate(remoteAuth: remoteAuth),
     );
   }
 }
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, required this.remoteAuth});
+
+  final bool remoteAuth;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
 
 class _AuthGateState extends State<AuthGate> {
-  static const _remoteAuth = bool.fromEnvironment(
-    'PMOC_REMOTE_AUTH',
-    defaultValue: false,
-  );
   final _api = ApiClient();
   final _storage = const SessionStorage();
   bool _restoring = true;
@@ -48,7 +54,7 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<void> _restore() async {
-    if (_remoteAuth) {
+    if (widget.remoteAuth) {
       final session = await _storage.read();
       if (session != null && mounted) {
         setState(() {
@@ -62,7 +68,7 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<String?> _submitLogin(String login, String password) async {
-    if (!_remoteAuth) {
+    if (!widget.remoteAuth) {
       // Modo demonstração: entra sem API.
       setState(() {
         _session = const ApiSession(
@@ -102,7 +108,7 @@ class _AuthGateState extends State<AuthGate> {
     return AppShell(
       api: _api,
       session: session,
-      remote: _remoteAuth,
+      remote: widget.remoteAuth,
       onLogout: _logout,
     );
   }

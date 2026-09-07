@@ -10,7 +10,7 @@ function corsOrigin(request) {
   return 'http://localhost:4173';
 }
 function json(response, status, body, request) {
-  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': corsOrigin(request), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' });
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': corsOrigin(request), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 

@@ -69,11 +69,16 @@ async function handleAgenda(request, response, user, url) {
     const teamMatch = url.pathname.match(/^\/teams\/(\d+)$/);
     if (request.method === 'PATCH' && teamMatch) {
       if (!admin(user)) return invalid(response, 'forbidden', 403);
+      const fixed = await pool.query(
+        'SELECT is_fixed FROM teams WHERE id = $1 AND company_id = $2',
+        [Number(teamMatch[1]), user.companyId],
+      );
+      if (!fixed.rows[0]) return invalid(response, 'team_not_found', 404);
+      if (fixed.rows[0].is_fixed) return invalid(response, 'fixed_team_cannot_be_changed', 409);
       const body = await readBody(request);
       const role = nullable(body.role);
       if (role && !TEAM_ROLES.includes(role)) return invalid(response, 'invalid_team_role');
       const result = await pool.query(`UPDATE teams SET name = COALESCE($2, name), role = COALESCE($3, role), capacity_minutes = COALESCE($4, capacity_minutes), active = COALESCE($5, active) WHERE id = $1 AND company_id = $6 RETURNING id, name, role, capacity_minutes, active`, [Number(teamMatch[1]), nullable(body.name), role, body.capacityMinutes ? Number(body.capacityMinutes) : null, body.active === undefined ? null : Boolean(body.active), user.companyId]);
-      if (!result.rows[0]) return invalid(response, 'team_not_found', 404);
       return json(response, 200, { team: result.rows[0] }, request);
     }
     const userTeamMatch = url.pathname.match(/^\/users\/(\d+)\/team$/);

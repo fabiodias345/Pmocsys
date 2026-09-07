@@ -1,0 +1,17 @@
+ALTER TABLE company_contracts
+  ADD COLUMN IF NOT EXISTS site_2_name TEXT,
+  ADD COLUMN IF NOT EXISTS site_2_phone TEXT,
+  ADD COLUMN IF NOT EXISTS site_2_address_line TEXT,
+  ADD COLUMN IF NOT EXISTS site_2_address_number TEXT,
+  ADD COLUMN IF NOT EXISTS site_2_neighborhood TEXT,
+  ADD COLUMN IF NOT EXISTS site_2_city TEXT,
+  ADD COLUMN IF NOT EXISTS site_2_state CHAR(2),
+  ADD COLUMN IF NOT EXISTS site_2_postal_code TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_name TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_phone TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_address_line TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_address_number TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_neighborhood TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_city TEXT,
+  ADD COLUMN IF NOT EXISTS site_3_state CHAR(2),
+  ADD COLUMN IF NOT EXISTS site_3_postal_code TEXT;

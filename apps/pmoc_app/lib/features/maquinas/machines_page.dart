@@ -7,14 +7,31 @@ class MachineRecord {
   const MachineRecord({
     required this.qrCode,
     required this.fuel,
-    required this.type,
-    required this.installation,
+    required this.model,
+    required this.manufacturer,
+    required this.serialNumber,
+    required this.capacity,
+    required this.location,
+    required this.sector,
+    required this.unitName,
+    required this.establishment,
+    required this.criticality,
   });
   final String qrCode;
   final String fuel;
-  final String type;
-  final String installation;
-  String get searchText => '$qrCode $fuel $type $installation'.toLowerCase();
+  final String model;
+  final String manufacturer;
+  final String serialNumber;
+  final String capacity;
+  final String location;
+  final String sector;
+  final String unitName;
+  final String establishment;
+  final String criticality;
+  String get searchText =>
+      '$qrCode $fuel $model $manufacturer $serialNumber $capacity '
+              '$location $sector $unitName $establishment $criticality'
+          .toLowerCase();
 }
 
 class MachinesPage extends StatefulWidget {
@@ -59,13 +76,13 @@ class _MachinesPageState extends State<MachinesPage> {
       if (mounted)
         setState(() {
           _error = error.message;
-          _machines = _demoFleet();
+          _machines = const [];
         });
     } catch (_) {
       if (mounted)
         setState(() {
           _error = 'Não foi possível sincronizar agora.';
-          _machines = _demoFleet();
+          _machines = const [];
         });
     }
   }
@@ -75,13 +92,18 @@ class _MachinesPageState extends State<MachinesPage> {
         ? equipment.qrCode!
         : 'Sem QR',
     fuel: equipment.fuel ?? '',
-    type: equipment.model?.trim().isNotEmpty == true
-        ? equipment.model!
-        : 'Equipamento de climatização',
-    installation: [equipment.location, equipment.sector, equipment.unitName]
-        .where((value) => value?.trim().isNotEmpty == true)
-        .join(' • ')
-        .ifEmpty('Localização não informada'),
+    model: equipment.model ?? '',
+    manufacturer: equipment.manufacturer ?? '',
+    serialNumber: equipment.serialNumber ?? '',
+    capacity: equipment.capacityLabel ?? '',
+    location: equipment.location ?? '',
+    sector: equipment.sector ?? '',
+    unitName: equipment.unitName ?? '',
+    establishment: [
+      equipment.establishmentCode,
+      equipment.establishmentName,
+    ].where((value) => value?.trim().isNotEmpty == true).join(' — '),
+    criticality: equipment.criticality ?? '',
   );
 
   List<MachineRecord> _demoFleet() => [
@@ -89,15 +111,29 @@ class _MachinesPageState extends State<MachinesPage> {
       MachineRecord(
         qrCode: 'HU-${i.toString().padLeft(4, '0')}',
         fuel: '',
-        type: 'Equipamento de climatização',
-        installation: 'Localização cadastrada',
+        model: 'Split',
+        manufacturer: '',
+        serialNumber: '',
+        capacity: '',
+        location: 'Localização cadastrada',
+        sector: '',
+        unitName: 'HU',
+        establishment: 'HU — Hospital Universitário',
+        criticality: '',
       ),
     for (var i = 901; i <= 994; i++)
       MachineRecord(
         qrCode: 'AEHU-$i',
         fuel: '',
-        type: 'Equipamento de climatização',
-        installation: 'Localização cadastrada',
+        model: 'Split',
+        manufacturer: '',
+        serialNumber: '',
+        capacity: '',
+        location: 'Localização cadastrada',
+        sector: '',
+        unitName: 'AEHU',
+        establishment: 'AEHU',
+        criticality: '',
       ),
   ];
 
@@ -180,15 +216,6 @@ class _MachinesPageState extends State<MachinesPage> {
                                   fontSize: 17,
                                   fontWeight: FontWeight.w700,
                                 ),
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: _syncing ? null : _sync,
-                              icon: const Icon(Icons.sync_rounded, size: 18),
-                              label: const Text('Atualizar'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: const Color(0xFF8EC9FF),
-                                padding: EdgeInsets.zero,
                               ),
                             ),
                           ],
@@ -279,7 +306,7 @@ class _MachinesPageState extends State<MachinesPage> {
   );
 
   Widget _syncPanel() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     decoration: BoxDecoration(
       color: const Color(0xFF152638).withValues(alpha: .92),
       borderRadius: BorderRadius.circular(14),
@@ -292,25 +319,22 @@ class _MachinesPageState extends State<MachinesPage> {
           color: Color(0xFFB7EFF2),
           size: 29,
         ),
-        const SizedBox(width: 12),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Sincronizado',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-              ),
-              SizedBox(height: 3),
-              Text(
-                '915 equipamentos cadastrados',
-                style: TextStyle(color: Color(0xFFE0E8EF)),
-              ),
-            ],
+        const SizedBox(width: 10),
+        const Text(
+          'Sincronizado',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '${_machines.length}',
+          style: const TextStyle(
+            color: Color(0xFFE0E8EF),
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
           ),
         ),
         const Icon(Icons.circle, size: 8, color: Color(0xFF74DFFF)),
@@ -365,18 +389,7 @@ class _MachinesPageState extends State<MachinesPage> {
     ),
     child: ListTile(
       dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(9),
-        child: SizedBox(
-          width: 58,
-          height: 58,
-          child: Image.asset(
-            'assets/dashboard/machines.png',
-            fit: BoxFit.cover,
-          ),
-        ),
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       title: Row(
         children: [
           Expanded(
@@ -389,27 +402,12 @@ class _MachinesPageState extends State<MachinesPage> {
               ),
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              color: const Color(0xFF064437),
-              borderRadius: BorderRadius.circular(7),
-            ),
-            child: const Text(
-              '• Ativa',
-              style: TextStyle(
-                color: Color(0xFF7DE0A9),
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
         ],
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 3),
         child: Text(
-          '${machine.type} • ${machine.installation}',
+          'FUEL: ${_valueOrUnknown(machine.fuel)} • Local: ${_valueOrUnknown(machine.location)}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
@@ -424,11 +422,60 @@ class _MachinesPageState extends State<MachinesPage> {
         color: Color(0xFFB1C0CE),
         size: 24,
       ),
-      onTap: () {},
+      onTap: () => _showMachineDetails(machine),
     ),
   );
-}
 
-extension on String {
-  String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
+  String _valueOrUnknown(String value) =>
+      value.trim().isEmpty ? 'Não informado' : value.trim();
+
+  void _showMachineDetails(MachineRecord machine) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(machine.qrCode),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _detailRow('QR Code', machine.qrCode),
+              _detailRow('FUEL', machine.fuel),
+              _detailRow('Tipo / equipamento', machine.model),
+              _detailRow('Marca', machine.manufacturer),
+              _detailRow('Número de série', machine.serialNumber),
+              _detailRow('Capacidade', machine.capacity),
+              _detailRow('Estabelecimento', machine.establishment),
+              _detailRow('Setor', machine.sector),
+              _detailRow('Local', machine.location),
+              _detailRow('Unidade', machine.unitName),
+              _detailRow('Criticidade', machine.criticality),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: RichText(
+      text: TextSpan(
+        style: Theme.of(context).textTheme.bodyMedium,
+        children: [
+          TextSpan(
+            text: '$label: ',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          TextSpan(text: _valueOrUnknown(value)),
+        ],
+      ),
+    ),
+  );
 }

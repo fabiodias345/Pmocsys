@@ -1,0 +1,5 @@
+.git
+node_modules
+tmp
+apps/pmoc_app/.dart_tool
+apps/pmoc_app/build

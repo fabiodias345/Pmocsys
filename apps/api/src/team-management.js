@@ -32,7 +32,7 @@ function certificationStatus(row) {
   return { state: 'valid', label: `Valida ate ${row.expires_on}` };
 }
 async function listManagement(companyId) {
-  const result = await pool.query(`SELECT t.id, t.name, t.role, e.code AS establishment_code,
+  const result = await pool.query(`SELECT t.id, t.name, t.role, t.is_fixed, e.code AS establishment_code,
     tech.id AS technician_id, tech.full_name AS technician_name, tech.login AS technician_login,
     tech.photo_data AS technician_photo_data, tech.photo_mime_type AS technician_photo_mime_type, tech.photo_sha256 AS technician_photo_sha256,
     ass.id AS assistant_id, ass.full_name AS assistant_name, ass.photo_data AS assistant_photo_data, ass.photo_mime_type AS assistant_photo_mime_type, ass.photo_sha256 AS assistant_photo_sha256
@@ -62,7 +62,31 @@ async function listManagement(companyId) {
 async function listPeople(companyId, table) {
   const columns = table === 'technicians' ? 'id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at' : 'id, full_name, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at';
   const result = await pool.query(`SELECT ${columns} FROM ${table} WHERE company_id = $1 ORDER BY active DESC, lower(full_name)`, [companyId]);
-  return result.rows;
+  const idColumn = table === 'technicians' ? 'technician_id' : 'assistant_id';
+  const certificationTable = table === 'technicians' ? 'technician_certifications' : 'assistant_certifications';
+  const certifications = await pool.query(
+    `SELECT ${idColumn} AS person_id, certification_type, completed_on, expires_on, certificate_name
+     FROM ${certificationTable}
+     WHERE ${idColumn} = ANY($1) AND active = true`,
+    [result.rows.map((person) => person.id)],
+  );
+  const byPerson = new Map();
+  certifications.rows.forEach((row) => {
+    const list = byPerson.get(row.person_id) || [];
+    list.push({ ...row, ...certificationStatus(row) });
+    byPerson.set(row.person_id, list);
+  });
+  return result.rows.map((person) => ({
+    ...person,
+    certifications: Object.fromEntries(
+      TYPES.map((type) => [
+        type,
+        (byPerson.get(person.id) || []).find(
+          (item) => item.certification_type === type,
+        ) || { certification_type: type, ...certificationStatus(null) },
+      ]),
+    ),
+  }));
 }
 async function handleTeamManagement(request, response, user, url) {
   try {

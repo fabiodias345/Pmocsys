@@ -135,6 +135,43 @@ async function getRoute(request, response, user, date) {
   }, request);
 }
 
+// GET /app/equipment
+// Frota visível para o técnico: apenas o estabelecimento da própria equipe.
+// Administradores técnicos mantêm acesso à frota da empresa inteira.
+async function getEquipment(request, response, user) {
+  const params = [user.companyId];
+  let scope = '';
+
+  if (!['admin', 'admin_technical'].includes(user.role)) {
+    const team = (await pool.query(
+      `SELECT tm.establishment_id
+       FROM technicians t
+       JOIN team_compositions tc ON tc.technician_id = t.id
+       JOIN teams tm ON tm.id = tc.team_id
+       WHERE t.id = $1 AND t.company_id = $2 AND t.active = true`,
+      [user.technicianId, user.companyId],
+    )).rows[0];
+    if (!team) return json(response, 403, { error: 'technician_without_team' }, request);
+    params.push(team.establishment_id);
+    scope = ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
+  }
+
+  const equipment = await pool.query(
+    `SELECT eq.id, eq.tag AS fuel, eq.qr_code, eq.location, eq.model,
+            eq.manufacturer, eq.serial_number, eq.capacity_label,
+            eq.criticality, eq.sector, u.name AS unit_name,
+            est.code AS establishment_code, est.name AS establishment_name
+     FROM equipment eq
+     JOIN units u ON u.id = eq.unit_id
+     JOIN clients c ON c.id = u.client_id
+     LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id)
+     WHERE c.company_id = $1${scope}
+     ORDER BY CASE WHEN eq.tag IS NULL THEN 1 ELSE 0 END, lower(eq.tag), eq.tag, eq.serial_number`,
+    params,
+  );
+  return json(response, 200, { equipment: equipment.rows }, request);
+}
+
 // POST /app/profile-photo
 // Recebe a foto de identificação do técnico (data URL base64, máx. 5 MB),
 // valida e grava no cadastro com sha256 e timestamp. Mesmo formato do web.
@@ -323,7 +360,28 @@ async function appLogin(request, response, body) {
   )).rows[0];
 
   if (!tech) {
-    return json(response, 401, { error: 'invalid_credentials' }, request);
+    const { verifyPassword } = require('./security');
+    const admin = (await pool.query(
+      `SELECT u.id, u.company_id, u.full_name, u.email, u.password_hash, u.role
+       FROM users u
+       WHERE u.email = $1 AND u.active = true
+         AND u.email_verified_at IS NOT NULL
+         AND u.role IN ('admin', 'admin_technical')`,
+      [String(login).toLowerCase()],
+    )).rows[0];
+    if (!admin || !verifyPassword(password, admin.password_hash)) {
+      return json(response, 401, { error: 'invalid_credentials' }, request);
+    }
+    const token = signToken({
+      userId: admin.id,
+      companyId: admin.company_id,
+      role: admin.role,
+    });
+    return json(response, 200, {
+      token,
+      technician: { id: admin.id, name: admin.full_name },
+      team: { id: 0, name: 'Administração técnica' },
+    }, request);
   }
 
   const { verifyPassword } = require('./security');
@@ -362,6 +420,10 @@ async function handleAppRoutes(request, response, user, url) {
 
     if (request.method === 'GET' && url.pathname === '/app/route') {
       return getRoute(request, response, user, url.searchParams.get('date'));
+    }
+
+    if (request.method === 'GET' && url.pathname === '/app/equipment') {
+      return getEquipment(request, response, user);
     }
 
     if (request.method === 'POST' && url.pathname === '/app/sync') {

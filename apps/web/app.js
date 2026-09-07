@@ -13,7 +13,7 @@ form.addEventListener('submit', async (event) => {
   const password = String(data.get('password') || '');
 
   if (!email || !email.includes('@') || password.length < 8) {
-    showError('Informe um usu�rio v�lido e uma senha com 8 caracteres.');
+    showError('Informe um usuário válido e uma senha com 8 caracteres.');
     return;
   }
 
@@ -28,14 +28,14 @@ form.addEventListener('submit', async (event) => {
     });
     const result = await response.json();
     if (!response.ok) {
-      showError(response.status === 401 ? 'Usu�rio ou senha incorretos.' : 'N�o foi poss�vel acessar agora.');
+      showError(response.status === 401 ? 'Usuário ou senha incorretos.' : 'Não foi possível acessar agora.');
       return;
     }
     localStorage.setItem('pmocsys_token', result.token);
     localStorage.setItem('pmocsys_user', JSON.stringify(result.user));
     window.location.href = './dashboard.html';
   } catch {
-    showError('API indispon�vel. Inicie o backend e tente novamente.');
+    showError('API indisponível. Inicie o backend e tente novamente.');
   } finally {
     button.disabled = false;
     button.textContent = 'ACESSAR';

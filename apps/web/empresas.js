@@ -48,7 +48,8 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!token) return setMessage('Faça login para salvar o cadastro.');
   const values = Object.fromEntries(new FormData(form));
-  const company = Object.fromEntries(Object.entries(values).filter(([key]) => !['processNumber', 'contractNumber', 'contractingBody', 'startsOn', 'endsOn', 'contractValue', 'objectSummary', 'inspectorName', 'inspectorEmail', 'inspectorPhone', 'documentName', 'siteName', 'siteDocument', 'siteEmail', 'sitePhone', 'siteAddressLine', 'siteAddressNumber', 'siteNeighborhood', 'siteCity', 'siteState', 'sitePostalCode', 'contractManagerName', 'contractManagerEmail', 'contractManagerPhone', 'inspector1Name', 'inspector1Email', 'inspector1Phone', 'inspector2Name', 'inspector2Email', 'inspector2Phone'].includes(key)));
+  const contractKeys = ['processNumber', 'contractNumber', 'contractingBody', 'startsOn', 'endsOn', 'contractValue', 'objectSummary', 'inspectorName', 'inspectorEmail', 'inspectorPhone', 'documentName', 'siteName', 'siteDocument', 'siteEmail', 'sitePhone', 'siteAddressLine', 'siteAddressNumber', 'siteNeighborhood', 'siteCity', 'siteState', 'sitePostalCode', 'site2Name', 'site2Phone', 'site2AddressLine', 'site2AddressNumber', 'site2Neighborhood', 'site2City', 'site2State', 'site2PostalCode', 'site3Name', 'site3Phone', 'site3AddressLine', 'site3AddressNumber', 'site3Neighborhood', 'site3City', 'site3State', 'site3PostalCode', 'contractManagerName', 'contractManagerEmail', 'contractManagerPhone', 'inspector1Name', 'inspector1Email', 'inspector1Phone', 'inspector2Name', 'inspector2Email', 'inspector2Phone'];
+  const company = Object.fromEntries(Object.entries(values).filter(([key]) => !contractKeys.includes(key)));
   const contract = Object.fromEntries(Object.entries(values).filter(([key]) => !(key in company)));
   try {
     setMessage('Salvando...');
@@ -61,3 +62,8 @@ form.addEventListener('submit', async (event) => {
 
 setUser();
 loadProfile();
+
+document.querySelector('#contract-file').addEventListener('change', (event) => {
+  const file = event.target.files[0];
+  if (file) form.elements.documentName.value = file.name;
+});

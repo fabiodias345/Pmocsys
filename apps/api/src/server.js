@@ -33,5 +33,5 @@ function createServer() {
   });
 }
 
-if (require.main === module) { const port = Number(process.env.PORT || 3000); createServer().listen(port, () => console.log(`pmocsys-api listening on ${port}`)); }
+if (require.main === module) { const port = Number(process.env.PORT || 3003); createServer().listen(port, () => console.log(`pmocsys-api listening on ${port}`)); }
 module.exports = { createServer };

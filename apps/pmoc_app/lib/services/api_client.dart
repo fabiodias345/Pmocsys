@@ -239,7 +239,7 @@ class ApiClient {
   /// Lista os equipamentos autorizados para a sessão atual.
   Future<List<EquipmentRecord>> fetchEquipment({required String token}) async {
     final response = await http.get(
-      Uri.parse('$baseUrl/equipment'),
+      Uri.parse('$baseUrl/app/equipment'),
       headers: _headers(token),
     );
     final payload = _decode(response);
@@ -309,6 +309,7 @@ class ApiClient {
     return switch (payload['error']) {
       'invalid_credentials' => 'Login ou senha incorretos.',
       'technician_not_found' => 'Técnico não encontrado.',
+      'technician_without_team' => 'Técnico sem equipe vinculada.',
       'records_required' => 'Nenhum registro para sincronizar.',
       'order_not_found_or_not_yours' =>
         'Ordem não encontrada ou de outra equipe.',
@@ -325,25 +326,43 @@ class EquipmentRecord {
     required this.qrCode,
     required this.fuel,
     required this.model,
+    required this.manufacturer,
+    required this.serialNumber,
+    required this.capacityLabel,
     required this.location,
     required this.sector,
     required this.unitName,
+    required this.establishmentCode,
+    required this.establishmentName,
+    required this.criticality,
   });
   final String? qrCode;
   final String? fuel;
   final String? model;
+  final String? manufacturer;
+  final String? serialNumber;
+  final String? capacityLabel;
   final String? location;
   final String? sector;
   final String? unitName;
+  final String? establishmentCode;
+  final String? establishmentName;
+  final String? criticality;
 
   factory EquipmentRecord.fromJson(Map<String, dynamic> json) =>
       EquipmentRecord(
-        qrCode: json['qrCode'] as String?,
+        qrCode: (json['qr_code'] ?? json['qrCode']) as String?,
         fuel: json['fuel'] as String?,
         model: json['model'] as String?,
+        manufacturer: json['manufacturer'] as String?,
+        serialNumber: json['serial_number'] as String?,
+        capacityLabel: json['capacity_label'] as String?,
         location: json['location'] as String?,
         sector: json['sector'] as String?,
         unitName: json['unit_name'] as String?,
+        establishmentCode: json['establishment_code'] as String?,
+        establishmentName: json['establishment_name'] as String?,
+        criticality: json['criticality'] as String?,
       );
 }
 

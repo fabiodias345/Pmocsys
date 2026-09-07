@@ -5,7 +5,7 @@ import 'package:pmoc_app/features/dashboard/dashboard_page.dart';
 
 void main() {
   testWidgets('login abre os três acessos sem navegação extra', (tester) async {
-    await tester.pumpWidget(const PmocApp());
+    await tester.pumpWidget(const PmocApp(remoteAuth: false));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'tecnico.joao');
     await tester.enterText(find.byType(TextFormField).at(1), '123456');
@@ -20,7 +20,7 @@ void main() {
   });
 
   testWidgets('login bloqueia senha curta', (tester) async {
-    await tester.pumpWidget(const PmocApp());
+    await tester.pumpWidget(const PmocApp(remoteAuth: false));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'tecnico.joao');
     await tester.enterText(find.byType(TextFormField).at(1), '123');
@@ -37,7 +37,7 @@ void main() {
   testWidgets('Checklists abre os serviços e permite voltar ao início', (
     tester,
   ) async {
-    await tester.pumpWidget(const PmocApp());
+    await tester.pumpWidget(const PmocApp(remoteAuth: false));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'tecnico.joao');
     await tester.enterText(find.byType(TextFormField).at(1), '123456');
