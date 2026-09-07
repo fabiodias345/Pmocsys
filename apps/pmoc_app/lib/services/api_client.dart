@@ -372,6 +372,21 @@ class EquipmentRecord {
         establishmentName: json['establishment_name'] as String?,
         criticality: json['criticality'] as String?,
       );
+
+  Map<String, dynamic> toJson() => {
+    'qr_code': qrCode,
+    'fuel': fuel,
+    'model': model,
+    'manufacturer': manufacturer,
+    'serial_number': serialNumber,
+    'capacity_label': capacityLabel,
+    'location': location,
+    'sector': sector,
+    'unit_name': unitName,
+    'establishment_code': establishmentCode,
+    'establishment_name': establishmentName,
+    'criticality': criticality,
+  };
 }
 
 class ApiException implements Exception {

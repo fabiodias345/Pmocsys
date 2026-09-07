@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/api_client.dart';
+import '../../services/equipment_cache.dart';
 
 class MachineRecord {
   const MachineRecord({
@@ -44,10 +45,14 @@ class MachinesPage extends StatefulWidget {
 
 class _MachinesPageState extends State<MachinesPage> {
   final _searchController = TextEditingController();
+  final _cache = const EquipmentCache();
   List<MachineRecord> _machines = const [];
   String _search = '';
   bool _syncing = false;
   String? _error;
+  DateTime? _lastSyncAt;
+
+  bool get _showMachineCreation => false;
 
   @override
   void initState() {
@@ -62,6 +67,16 @@ class _MachinesPageState extends State<MachinesPage> {
   }
 
   Future<void> _loadMachines() async {
+    final cached = await _cache.read();
+    if (!mounted) return;
+    if (cached.items.isNotEmpty) {
+      setState(() {
+        _machines = cached.items.map(_fromApi).toList();
+        _lastSyncAt = cached.updatedAt;
+        _error = null;
+      });
+    }
+
     final api = widget.api;
     final token = widget.token;
     if (api == null || token == null || token == 'demo') {
@@ -70,20 +85,26 @@ class _MachinesPageState extends State<MachinesPage> {
     }
     try {
       final equipment = await api.fetchEquipment(token: token);
+      await _cache.write(equipment);
       if (!mounted) return;
-      setState(() => _machines = equipment.map(_fromApi).toList());
+      setState(() {
+        _machines = equipment.map(_fromApi).toList();
+        _lastSyncAt = DateTime.now();
+        _error = null;
+      });
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
           _error = error.message;
-          _machines = const [];
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _error = 'Não foi possível sincronizar agora.';
-          _machines = const [];
+          _error = _machines.isEmpty
+              ? 'NÃ£o foi possÃ­vel carregar a frota.'
+              : 'Modo offline: mostrando a Ãºltima frota sincronizada.';
         });
       }
     }
@@ -255,31 +276,32 @@ class _MachinesPageState extends State<MachinesPage> {
                                 _machineCard(machines[index]),
                           ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: OutlinedButton(
-                      onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Cadastro de máquinas será disponibilizado em uma próxima etapa.',
+                  if (_showMachineCreation)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: OutlinedButton(
+                        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Cadastro de máquinas será disponibilizado em uma próxima etapa.',
+                            ),
                           ),
                         ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: const Color(0xFF172838),
-                        side: const BorderSide(color: Color(0xFF4A6880)),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 23,
-                          vertical: 12,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: const Color(0xFF172838),
+                          side: const BorderSide(color: Color(0xFF4A6880)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 23,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
                         ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(11),
-                        ),
+                        child: const Text('Adicionar Máquina'),
                       ),
-                      child: const Text('Adicionar Máquina'),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -347,8 +369,9 @@ class _MachinesPageState extends State<MachinesPage> {
         const Icon(Icons.circle, size: 8, color: Color(0xFF74DFFF)),
         const SizedBox(width: 5),
         Text(
-          widget.api == null || widget.token == 'demo' ? 'Local' : 'Online',
+          _syncStatusLabel,
           maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: Color(0xFFDCECF7),
             fontWeight: FontWeight.w600,
@@ -357,6 +380,13 @@ class _MachinesPageState extends State<MachinesPage> {
       ],
     ),
   );
+
+  String get _syncStatusLabel {
+    if (widget.api == null || widget.token == 'demo') return 'Local';
+    if (_lastSyncAt == null) return 'Offline';
+    final value = _lastSyncAt!.toLocal().toString().substring(0, 16);
+    return 'Atualizado ${value.replaceFirst('T', ' ')}';
+  }
 
   Widget _searchField() {
     return TextField(
