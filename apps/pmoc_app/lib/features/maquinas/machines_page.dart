@@ -104,7 +104,7 @@ class _MachinesPageState extends State<MachinesPage> {
           _error = 'Não foi possível sincronizar agora.';
           _error = _machines.isEmpty
               ? 'NÃ£o foi possÃ­vel carregar a frota.'
-              : 'Modo offline: mostrando a Ãºltima frota sincronizada.';
+              : 'Modo offline: exibindo a \u00FAltima frota sincronizada.';
         });
       }
     }
