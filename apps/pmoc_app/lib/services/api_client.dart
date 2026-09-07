@@ -14,7 +14,9 @@ class ApiSession {
   final Map<String, dynamic> team;
 
   String get technicianName =>
-      (technician['name'] as String?) ?? (technician['full_name'] as String?) ?? '';
+      (technician['name'] as String?) ??
+      (technician['full_name'] as String?) ??
+      '';
 
   factory ApiSession.fromJson(Map<String, dynamic> json) => ApiSession(
     token: json['token'] as String,
@@ -234,6 +236,22 @@ class ApiClient {
     return DayRoute.fromJson(payload);
   }
 
+  /// Lista os equipamentos autorizados para a sessão atual.
+  Future<List<EquipmentRecord>> fetchEquipment({required String token}) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/equipment'),
+      headers: _headers(token),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return (payload['equipment'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (item) => EquipmentRecord.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList();
+  }
+
   /// Sincroniza registros concluídos (POST /app/sync).
   Future<SyncResult> syncServices({
     required List<Map<String, dynamic>> records,
@@ -300,6 +318,33 @@ class ApiClient {
       _ => 'Não foi possível acessar a API PMOC.',
     };
   }
+}
+
+class EquipmentRecord {
+  const EquipmentRecord({
+    required this.qrCode,
+    required this.fuel,
+    required this.model,
+    required this.location,
+    required this.sector,
+    required this.unitName,
+  });
+  final String? qrCode;
+  final String? fuel;
+  final String? model;
+  final String? location;
+  final String? sector;
+  final String? unitName;
+
+  factory EquipmentRecord.fromJson(Map<String, dynamic> json) =>
+      EquipmentRecord(
+        qrCode: json['qrCode'] as String?,
+        fuel: json['fuel'] as String?,
+        model: json['model'] as String?,
+        location: json['location'] as String?,
+        sector: json['sector'] as String?,
+        unitName: json['unit_name'] as String?,
+      );
 }
 
 class ApiException implements Exception {
