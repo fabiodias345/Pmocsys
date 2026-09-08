@@ -170,27 +170,32 @@ class _ChecklistTypeCard extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
+        child: Stack(
           children: [
-            SizedBox(
-              width: 180,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(type.icon, color: type.color, size: 72),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 44,
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: type.color,
-                      borderRadius: BorderRadius.circular(3),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 140,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(type.icon, color: type.color, size: 72),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 44,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: type.color,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-            Expanded(
+            Positioned.fill(
+              left: 116,
+              right: 50,
               child: Center(
                 child: Text(
                   type.label,
@@ -207,8 +212,14 @@ class _ChecklistTypeCard extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Icon(Icons.chevron_right_rounded, color: type.color, size: 42),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Icon(
+                Icons.chevron_right_rounded,
+                color: type.color,
+                size: 42,
+              ),
+            ),
           ],
         ),
       ),
