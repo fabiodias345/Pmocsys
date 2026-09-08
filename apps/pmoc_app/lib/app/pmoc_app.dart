@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../features/auth/login_page.dart';
+import '../features/checklist/checklist_types_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
@@ -170,7 +171,9 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
 
-  void _openServices() => setState(() => _currentIndex = 1);
+  void _openServices() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => const ChecklistTypesPage()));
   void _openMachines() => Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) =>

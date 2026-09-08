@@ -34,24 +34,27 @@ void main() {
     expect(find.byType(DashboardPage), findsNothing);
   });
 
-  testWidgets('Checklists abre os serviços e permite voltar ao início', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const PmocApp(remoteAuth: false));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).at(0), 'tecnico.joao');
-    await tester.enterText(find.byType(TextFormField).at(1), '123456');
-    await tester.tap(find.text('Entrar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Checklists'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Checklists abre os tipos de checklist e permite voltar ao início',
+    (tester) async {
+      await tester.pumpWidget(const PmocApp(remoteAuth: false));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).at(0), 'tecnico.joao');
+      await tester.enterText(find.byType(TextFormField).at(1), '123456');
+      await tester.tap(find.text('Entrar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Checklists'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Split 24.000 BTU'), findsOneWidget);
-    await tester.tap(find.text('Inicio'));
-    await tester.pumpAndSettle();
-    expect(find.text('Checklists'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
-  });
+      expect(find.text('CHECKLISTS'), findsOneWidget);
+      expect(find.text('FILTROS'), findsOneWidget);
+      expect(find.text('Limpeza de filtros'), findsOneWidget);
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Checklists'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+    },
+  );
 
   testWidgets('três cartões cabem no celular e respondem ao toque', (
     tester,
