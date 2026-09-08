@@ -74,22 +74,31 @@ class ChecklistTypesPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: const Color(0xFF060D18),
       body: SafeArea(
-        child: Column(
-          children: [
-            _header(context),
-            Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
-                itemCount: checklistTypes.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 16),
-                itemBuilder: (_, index) => _ChecklistTypeCard(
-                  type: checklistTypes[index],
-                  onTap: () =>
-                      _showPreviewMessage(context, checklistTypes[index]),
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF060D18), Color(0xFF081321)],
+            ),
+          ),
+          child: Column(
+            children: [
+              _header(context),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
+                  itemCount: checklistTypes.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 24),
+                  itemBuilder: (_, index) => _ChecklistTypeCard(
+                    type: checklistTypes[index],
+                    onTap: () =>
+                        _showPreviewMessage(context, checklistTypes[index]),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -182,16 +191,19 @@ class _ChecklistTypeCard extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: Text(
-                type.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFFF5F2F7),
-                  fontFamily: 'monospace',
-                  fontSize: 25,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
+              child: Center(
+                child: Text(
+                  type.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFF5F2F7),
+                    fontFamily: 'monospace',
+                    fontSize: 25,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                  ),
                 ),
               ),
             ),
