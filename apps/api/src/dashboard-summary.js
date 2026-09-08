@@ -1,0 +1,105 @@
+// GET /dashboard/summary?period=week|month
+// Resumo da Visão geral:
+//   teams — máquinas realizadas por equipe no período (realizadas/meta + percentual)
+//   os    — situação das ordens de serviço (pendentes, atrasadas, em andamento, concluídas)
+// Acesso: qualquer usuário autenticado, sempre no escopo da própria empresa.
+const { pool } = require('./db');
+
+function json(response, status, body, request) {
+  response.writeHead(status, {
+    'content-type': 'application/json',
+    'access-control-allow-origin': (['http://localhost:4173', 'http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'),
+    'access-control-allow-headers': 'content-type, authorization',
+    'access-control-allow-methods': 'GET, OPTIONS',
+  });
+  response.end(JSON.stringify(body));
+}
+
+function periodBounds(period) {
+  // Valores controlados em handleDashboardSummary; nunca interpolar outro texto.
+  if (period === 'month') {
+    return {
+      start: "date_trunc('month', current_date)::date",
+      end: "(date_trunc('month', current_date) + interval '1 month - 1 day')::date",
+    };
+  }
+  return {
+    start: "date_trunc('week', current_date)::date",
+    end: "(date_trunc('week', current_date)::date + 6)",
+  };
+}
+
+async function handleDashboardSummary(request, response, user, url) {
+  try {
+    const period = url.searchParams.get('period') === 'month' ? 'month' : 'week';
+    const bounds = periodBounds(period);
+    const companyId = user.companyId;
+
+    // Máquinas realizadas por equipe: meta = serviços preventivos agendados no
+    // período; realizadas = os que a equipe concluiu no período.
+    const teamsResult = await pool.query(
+      `SELECT t.id, t.name, t.role, t.sort,
+              COUNT(ag.id) FILTER (WHERE ag.status = 'completed')::int AS realizadas,
+              COUNT(ag.id)::int AS meta
+       FROM teams t
+       LEFT JOIN agenda_services ag
+         ON ag.team_id = t.id
+        AND ag.scheduled_for >= ${bounds.start}
+        AND ag.scheduled_for <= ${bounds.end}
+       WHERE t.company_id = $1 AND t.active = true
+       GROUP BY t.id
+       ORDER BY t.sort, t.name`,
+      [companyId],
+    );
+
+    // Situação das O.S. (ordens corretivas/faturamento) sem contar canceladas.
+    const osResult = await pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE o.status IN ('planned', 'scheduled')
+                            AND (o.scheduled_for IS NULL OR o.scheduled_for >= current_date))::int AS pendentes,
+         COUNT(*) FILTER (WHERE o.status IN ('planned', 'scheduled')
+                            AND o.scheduled_for < current_date)::int AS atrasadas,
+         COUNT(*) FILTER (WHERE o.status = 'in_progress')::int AS em_andamento,
+         COUNT(*) FILTER (WHERE o.status = 'completed'
+                            AND (o.completed_at IS NULL OR o.completed_at >= ${bounds.start}))::int AS concluidas
+       FROM service_orders o
+       LEFT JOIN units u ON u.id = o.unit_id
+       LEFT JOIN clients c ON c.id = u.client_id
+       LEFT JOIN establishments oe ON oe.id = o.establishment_id
+       WHERE (c.company_id = $1 OR oe.company_id = $1)
+         AND o.status <> 'cancelled'`,
+      [companyId],
+    );
+
+    const teams = teamsResult.rows.map((team) => {
+      const meta = team.meta || 0;
+      const realizadas = team.realizadas || 0;
+      return {
+        id: team.id,
+        name: team.name,
+        role: team.role,
+        realizadas,
+        meta,
+        percent: meta ? Math.round((realizadas / meta) * 100) : 0,
+      };
+    });
+
+    const os = osResult.rows[0] || {};
+    return json(response, 200, {
+      period,
+      updatedAt: new Date().toISOString(),
+      teams,
+      os: {
+        pendentes: os.pendentes ?? 0,
+        atrasadas: os.atrasadas ?? 0,
+        emAndamento: os.em_andamento ?? 0,
+        concluidas: os.concluidas ?? 0,
+      },
+    }, request);
+  } catch (error) {
+    console.error('DASHBOARD SUMMARY ERROR:', error.message, error.detail || '');
+    return json(response, 500, { error: 'internal_error' }, request);
+  }
+}
+
+module.exports = { handleDashboardSummary };
