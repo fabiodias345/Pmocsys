@@ -47,6 +47,7 @@ async function handleDashboardSummary(request, response, user, url) {
         AND ag.scheduled_for >= ${bounds.start}
         AND ag.scheduled_for <= ${bounds.end}
        WHERE t.company_id = $1 AND t.active = true
+         AND t.name IN ('Equipe 1', 'Equipe 2', 'Equipe 3', 'Equipe 4')
        GROUP BY t.id
        ORDER BY t.sort, t.name`,
       [companyId],

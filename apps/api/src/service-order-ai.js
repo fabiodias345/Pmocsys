@@ -14,7 +14,7 @@ function parseJson(content) {
 }
 
 function prompt() {
-  return 'Read the UEL service request image. Return ONLY valid JSON, with exactly these keys: requestNumber, requestDate (YYYY-MM-DD), priority (low|normal|high|urgent), requestingOrg, requesterName, requesterContact, requesterEmail, executionLocation, serviceCode, serviceDescription, situation, paymentMode, budgetClassification, standardUnit, quantity, estimatedValue, teamName, technicianName, technicianPhone. Never invent values: use null when absent or unreadable. IMPORTANT: serviceDescription must copy fully and exclusively the text after the label Descricao:. Do not use, summarize, or repeat the text from the line Servico: in serviceDescription. Preserve the complete description, including all paragraphs. serviceCode is only the numeric code from Servico:. situation must come only from the field Serv.Local and be Sim or Nao. Map NORMAL to normal, ALTA to high, URGENTE to urgent, and BAIXA to low.';
+  return 'Read the UEL service request image. Return ONLY valid JSON with exactly these keys: requestNumber, requestDate (YYYY-MM-DD), serviceType (corrective|duct|exhaust|pressure|air_quality|movement), requestingOrg, requesterName, requesterContact (requester phone), requesterEmail, executionLocation, serviceDescription. Never invent values: use null when absent or unreadable. requesterContact must contain the telephone/phone number, not a person name. serviceDescription must copy fully and exclusively the text after the label Descricao:. Do not use, summarize, or repeat the text from the line Servico:. Preserve the complete description, including all paragraphs. Map the service type to one of the allowed serviceType values.';
 }
 
 async function parseServiceOrder(request, response, user) {
