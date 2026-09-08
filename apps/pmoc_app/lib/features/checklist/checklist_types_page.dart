@@ -87,9 +87,9 @@ class ChecklistTypesPage extends StatelessWidget {
               _header(context),
               Expanded(
                 child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
                   itemCount: checklistTypes.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 24),
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (_, index) => _ChecklistTypeCard(
                     type: checklistTypes[index],
                     onTap: () =>
@@ -105,8 +105,8 @@ class ChecklistTypesPage extends StatelessWidget {
   }
 
   Widget _header(BuildContext context) => Container(
-    height: 104,
-    padding: const EdgeInsets.symmetric(horizontal: 28),
+    height: 92,
+    padding: const EdgeInsets.symmetric(horizontal: 20),
     decoration: const BoxDecoration(
       border: Border(bottom: BorderSide(color: Color(0xFF263244))),
     ),
@@ -119,7 +119,7 @@ class ChecklistTypesPage extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.menu_rounded),
             color: const Color(0xFFE9E7EF),
-            iconSize: 36,
+            iconSize: 30,
             tooltip: 'Voltar',
           ),
         ),
@@ -128,7 +128,7 @@ class ChecklistTypesPage extends StatelessWidget {
           style: TextStyle(
             color: Color(0xFFF2F0F5),
             fontFamily: 'monospace',
-            fontSize: 29,
+            fontSize: 24,
             fontWeight: FontWeight.w700,
             letterSpacing: 2.8,
           ),
@@ -156,11 +156,11 @@ class _ChecklistTypeCard extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(27),
       child: Container(
-        height: 174,
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+        height: 112,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: const Color(0xFF0D1828),
-          borderRadius: BorderRadius.circular(27),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(color: const Color(0xFF354052), width: 1.6),
           boxShadow: [
             BoxShadow(
@@ -175,15 +175,15 @@ class _ChecklistTypeCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: SizedBox(
-                width: 140,
+                width: 100,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(type.icon, color: type.color, size: 72),
-                    const SizedBox(height: 10),
+                    Icon(type.icon, color: type.color, size: 50),
+                    const SizedBox(height: 5),
                     Container(
-                      width: 44,
-                      height: 3,
+                      width: 32,
+                      height: 2,
                       decoration: BoxDecoration(
                         color: type.color,
                         borderRadius: BorderRadius.circular(3),
@@ -194,8 +194,8 @@ class _ChecklistTypeCard extends StatelessWidget {
               ),
             ),
             Positioned.fill(
-              left: 116,
-              right: 50,
+              left: 82,
+              right: 42,
               child: Center(
                 child: Text(
                   type.label,
@@ -205,7 +205,7 @@ class _ChecklistTypeCard extends StatelessWidget {
                   style: const TextStyle(
                     color: Color(0xFFF5F2F7),
                     fontFamily: 'monospace',
-                    fontSize: 25,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.2,
                   ),
@@ -217,7 +217,7 @@ class _ChecklistTypeCard extends StatelessWidget {
               child: Icon(
                 Icons.chevron_right_rounded,
                 color: type.color,
-                size: 42,
+                size: 30,
               ),
             ),
           ],
