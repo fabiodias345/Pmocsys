@@ -14,11 +14,12 @@ class ChecklistType {
   final Color color;
 }
 
+// Os textos completos permanecem vinculados à ETP para a próxima etapa.
 const checklistTypes = <ChecklistType>[
   ChecklistType(
     label: 'FILTROS',
     description: 'Limpeza de filtros',
-    icon: Icons.air_rounded,
+    icon: Icons.filter_alt_rounded,
     color: Color(0xFF24C5C8),
   ),
   ChecklistType(
@@ -30,7 +31,7 @@ const checklistTypes = <ChecklistType>[
   ChecklistType(
     label: 'PREVENTIVA',
     description: 'Manutenção preventiva completa',
-    icon: Icons.settings_suggest_rounded,
+    icon: Icons.verified_rounded,
     color: Color(0xFF287DFF),
   ),
   ChecklistType(
@@ -42,7 +43,7 @@ const checklistTypes = <ChecklistType>[
   ChecklistType(
     label: 'MOVIMENTAÇÃO',
     description: 'Movimentação',
-    icon: Icons.swap_horiz_rounded,
+    icon: Icons.sync_alt_rounded,
     color: Color(0xFF9A63FF),
   ),
   ChecklistType(
@@ -80,7 +81,7 @@ class ChecklistTypesPage extends StatelessWidget {
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
                 itemCount: checklistTypes.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 14),
+                separatorBuilder: (_, _) => const SizedBox(height: 16),
                 itemBuilder: (_, index) => _ChecklistTypeCard(
                   type: checklistTypes[index],
                   onTap: () =>
@@ -95,33 +96,34 @@ class ChecklistTypesPage extends StatelessWidget {
   }
 
   Widget _header(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+    height: 104,
+    padding: const EdgeInsets.symmetric(horizontal: 28),
     decoration: const BoxDecoration(
       border: Border(bottom: BorderSide(color: Color(0xFF263244))),
     ),
-    child: Row(
+    child: Stack(
+      alignment: Alignment.center,
       children: [
-        IconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.menu_rounded),
-          color: const Color(0xFFE9E7EF),
-          iconSize: 32,
-          tooltip: 'Voltar',
-        ),
-        const Expanded(
-          child: Text(
-            'CHECKLISTS',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Color(0xFFF2F0F5),
-              fontFamily: 'monospace',
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 2.5,
-            ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.menu_rounded),
+            color: const Color(0xFFE9E7EF),
+            iconSize: 36,
+            tooltip: 'Voltar',
           ),
         ),
-        const SizedBox(width: 56),
+        const Text(
+          'CHECKLISTS',
+          style: TextStyle(
+            color: Color(0xFFF2F0F5),
+            fontFamily: 'monospace',
+            fontSize: 29,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2.8,
+          ),
+        ),
       ],
     ),
   );
@@ -143,18 +145,18 @@ class _ChecklistTypeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(27),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 142),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+        height: 174,
+        padding: const EdgeInsets.symmetric(horizontal: 28),
         decoration: BoxDecoration(
-          color: const Color(0xFF101B2B),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFF344154), width: 1.5),
+          color: const Color(0xFF0D1828),
+          borderRadius: BorderRadius.circular(27),
+          border: Border.all(color: const Color(0xFF354052), width: 1.6),
           boxShadow: [
             BoxShadow(
-              color: type.color.withValues(alpha: .08),
-              blurRadius: 20,
+              color: type.color.withValues(alpha: .10),
+              blurRadius: 26,
               spreadRadius: 1,
             ),
           ],
@@ -162,44 +164,39 @@ class _ChecklistTypeCard extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: 78,
-              child: Icon(type.icon, color: type.color, size: 54),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
+              width: 180,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    type.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFF5F2F7),
-                      fontFamily: 'monospace',
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    type.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: type.color.withValues(alpha: .95),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
+                  Icon(type.icon, color: type.color, size: 72),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 44,
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: type.color,
+                      borderRadius: BorderRadius.circular(3),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Icon(Icons.chevron_right_rounded, color: type.color, size: 34),
+            Expanded(
+              child: Text(
+                type.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFFF5F2F7),
+                  fontFamily: 'monospace',
+                  fontSize: 25,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(Icons.chevron_right_rounded, color: type.color, size: 42),
           ],
         ),
       ),

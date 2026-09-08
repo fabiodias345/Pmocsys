@@ -48,7 +48,6 @@ void main() {
 
       expect(find.text('CHECKLISTS'), findsOneWidget);
       expect(find.text('FILTROS'), findsOneWidget);
-      expect(find.text('Limpeza de filtros'), findsOneWidget);
       await tester.tap(find.byTooltip('Voltar'));
       await tester.pumpAndSettle();
       expect(find.text('Checklists'), findsOneWidget);
