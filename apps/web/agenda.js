@@ -1,9 +1,12 @@
 const apiUrl = 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
 const user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');
+const canConfigureOperations = ['admin', 'admin_technical'].includes(user?.role);
 
 const dateSelect = document.querySelector('#agenda-date');
 const datePicker = document.querySelector('#agenda-date-picker');
+const configureOperationsButton = document.querySelector('#configure-operations');
+document.querySelector('.head-actions')?.append(configureOperationsButton);
 
 if (!token || !user) window.location.replace('./');
 else {
@@ -56,6 +59,7 @@ function blockedDayFor(date) { return nonWorkingDays.get(date) || null; }
 function criticalityClass(value) { const level = String(value || '').toLocaleLowerCase('pt-BR'); return level === 'alta' ? 'high' : level === 'media' || level === 'média' ? 'medium' : 'low'; }
 
 let allTeams = [];
+let dailyOperations = [];
 
 async function loadAgenda() {
   const date = selectedDate();
@@ -67,6 +71,7 @@ async function loadAgenda() {
       request(`/agenda/weather?date=${date}`).catch(() => ({ weather: null })),
     ]);
     allTeams = agenda.teams || [];
+    dailyOperations = agenda.operations || [];
     const orders = agenda.orders || [];
     renderWeather(weather.weather || null);
     const blocked = agenda.blocked || blockedDayFor(date);
@@ -83,7 +88,7 @@ async function loadAgenda() {
       renderTeams(orders);
       renderAlerts(alerts.alerts);
       renderClassification(classification.equipment);
-      if (user.role === 'admin') renderTeamModes(allTeams);
+      if (user.role === 'admin') renderDailyOperations(allTeams);
     }
   } catch (error) {
     document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(error.message)}</strong><span> Verifique se a API está em execução.</span></div>`;
@@ -105,6 +110,16 @@ function renderTeams(orders) {
     const pct = Math.min(100, Math.round((loadMinutes / (team.capacityMinutes || 480)) * 100));
     return `<article class="team-card"><div class="team-head"><div><h3>${escapeHtml(team.name)}</h3><small>${escapeHtml(team.establishmentCode)} · ${escapeHtml(roleLabels[team.role] || team.role || 'Limpeza + higienização')} · ${open.length} em aberto · ${pending.length} pendente(s)</small></div><div class="team-load"><progress value="${pct}" max="100"></progress><span>${pct}% da jornada hoje (${Math.round(loadMinutes / 6) / 10}h de ${Math.round((team.capacityMinutes || 480) / 60)}h)</span></div></div><ul class="order-list">${[...pending, ...today].length ? [...pending, ...today].map((order) => renderOrder(order)).join('') : '<li class="order-item"><div class="order-main"><b>Nenhum serviço</b><small>Agenda livre para esta equipe.</small></div></li>'}</ul></article>`;
   }).join('');
+  const operationsByTeam = new Map(dailyOperations.map((operation) => [String(operation.teamId), operation]));
+  section.querySelectorAll('.team-card').forEach((card, index) => {
+    const team = allTeams[index];
+    const operation = operationsByTeam.get(String(team.id));
+    const label = operation ? `Modo de hoje: ${operation.mode} · ${operation.targetEstablishmentCode === 'HE' ? 'AEHU' : operation.targetEstablishmentCode || team.establishmentCode}` : 'Modo de hoje: padrão';
+    const note = document.createElement('small');
+    note.className = operation ? 'team-operation-special' : 'team-operation-normal';
+    note.textContent = label;
+    card.querySelector('.team-head > div')?.append(note);
+  });
 }
 
 function renderOrder(order) {
@@ -123,7 +138,7 @@ function renderAlerts(alerts) {
   const surplus = (payload.surplus || []).length;
   const huTeams = allTeams.filter((team) => team.establishmentCode === 'HU');
   banner.hidden = false;
-  banner.innerHTML = `<div><strong>Alerta: apoio ao AEHU necessário</strong><span> A demanda do dia ${escapeHtml(payload.date || '')} (${Math.round((payload.demandMinutes || 0) / 60 * 10) / 10}h) passa do limite de ${payload.thresholdPct || 60}% da capacidade da Equipe 5 (${Math.round((payload.capacityMinutes || 0) / 60)}h). ${surplus ? `Foram sugeridos ${surplus} serviço(s) para transferência.` : ''}</span></div><div class="alert-actions"><select id="alert-team-select"><option value="">Selecionar equipe do HU</option>${huTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select><button class="primary" type="button" id="approve-alert" data-alert="${alert.id}">Aprovar transferência</button><button class="secondary" type="button" id="dismiss-alert" data-alert="${alert.id}">Dispensar</button></div>`;
+  banner.innerHTML = `<div><strong>Alerta: apoio ao AEHU necessário</strong><span> A demanda do dia ${escapeHtml(payload.date || '')} (${Math.round((payload.demandMinutes || 0) / 60 * 10) / 10}h) passa do limite de ${payload.thresholdPct || 60}% da capacidade da Equipe 4 (${Math.round((payload.capacityMinutes || 0) / 60)}h). ${surplus ? `Foram sugeridos ${surplus} serviço(s) para transferência.` : ''}</span></div><div class="alert-actions"><select id="alert-team-select"><option value="">Selecionar equipe do HU</option>${huTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select><button class="primary" type="button" id="approve-alert" data-alert="${alert.id}">Aprovar transferência</button><button class="secondary" type="button" id="dismiss-alert" data-alert="${alert.id}">Dispensar</button></div>`;
   if (payload.suggestedTeamId) {
     const select = document.querySelector('#alert-team-select');
     if (select) select.value = String(payload.suggestedTeamId);
@@ -170,6 +185,65 @@ function resetTeamModes() {
   container.querySelectorAll('select').forEach((select) => { select.value = 'auto'; select.className = ''; });
   const title = container.querySelector('.team-modes-title');
   if (title) title.textContent = `Modo das equipes em ${selectedDate()} (vale só nesta geração)`;
+}
+
+function operationModeOptions() {
+  return [['auto', 'Automático'], ['filter', 'Filtros'], ['hygienization', 'Higienização'], ['corrective', 'Corretivas'], ['support_hu', 'Apoio ao HU'], ['support_aehu', 'Apoio ao AEHU'], ['disabled', 'Desativada']]
+    .map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+}
+
+function renderDailyOperations(teams) {
+  const container = document.querySelector('#team-modes');
+  const button = document.querySelector('#configure-operations');
+  if (!container || !button || !canConfigureOperations) return;
+  button.hidden = false;
+  container.hidden = true;
+  const operationsByTeam = new Map(dailyOperations.map((operation) => [String(operation.teamId), operation]));
+  const establishments = [...new Map(teams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
+  container.innerHTML = `<div class="team-modes-title">Escala excepcional de ${escapeHtml(formatDateBR(selectedDate()))}<small>Altera somente este dia. A função oficial permanece intacta.</small></div><div class="daily-operation-grid">${teams.map((team) => {
+    const operation = operationsByTeam.get(String(team.id));
+    const types = operation?.serviceTypes || [];
+    return `<article class="daily-operation" data-operation-team="${team.id}"><div class="daily-operation-head"><div><strong>${escapeHtml(team.name)}</strong><small>Base: ${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)} · Função oficial: ${escapeHtml(roleLabels[team.role] || team.role || 'Automático')}</small></div><span class="operation-badge ${operation ? '' : 'normal'}">${operation ? 'Escala especial' : 'Padrão'}</span></div><div class="daily-operation-fields"><label>Modo<select data-operation-mode="${team.id}">${operationModeOptions()}</select></label><label>Unidade<select data-operation-establishment="${team.id}">${establishments.map((item) => `<option value="${item.id}">${escapeHtml(item.code)}</option>`).join('')}</select></label><label>Serviços permitidos<select multiple data-operation-services="${team.id}"><option value="filter_cleaning">Filtros</option><option value="hygienization">Higienização</option></select></label><label>Prioridade<select data-operation-priority="${team.id}"><option value="0">Normal</option><option value="1">Alta</option></select></label><label>Início<input type="time" data-operation-start="${team.id}"></label><label>Fim<input type="time" data-operation-end="${team.id}"></label><label>Motivo<input data-operation-reason="${team.id}" maxlength="240" placeholder="Ex.: apoio à corretiva"></label></div><div class="daily-operation-actions"><button class="primary" type="button" data-save-operation="${team.id}">Salvar escala</button>${operation ? `<button class="secondary" type="button" data-restore-operation="${team.id}">Voltar ao padrão</button>` : ''}</div></article>`;
+  }).join('')}</div>`;
+  teams.forEach((team) => {
+    const operation = operationsByTeam.get(String(team.id));
+    const mode = container.querySelector(`[data-operation-mode="${team.id}"]`);
+    const establishment = container.querySelector(`[data-operation-establishment="${team.id}"]`);
+    const services = container.querySelector(`[data-operation-services="${team.id}"]`);
+    const priority = container.querySelector(`[data-operation-priority="${team.id}"]`);
+    const start = container.querySelector(`[data-operation-start="${team.id}"]`);
+    const end = container.querySelector(`[data-operation-end="${team.id}"]`);
+    const reason = container.querySelector(`[data-operation-reason="${team.id}"]`);
+    if (mode) mode.value = operation?.mode || 'auto';
+    if (establishment) establishment.value = String(operation?.targetEstablishmentId || team.establishmentId);
+    if (services) [...services.options].forEach((option) => { option.selected = types.includes(option.value); });
+    if (priority) priority.value = String(operation?.priority || 0);
+    if (start) start.value = operation?.startTime || '';
+    if (end) end.value = operation?.endTime || '';
+    if (reason) reason.value = operation?.reason || '';
+  });
+}
+
+async function saveDailyOperation(teamId) {
+  const operation = {
+    teamId: Number(teamId),
+    mode: document.querySelector(`[data-operation-mode="${teamId}"]`).value,
+    targetEstablishmentId: Number(document.querySelector(`[data-operation-establishment="${teamId}"]`).value),
+    serviceTypes: [...document.querySelector(`[data-operation-services="${teamId}"]`).selectedOptions].map((option) => option.value),
+    priority: Number(document.querySelector(`[data-operation-priority="${teamId}"]`).value),
+    startTime: document.querySelector(`[data-operation-start="${teamId}"]`).value || null,
+    endTime: document.querySelector(`[data-operation-end="${teamId}"]`).value || null,
+    reason: document.querySelector(`[data-operation-reason="${teamId}"]`).value.trim(),
+  };
+  await request('/agenda/operations', { method: 'PUT', body: JSON.stringify({ date: selectedDate(), operations: [operation] }) });
+  await loadAgenda();
+  document.querySelector('#team-modes').hidden = false;
+}
+
+async function restoreDailyOperation(teamId) {
+  await request(`/agenda/operations/team/${teamId}?date=${selectedDate()}`, { method: 'DELETE' });
+  await loadAgenda();
+  document.querySelector('#team-modes').hidden = false;
 }
 
 async function generateAgenda() {
@@ -307,6 +381,18 @@ async function renderBlockedPanel() {
   nonWorkingDays = new Map(days.map((day) => [day.date, day]));
 }
 
+document.querySelector('#configure-operations')?.addEventListener('click', () => {
+  const panel = document.querySelector('#team-modes');
+  panel.hidden = !panel.hidden;
+});
+document.querySelector('#team-modes')?.addEventListener('click', async (event) => {
+  const save = event.target.closest('[data-save-operation]');
+  const restore = event.target.closest('[data-restore-operation]');
+  try {
+    if (save) await saveDailyOperation(save.dataset.saveOperation);
+    if (restore) await restoreDailyOperation(restore.dataset.restoreOperation);
+  } catch (error) { alert(error.message); }
+});
 dateSelect.addEventListener('change', () => { datePicker.value = ''; resetTeamModes(); loadAgenda(); });
 datePicker.addEventListener('change', () => { resetTeamModes(); loadAgenda(); });
 document.querySelector('#generate-agenda').addEventListener('click', generateAgenda);

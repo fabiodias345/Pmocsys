@@ -156,10 +156,16 @@ function dailyServiceCapacity(team, serviceType) {
 // `correctiveBusyEstIds`: estabelecimentos com corretiva aberta (equipe
 // corrective só higieniza quando não há corretiva).
 function dayServiceTypes(team, override, correctiveBusyEstIds) {
-  const mode = override || 'auto';
+  const operation = override && typeof override === 'object' ? override : null;
+  const mode = operation?.mode || override || 'auto';
+  if (operation?.serviceTypes?.length) {
+    return operation.serviceTypes.filter((type) => ['filter_cleaning', 'hygienization'].includes(type));
+  }
   if (mode === 'filter') return ['filter_cleaning'];
   if (mode === 'hygienization') return ['hygienization'];
+  if (mode === 'corrective') return [];
   if (mode === 'disabled') return [];
+  if (mode === 'support_hu' || mode === 'support_aehu') return ['filter_cleaning', 'hygienization'];
   if (team.role === 'filter') return ['filter_cleaning'];
   if (team.role === 'hygienization') return ['hygienization'];
   if (team.role === 'corrective') {

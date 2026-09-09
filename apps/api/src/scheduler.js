@@ -25,6 +25,8 @@ const TEAM_ROLE_LABELS = {
   corrective: 'Corretiva',
 };
 
+const DAILY_OPERATION_MODES = new Set(['auto', 'filter', 'hygienization', 'corrective', 'support_hu', 'support_aehu', 'disabled']);
+
 function allowedServiceTypes(role) {
   if (role === 'filter') return ['filter_cleaning'];
   if (role === 'hygienization') return ['hygienization'];
@@ -34,6 +36,36 @@ function allowedServiceTypes(role) {
 
 const monthOfDate = (date) => date.slice(0, 7);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const teamEstablishmentId = (team) => team.operatingEstablishmentId || team.establishmentId;
+
+async function loadDailyOperations(client, companyId, date) {
+  const result = await client.query(`SELECT o.id, o.team_id AS "teamId", o.target_date AS "targetDate", o.mode,
+      o.target_establishment_id AS "targetEstablishmentId", e.code AS "targetEstablishmentCode",
+      o.service_types AS "serviceTypes", o.priority, o.reason, o.start_time AS "startTime",
+      o.end_time AS "endTime", o.created_by AS "createdBy", u.full_name AS "createdByName",
+      o.updated_at AS "updatedAt"
+    FROM team_daily_operations o
+    JOIN teams t ON t.id = o.team_id AND t.company_id = o.company_id
+    LEFT JOIN establishments e ON e.id = o.target_establishment_id
+    LEFT JOIN users u ON u.id = o.created_by
+    WHERE o.company_id = $1 AND o.target_date = $2
+    ORDER BY t.sort, t.id`, [companyId, date]);
+  return result.rows;
+}
+
+async function listDailyOperations({ companyId, date }) {
+  return loadDailyOperations(pool, companyId, date);
+}
+
+function applyDailyOperations(state, operations) {
+  const byTeam = new Map(operations.map((operation) => [String(operation.teamId), operation]));
+  for (const team of state.teams) {
+    const operation = byTeam.get(String(team.id)) || null;
+    team.dailyOperation = operation;
+    team.operatingEstablishmentId = operation?.targetEstablishmentId || team.establishmentId;
+  }
+  return state;
+}
 
 async function openCorrectiveEstablishments(companyId) {
   const result = await pool.query(`SELECT DISTINCT COALESCE(o.establishment_id, u.establishment_id) AS establishment_id
@@ -55,7 +87,7 @@ async function loadState(client, companyId) {
   const lastCompleted = new Map();
   const completed = (await client.query(`SELECT DISTINCT ON (equipment_id, service_type) equipment_id, service_type, completed_at FROM agenda_services WHERE status = 'completed' ORDER BY equipment_id, service_type, completed_at DESC`)).rows;
   for (const row of completed) lastCompleted.set(`${row.service_type}:${row.equipment_id}`, toDayKey(row.completed_at));
-  const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'scheduled', 'in_progress')`, [companyId])).rows;
+  const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'scheduled', 'in_progress')`, [companyId])).rows;
   return { estCode, teams, equipment, lastCompleted, open };
 }
 
@@ -78,9 +110,8 @@ function buildContext(state, date) {
 
 // Equipes de um estabelecimento elegíveis para a reserva de higienização.
 function hygieneEligibleTeams(state, establishmentId, correctiveBusy) {
-  return state.teams.filter((team) => String(team.establishmentId) === String(establishmentId) && team.active &&
-    (team.role === 'general' || team.role === 'hygienization' ||
-      (team.role === 'corrective' && !correctiveBusy.has(String(establishmentId)))));
+  return state.teams.filter((team) => String(teamEstablishmentId(team)) === String(establishmentId) && team.active &&
+    dayServiceTypes(team, team.dailyOperation, correctiveBusy).includes('hygienization'));
 }
 
 // Minutos já reservados no dia por equipe (ordens abertas da data). O dia de
@@ -152,12 +183,11 @@ async function listNonWorkingDays({ companyId, from, to }) {
 // override do admin ('filter'/'hygienization'/'disabled') restringe; corretiva
 // só mantém higienização quando não há corretiva aberta no hospital.
 function canKeepOrder(team, order, modes, correctiveBusy) {
-  const mode = modes[String(team.id)] || 'auto';
+  const operation = team.dailyOperation || (modes[String(team.id)] ? { mode: modes[String(team.id)] } : null);
+  const mode = operation?.mode || 'auto';
   if (mode === 'disabled') return false;
-  if (mode === 'filter') return order.serviceType === 'filter_cleaning';
-  if (mode === 'hygienization') return order.serviceType === 'hygienization';
-  if (team.role === 'corrective') return !(correctiveBusy && correctiveBusy.has(String(team.establishmentId)));
-  return true;
+  if (order.establishmentId && String(teamEstablishmentId(team)) !== String(order.establishmentId)) return false;
+  return dayServiceTypes(team, operation, correctiveBusy).includes(order.serviceType);
 }
 
 async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, excludedKeys) {
@@ -167,7 +197,7 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
   const activeByEst = new Map();
   for (const team of state.teams) {
     if (!team.active) continue;
-    const key = String(team.establishmentId);
+    const key = String(teamEstablishmentId(team));
     if (!activeByEst.has(key)) activeByEst.set(key, []);
     activeByEst.get(key).push(team);
   }
@@ -182,9 +212,9 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
       continue;
     }
     if (!current) continue;
-    const peers = (activeByEst.get(String(current.establishmentId)) || [])
+    const peers = (activeByEst.get(String(order.establishmentId || teamEstablishmentId(current))) || [])
       .filter((team) => String(team.id) !== String(order.teamId) && fits(team, minutes) &&
-        dayServiceTypes(team, modes[String(team.id)], correctiveBusy).includes(order.serviceType))
+        dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes(order.serviceType))
       .sort((a, b) => (usedMinutes.get(String(a.id)) || 0) - (usedMinutes.get(String(b.id)) || 0));
     const best = peers[0];
     if (best) {
@@ -206,7 +236,7 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
 // `excludedKeys`: feriados/bloqueios da empresa — a reserva pula esses dias.
 async function reserveMonthHygiene(client, { state, context, equipment, date, correctiveBusy, modes = {}, excludedKeys }) {
   const workingDays = workingDaysFrom(date, excludedKeys);
-  const estIds = [...new Set(state.teams.map((team) => String(team.establishmentId)))];
+  const estIds = [...new Set(state.teams.filter((team) => team.active).map((team) => String(teamEstablishmentId(team))))];
   const candidatesByEstablishment = new Map();
   const teamsByEstablishment = new Map();
   const existingByEstablishment = new Map();
@@ -217,14 +247,14 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
     const mapTeam = (team) => {
       // Equipe que não pode higienizar na data (desativada/redirecionada no dia)
       // fica bloqueada só naquela data; os demais dias do mês seguem normais.
-      const allowed = dayServiceTypes(team, modes[String(team.id)], correctiveBusy);
+      const allowed = dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy);
       return { id: team.id, perDay: dailyServiceCapacity(team, 'hygienization'), blockedDays: allowed.includes('hygienization') ? null : new Set([date]) };
     };
     const mapBackupTeam = (team) => {
       // Equipe de filtro (1-2) entra no backup de higienização nos últimos dias
       // úteis do mês; só fica bloqueada na data se o admin desativou/redirecionou
       // (modos da seção 9). Em 'auto' ela pode receber higienização do excedente.
-      const mode = modes[String(team.id)] || 'auto';
+      const mode = team.dailyOperation?.mode || modes[String(team.id)] || 'auto';
       const canHygienize = mode !== 'disabled' && mode !== 'filter';
       return { id: team.id, perDay: dailyServiceCapacity(team, 'hygienization'), blockedDays: canHygienize ? null : new Set([date]) };
     };
@@ -234,7 +264,7 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
     // dias úteis do mês (quando a fase de filtro terminou).
     teamsByEstablishment.set(estId, {
       primary: eligible.map(mapTeam),
-      backup: state.teams.filter((team) => String(team.establishmentId) === estId && team.active && team.role === 'filter').map(mapBackupTeam),
+      backup: state.teams.filter((team) => String(teamEstablishmentId(team)) === estId && team.active && team.role === 'filter').map(mapBackupTeam),
     });
     const existing = new Map();
     for (const row of state.open) {
@@ -265,6 +295,13 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     const excludedKeys = await blockedDayKeys(client, companyId, date);
     if (excludedKeys.has(date)) throw Object.assign(new Error('date_not_available'), { status: 400 });
     const state = await loadState(client, companyId);
+    const dailyOperations = await loadDailyOperations(client, companyId, date);
+    applyDailyOperations(state, dailyOperations);
+    for (const [teamId, mode] of Object.entries(modes)) {
+      if (!DAILY_OPERATION_MODES.has(mode) || dailyOperations.some((operation) => String(operation.teamId) === String(teamId))) continue;
+      const team = state.teams.find((item) => String(item.id) === String(teamId));
+      if (team) team.dailyOperation = { mode };
+    }
     const correctiveBusy = await openCorrectiveEstablishments(companyId);
     // Modos do dia aplicados antes de reservar: redistribui/rola ordens da data
     // cuja equipe ficou desativada ou redirecionada (seção 9 das regras).
@@ -279,7 +316,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     // Filtros do dia: máquinas sem higienização no mês (reservada ou feita),
     // sem filtro aberto e com filtro vencido até a data.
     const skip = new Set([...context.openHygieneIds, ...context.servedThisMonth]);
-    const generalEstIds = new Set(state.teams.filter((team) => team.role === 'general').map((team) => String(team.establishmentId)));
+    const generalEstIds = new Set(state.teams.filter((team) => team.role === 'general' && team.active).map((team) => String(teamEstablishmentId(team))));
     const monthHygieneOpenByGeneralEst = new Set();
     for (const row of state.open) {
       if (row.serviceType !== 'hygienization' || monthOfDate(row.scheduledFor) !== context.month) continue;
@@ -297,7 +334,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     const unassigned = [];
     const reservedMinutes = reservedMinutesByTeam(state, date);
     for (const [estId, candidates] of byEstablishment) {
-      const estTeams = state.teams.filter((team) => String(team.establishmentId) === estId && team.active && dayServiceTypes(team, modes[String(team.id)], correctiveBusy).includes('filter_cleaning'));
+      const estTeams = state.teams.filter((team) => String(teamEstablishmentId(team)) === estId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('filter_cleaning'));
       if (!estTeams.length) { unassigned.push(...candidates); continue; }
       const teams = estTeams.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || 480) - (reservedMinutes.get(String(team.id)) || 0)), usedMinutes: 0 }));
       const { assigned, unassigned: left } = assignDayServices(candidates, teams);
@@ -310,7 +347,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     const alert = await maybeCreateHeAlert(client, { state, context, date, companyId, overflowByEstablishment: reservation.overflowByEstablishment });
     await client.query('COMMIT');
     const rows = await listAgendaRows(client, companyId, date);
-    return { date, thresholdPct, teams: state.teams.map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(team.establishmentId)), capacityMinutes: team.capacityMinutes })), orders: rows, alert, unassigned };
+    return { date, thresholdPct, teams: state.teams.filter((team) => team.active).map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(teamEstablishmentId(team))), establishmentId: teamEstablishmentId(team), baseEstablishmentId: team.establishmentId, capacityMinutes: team.capacityMinutes, dailyOperation: team.dailyOperation || null })), orders: rows, alert, unassigned };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -357,9 +394,9 @@ async function clearAgenda({ companyId, date }) {
 }
 
 // Alerta de apoio: dispara quando a reserva mensal do HE (equipe general) não
-// comporta as higienizações devidas do mês — sobra trabalho para a equipe 5.
+// comporta as higienizações devidas do mês — sobra trabalho para o HU.
 async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEstablishment }) {
-  const generalEstIds = state.teams.filter((team) => team.role === 'general').map((team) => String(team.establishmentId));
+  const generalEstIds = state.teams.filter((team) => team.role === 'general' && team.active).map((team) => String(teamEstablishmentId(team)));
   if (!generalEstIds.length) return null;
   const overflow = [];
   for (const estId of generalEstIds) {
@@ -367,9 +404,9 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   }
   if (!overflow.length) return null;
   const surplus = overflow.map((item) => ({ equipmentId: item.equipmentId, serviceType: 'hygienization' }));
-  const capacityMinutes = state.teams.filter((team) => generalEstIds.includes(String(team.establishmentId)) && team.active).reduce((sum, team) => sum + team.capacityMinutes, 0);
+  const capacityMinutes = state.teams.filter((team) => generalEstIds.includes(String(teamEstablishmentId(team))) && team.active).reduce((sum, team) => sum + team.capacityMinutes, 0);
   const demandMinutes = overflow.reduce((sum, item) => sum + item.minutes, 0);
-  const huTeams = state.teams.filter((team) => team.active && !generalEstIds.includes(String(team.establishmentId)));
+  const huTeams = state.teams.filter((team) => team.active && !generalEstIds.includes(String(teamEstablishmentId(team))));
   const candidates = huTeams
     .map((team) => ({ team, coverage: surplus.filter((item) => allowedServiceTypes(team.role || 'general').includes(item.serviceType)).length }))
     .filter((entry) => entry.coverage > 0);
@@ -385,4 +422,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES };
