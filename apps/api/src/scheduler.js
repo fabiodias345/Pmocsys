@@ -13,6 +13,7 @@ const {
   dayFilterCandidates,
   buildMonthReservations,
   assignDayServices,
+  compareFilterRoute,
   dailyServiceCapacity,
   dayServiceTypes,
   nextWorkingDayKey,
@@ -378,7 +379,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
       const estTeams = state.teams.filter((team) => String(teamEstablishmentId(team)) === estId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('filter_cleaning'));
       if (!estTeams.length) { unassigned.push(...candidates); continue; }
       const teams = estTeams.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || 480) - (reservedMinutes.get(String(team.id)) || 0)), usedMinutes: 0 }));
-      const { assigned, unassigned: left } = assignDayServices(candidates, teams);
+      const { assigned, unassigned: left } = assignDayServices(candidates, teams, compareFilterRoute);
       for (const order of assigned) {
         await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for) VALUES ($1, $2, 'filter_cleaning', 'scheduled', $3) ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, date]);
       }

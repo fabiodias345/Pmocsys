@@ -86,6 +86,30 @@ function monthHygieneCandidates(equipmentList, lastCompletedMap, referenceDate, 
   return candidates.sort(comparePriority);
 }
 
+// Rota de filtros: a criticidade não muda a ordem deste ciclo mensal. O
+// técnico deve terminar um andar e um setor antes de mudar de área.
+function routeArea(value) {
+  const text = String(value || '').toLowerCase();
+  if (/t[eé]rreo|subsolo|s[oó]t[aã]o/.test(text)) return 0;
+  const match = text.match(/(\d+)\s*(?:º|°|o)?\s*(?:andar|pavimento)/);
+  return match ? Number(match[1]) : null;
+}
+
+function compareFilterRoute(a, b) {
+  const floorA = routeArea(`${a.location || ''} ${a.sector || ''}`);
+  const floorB = routeArea(`${b.location || ''} ${b.sector || ''}`);
+  if (floorA !== floorB) {
+    if (floorA === null) return 1;
+    if (floorB === null) return -1;
+    return floorB - floorA;
+  }
+  const sectorDiff = String(a.sector || '').localeCompare(String(b.sector || ''), 'pt-BR');
+  if (sectorDiff !== 0) return sectorDiff;
+  const locationDiff = String(a.location || '').localeCompare(String(b.location || ''), 'pt-BR');
+  if (locationDiff !== 0) return locationDiff;
+  return String(a.tag || '').localeCompare(String(b.tag || ''), 'pt-BR');
+}
+
 // Condensadora: serviÃ§o anual independente, em visita separada.
 function condenserCandidates(equipmentList, lastCompletedMap, referenceDate, ignoredIds) {
   const ignored = new Set([...(ignoredIds || [])].map(String));
@@ -117,7 +141,7 @@ function dayFilterCandidates(equipmentList, lastCompletedMap, targetDate, openFi
     }
     if (next <= targetDate) out.push(toFilterItem(equipment, daysBetween(next, targetDate)));
   }
-  return out.sort(comparePriority);
+  return out.sort(compareFilterRoute);
 }
 
 function toFilterItem(equipment, overdue) {
@@ -136,8 +160,8 @@ function toFilterItem(equipment, overdue) {
 
 // Atribui serviços de um dia às equipes respeitando a capacidade restante.
 // teams: [{ id, capacityMinutes, usedMinutes }].
-function assignDayServices(services, teams) {
-  const sorted = [...services].sort(comparePriority);
+function assignDayServices(services, teams, comparator = comparePriority) {
+  const sorted = [...services].sort(comparator);
   const assigned = [];
   const unassigned = [];
   const load = new Map(teams.map((team) => [team.id, team.usedMinutes || 0]));
@@ -261,6 +285,7 @@ function buildMonthReservations({ candidatesByEstablishment, workingDays, teamsB
 
 module.exports = {
   comparePriority,
+  compareFilterRoute,
   workingDaysFrom,
   monthHygieneCandidates,
   dayFilterCandidates,
