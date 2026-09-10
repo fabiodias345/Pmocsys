@@ -1,5 +1,5 @@
 // Gatilho de prioridade corretiva (regra do negócio): a equipe de papel
-// 'corrective' (Equipe 4) é prioridade de manutenção corretiva. Quando entra
+// 'corrective' (Equipe 3) é prioridade de manutenção corretiva. Quando entra
 // uma O.S. corretiva num estabelecimento, ela é atribuída à equipe e as
 // higienizações preventivas abertas dela são CANCELADAS NA HORA (as máquinas
 // voltam à fila de candidatos e a próxima geração as redistribui com as regras
@@ -29,7 +29,7 @@ async function onCorrectiveOrderCreated({ companyId, serviceOrderId, establishme
     const open = (await client.query(`SELECT ag.id, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS day FROM agenda_services ag
       JOIN teams t ON t.id = ag.team_id
       WHERE t.company_id = $1 AND t.establishment_id = $2 AND t.role = 'corrective'
-        AND ag.service_type = 'hygienization' AND ag.status IN ('planned', 'scheduled', 'in_progress')
+        AND ag.service_type = 'hygienization' AND ag.status IN ('planned', 'released', 'scheduled', 'partially_completed', 'pending_capacity')
       ORDER BY ag.scheduled_for`, [companyId, establishmentId])).rows;
     // Cancela (remove) as ordens preventivas abertas da equipe: as máquinas
     // voltam à fila de candidatos da reserva mensal e a próxima geração as
@@ -37,7 +37,7 @@ async function onCorrectiveOrderCreated({ companyId, serviceOrderId, establishme
     // 1–2 nos últimos dias úteis, sem duplicar e sem órfãs).
     let rolled = 0;
     for (const row of open) {
-      await client.query(`DELETE FROM agenda_services WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress')`, [row.id]);
+      await client.query(`DELETE FROM agenda_services WHERE id = $1 AND status IN ('planned', 'released', 'scheduled', 'partially_completed', 'pending_capacity')`, [row.id]);
       rolled++;
     }
     await client.query('COMMIT');

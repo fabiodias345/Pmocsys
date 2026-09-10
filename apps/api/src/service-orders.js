@@ -46,7 +46,7 @@ async function handleServiceOrders(request, response, user, url) {
     // hora (sem esperar regenerar a agenda).
     let correctiveTrigger = null;
     if (item.serviceType === 'corrective') {
-      try { correctiveTrigger = await onCorrectiveOrderCreated({ companyId: user.companyId, serviceOrderId: result.rows[0].id, establishmentId }); } catch { correctiveTrigger = null; }
+      try { correctiveTrigger = await onCorrectiveOrderCreated({ companyId: user.companyId, serviceOrderId: result.rows[0].id, establishmentId }); } catch (error) { console.error('corrective_assignment_failed', error); correctiveTrigger = { assigned: false, error: 'corrective_assignment_failed' }; }
     }
     return json(response, 201, { serviceOrder: result.rows[0], correctiveTrigger }, request);
   }

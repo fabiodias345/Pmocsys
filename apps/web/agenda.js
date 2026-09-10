@@ -25,8 +25,9 @@ else {
   (async () => { await loadNonWorkingDays(); loadAgenda(); })();
 }
 const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Higienização' };
-const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60 };
+const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60, corrective: 0 };
 serviceLabels.condenser_cleaning = 'Limpeza de condensadora';
+serviceLabels.corrective = 'Manutenção corretiva';
 const roleLabels = { general: 'Limpeza + higienização', filter: 'Só limpeza de filtro', hygienization: 'Só higienização', corrective: 'Corretiva (higienização se livre)' };
 
 async function request(path, options = {}) {
@@ -170,7 +171,7 @@ function renderOrder(order) {
   const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
   const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
   const removeButton = user.role === 'admin' ? `<button class="remove" type="button" data-remove="${order.id}" title="Remover deste dia">✕</button>` : '';
-  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
+  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
   return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''} · ${escapeHtml(statusLabel)}${order.weatherReason ? ` · ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
 }
 
