@@ -392,6 +392,21 @@ function renderWeather(weather) {
   const icon = document.querySelector('#weather-icon');
   const text = document.querySelector('#weather-text');
   if (!widget || !weather || !weather.label) { if (widget) widget.hidden = true; return; }
+  const code = Number.isFinite(Number(weather.code)) ? Number(weather.code) : null;
+  const rainByCode = code != null && ((code >= 51 && code <= 67) || (code >= 80 && code <= 99));
+  const cloudByCode = code != null && [3, 45, 48].includes(code);
+  const isRain = Boolean(weather.rain || rainByCode);
+  const isCloud = cloudByCode || isRain;
+  const isNight = (() => {
+    const hour = new Date().getHours();
+    return hour >= 18 || hour < 6;
+  })();
+  const visualState = isNight && isRain ? 'night-rain' : isNight ? 'night' : isRain ? 'rain' : isCloud ? 'cloud' : 'sun';
+  icon.innerHTML = `<span class="weather-art weather-art--${visualState}" aria-hidden="true">
+    <span class="weather-sun"></span><span class="weather-moon"></span>
+    <span class="weather-cloud weather-cloud--back"></span><span class="weather-cloud weather-cloud--front"></span>
+    <span class="weather-drops"><i></i><i></i><i></i></span>
+  </span>`;
   const rainParts = [];
   if (weather.rain) {
     if (weather.precipitationMm != null) rainParts.push(`${weather.precipitationMm} mm previstos`);
@@ -401,7 +416,6 @@ function renderWeather(weather) {
   }
   const temps = [weather.tempMin, weather.tempMax].filter((value) => value != null).join('° a ') + (weather.tempMax != null || weather.tempMin != null ? '°' : '');
   const rainLine = rainParts.length ? `<small class="rain">${escapeHtml(rainParts.join(' · '))}</small>` : '';
-  icon.textContent = weather.icon || '—';
   text.innerHTML = `<b>${escapeHtml(weather.label)} · ${escapeHtml(weather.city || '')}</b>${temps ? `<small>${escapeHtml(temps)}</small>` : ''}${rainLine}`;
   widget.hidden = false;
 }

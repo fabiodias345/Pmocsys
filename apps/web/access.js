@@ -9,6 +9,17 @@ const allowed = {
 const page = location.pathname.split('/').pop() || 'index.html';
 if (!sessionUser || !allowed[role]?.includes(page)) location.replace('./dashboard.html');
 document.addEventListener('DOMContentLoaded', () => {
+  const displayName = String(sessionUser?.full_name || sessionUser?.fullName || sessionUser?.email || 'Usuário');
+  const initial = displayName.trim().charAt(0).toUpperCase() || 'U';
+  document.querySelectorAll('.topbar').forEach((header) => {
+    if (header.querySelector('.user')) return;
+    const user = document.createElement('div');
+    user.className = 'user';
+    user.innerHTML = '<span id="user-initial"></span><span id="user-name"></span>';
+    header.appendChild(user);
+  });
+  document.querySelectorAll('#user-name').forEach((node) => { node.textContent = displayName; });
+  document.querySelectorAll('#user-initial').forEach((node) => { node.textContent = initial; });
   document.querySelectorAll('.topnav a, .nav a').forEach((link) => {
     const href = link.getAttribute('href') || '';
     const hiddenForFinancial = ['equipamentos', 'ordens-servico', 'agenda', 'empresas', 'equipes'].some((name) => href.includes(name));

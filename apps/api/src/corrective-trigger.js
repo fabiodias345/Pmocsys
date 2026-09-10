@@ -24,7 +24,7 @@ async function onCorrectiveOrderCreated({ companyId, serviceOrderId, establishme
       return { assigned: false, rolledOrders: 0 };
     }
     // 1. Atribui a O.S. à equipe (se ainda não tem equipe executante).
-    await client.query(`UPDATE service_orders SET team_name = COALESCE(NULLIF(team_name, ''), $2) WHERE id = $1`, [serviceOrderId, team.name]);
+    await client.query(`UPDATE service_orders SET team_id = $2, team_name = COALESCE(NULLIF(team_name, ''), $3) WHERE id = $1`, [serviceOrderId, team.id, team.name]);
     // 2. Higienizações preventivas abertas da equipe corrective do estabelecimento.
     const open = (await client.query(`SELECT ag.id, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS day FROM agenda_services ag
       JOIN teams t ON t.id = ag.team_id
