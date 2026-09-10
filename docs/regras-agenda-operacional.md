@@ -158,3 +158,5 @@ Entre equipes compatíveis, o sistema escolhe a de menor carga e respeita a capa
 ## Trava financeira contra duplicidade
 
 Uma máquina não pode receber duas execuções preventivas faturáveis do mesmo tipo no mesmo ciclo. A higienização realizada ou programada no mês suprime a limpeza de filtros desse mês, pois a higienização já inclui a lavagem dos filtros. A trava vale para geração automática, atendimento especial, redistribuição, reagendamento, operação offline e sincronização do APK. Nova execução somente é permitida com autorização expressa do administrador, motivo obrigatório e registro auditável.
+
+O histórico oficial de execuções (`pmoc_records`) também é consultado pelo planejador. Assim, uma limpeza registrada no histórico impede nova rota para a mesma máquina no ciclo, mesmo que não exista uma linha correspondente em `agenda_services`.

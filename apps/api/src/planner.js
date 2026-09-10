@@ -203,7 +203,9 @@ function dayServiceTypes(team, override, correctiveBusyEstIds) {
   if (mode === 'corrective') return [];
   if (mode === 'disabled') return [];
   if (mode === 'support_hu' || mode === 'support_aehu') return ['filter_cleaning', 'hygienization', 'condenser_cleaning'];
-  if (team.role === 'filter') return ['filter_cleaning'];
+  // A equipe de filtros apoia a higienização depois que o ciclo de filtros
+  // da unidade já foi coberto. A condensadora continua fora desse apoio.
+  if (team.role === 'filter') return ['filter_cleaning', 'hygienization'];
   if (team.role === 'hygienization') return ['hygienization', 'condenser_cleaning'];
   if (team.role === 'corrective') {
     return correctiveBusyEstIds && correctiveBusyEstIds.has(String(team.establishmentId)) ? [] : ['hygienization', 'condenser_cleaning'];

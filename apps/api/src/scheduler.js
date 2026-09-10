@@ -3,6 +3,9 @@
 // higienizações que cabem na capacidade mensal, espalhadas pelos dias úteis.
 // Máquina reservada para higienização no mês não recebe limpeza de filtro nele
 // (anti-duplicação); o dia a dia executa a fatia agendada com rolagem natural.
+// Exceção operacional: no AEHU, a equipe fixa começa o mês com um mutirão de
+// filtros nos dois primeiros dias úteis. Equipamentos reservados para
+// higienização continuam fora desse mutirão.
 const { pool } = require('./db');
 const { isWorkingDay, SERVICE_DURATION_MINUTES, WORKDAY_MINUTES, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
@@ -40,6 +43,12 @@ function allowedServiceTypes(role) {
 const monthOfDate = (date) => date.slice(0, 7);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const teamEstablishmentId = (team) => team.operatingEstablishmentId || team.establishmentId;
+const isAehu = (state, establishmentId) => ['HE', 'AEHU'].includes(String(state.estCode.get(String(establishmentId)) || '').toUpperCase());
+
+function aehuOpeningSweep(date, excludedKeys) {
+  const firstTwoWorkingDays = workingDaysFrom(`${date.slice(0, 7)}-01`, excludedKeys).slice(0, 2);
+  return { active: firstTwoWorkingDays.includes(date), dayNumber: firstTwoWorkingDays.indexOf(date) + 1, targetDays: firstTwoWorkingDays.length };
+}
 
 async function loadDailyOperations(client, companyId, date) {
   const result = await client.query(`SELECT o.id, o.team_id AS "teamId", o.target_date AS "targetDate", o.mode,
@@ -88,7 +97,21 @@ async function loadState(client, companyId) {
   const teams = (await client.query(`SELECT id, establishment_id AS "establishmentId", name, capacity_minutes AS "capacityMinutes", active, role FROM teams WHERE company_id = $1 ORDER BY sort, id`, [companyId])).rows;
   const equipment = (await client.query(`SELECT eq.id, eq.unit_id AS "unitId", eq.tag, eq.location, eq.sector, eq.criticality, COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId" FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND eq.active = true`, [companyId])).rows;
   const lastCompleted = new Map();
-  const completed = (await client.query(`SELECT DISTINCT ON (equipment_id, service_type) equipment_id, service_type, completed_at FROM agenda_services WHERE status = 'completed' ORDER BY equipment_id, service_type, completed_at DESC`)).rows;
+  const completed = (await client.query(`SELECT DISTINCT ON (equipment_id, service_type) equipment_id, service_type, completed_at
+    FROM (
+      SELECT ag.equipment_id, ag.service_type, ag.completed_at
+      FROM agenda_services ag
+      JOIN equipment eq ON eq.id = ag.equipment_id
+      JOIN units u ON u.id = eq.unit_id
+      JOIN clients c ON c.id = u.client_id
+      WHERE c.company_id = $1 AND ag.status = 'completed'
+      UNION ALL
+      SELECT r.equipment_id, r.record_type AS service_type, r.performed_at AS completed_at
+      FROM pmoc_records r
+      WHERE r.company_id = $1
+        AND r.record_type IN ('filter_cleaning', 'hygienization', 'condenser_cleaning')
+    ) history
+    ORDER BY equipment_id, service_type, completed_at DESC`, [companyId])).rows;
   for (const row of completed) lastCompleted.set(`${row.service_type}:${row.equipment_id}`, toDayKey(row.completed_at));
   const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`, [companyId])).rows;
   return { estCode, teams, equipment, lastCompleted, open };
@@ -275,6 +298,12 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
       primary: eligible.map(mapTeam),
       backup: state.teams.filter((team) => String(teamEstablishmentId(team)) === estId && team.active && team.role === 'filter').map(mapBackupTeam),
     });
+    const filtersFinished = estEquipment.length > 0 && estEquipment.every((item) => context.filterCoveredThisMonth.has(String(item.id)));
+    if (filtersFinished) {
+      const allocation = teamsByEstablishment.get(estId);
+      allocation.primary.push(...allocation.backup);
+      allocation.backup = [];
+    }
     const existing = new Map();
     for (const row of state.open) {
       if (row.serviceType === 'hygienization' && row.teamId && monthOfDate(row.scheduledFor) === monthOfDate(date)) {
@@ -371,6 +400,15 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     }
     const filterCandidates = dayFilterCandidates(state.equipment, state.lastCompleted, date, context.openFilterIds, skip)
       .filter((candidate) => !monthHygieneOpenByGeneralEst.has(String(candidate.establishmentId)));
+    const aehuSweep = aehuOpeningSweep(date, excludedKeys);
+    if (aehuSweep.active) {
+      const aehuEquipment = state.equipment.filter((item) => isAehu(state, item.establishmentId));
+      const aehuSkip = new Set([...skip, ...context.filterCoveredThisMonth]);
+      const aehuFilters = dayFilterCandidates(aehuEquipment, new Map(), date, context.openFilterIds, aehuSkip)
+        .map((candidate) => ({ ...candidate, overdueDays: Math.max(candidate.overdueDays || 0, 10000) }));
+      const aehuIds = new Set(aehuEquipment.map((item) => String(item.id)));
+      filterCandidates.splice(0, filterCandidates.length, ...filterCandidates.filter((candidate) => !aehuIds.has(String(candidate.equipmentId))), ...aehuFilters);
+    }
     const byEstablishment = new Map();
     for (const candidate of filterCandidates) {
       const estId = String(candidate.establishmentId);
@@ -393,7 +431,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     const alert = await maybeCreateHeAlert(client, { state, context, date, companyId, overflowByEstablishment: reservation.overflowByEstablishment });
     await client.query('COMMIT');
     const rows = await listAgendaRows(client, companyId, date);
-    return { date, thresholdPct, teams: state.teams.filter((team) => team.active).map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(teamEstablishmentId(team))), establishmentId: teamEstablishmentId(team), baseEstablishmentId: team.establishmentId, capacityMinutes: team.capacityMinutes, dailyOperation: team.dailyOperation || null })), orders: rows, alert, unassigned };
+    return { date, thresholdPct, teams: state.teams.filter((team) => team.active).map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(teamEstablishmentId(team))), establishmentId: teamEstablishmentId(team), baseEstablishmentId: team.establishmentId, capacityMinutes: team.capacityMinutes, dailyOperation: team.dailyOperation || null })), orders: rows, alert, unassigned, aehuOpeningSweep: aehuOpeningSweep(date, excludedKeys) };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

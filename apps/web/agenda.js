@@ -26,7 +26,7 @@ else {
 }
 const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Higienização' };
 const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60, corrective: 0 };
-serviceLabels.condenser_cleaning = 'Limpeza de condensadora';
+serviceLabels.condenser_cleaning = 'Preventiva — evaporadora e condensadora';
 serviceLabels.corrective = 'Manutenção corretiva';
 const roleLabels = { general: 'Limpeza + higienização', filter: 'Só limpeza de filtro', hygienization: 'Só higienização', corrective: 'Corretiva (higienização se livre)' };
 
@@ -311,7 +311,10 @@ async function generateAgenda() {
       modesContainer.querySelectorAll('select').forEach((select) => { modes[select.dataset.team] = select.value; });
     }
     const result = await request('/agenda/generate', { method: 'POST', body: JSON.stringify({ date: selectedDate(), modes }) });
-    if (result.alert) {
+    if (result.aehuOpeningSweep?.active) {
+      document.querySelector('#alert-banner').hidden = false;
+      document.querySelector('#alert-banner').innerHTML = `<div><strong>Mutirão inicial do AEHU ativo.</strong><span>A Equipe AEHU — Fixa está priorizando a limpeza de filtros no ${result.aehuOpeningSweep.dayNumber}º de ${result.aehuOpeningSweep.targetDays} dias úteis do ciclo. Equipamentos destinados à higienização ficam fora desta lista.</span></div>`;
+    } else if (result.alert) {
       document.querySelector('#alert-banner').hidden = false;
       document.querySelector('#alert-banner').innerHTML = `<div><strong>Agenda gerada com alerta de apoio ao AEHU.</strong><span> ${result.alert.surplus.length} serviço(s) sugeridos para transferência à equipe do HU.</span></div>`;
     }
