@@ -99,6 +99,7 @@ async function createSpecialWindow(user, body) {
       await client.query('INSERT INTO special_service_window_items (window_id, equipment_id, team_id, service_type, status) VALUES ($1, $2, $3, $4, \'released\')', [window.id, equipmentId, teamId, item.serviceType]);
       const conflict = (await client.query(`SELECT id FROM agenda_services
         WHERE equipment_id = $1 AND service_type = $2
+          AND repeat_authorized = false
           AND status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`, [equipmentId, item.serviceType])).rows[0];
       if (conflict) throw Object.assign(new Error('equipment_already_scheduled'), { status: 409 });
       await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes)
@@ -332,6 +333,18 @@ async function handleAgenda(request, response, user, url) {
 
     // --- Conclusão / remoção de serviço da agenda ---
     const completeMatch = url.pathname.match(/^\/agenda\/services\/(\d+)\/complete$/);
+    const authorizeRepeatMatch = url.pathname.match(/^\/agenda\/services\/(\d+)\/authorize-repeat$/);
+    if (request.method === 'POST' && authorizeRepeatMatch) {
+      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      const body = await readBody(request);
+      const reason = nullable(body.reason);
+      if (!reason) return invalid(response, 'repeat_authorization_reason_required');
+      const result = await pool.query(`UPDATE agenda_services SET repeat_authorized = true,
+          repeat_authorized_by = $2, repeat_authorized_at = now(), repeat_authorization_reason = $3
+        WHERE id = $1 AND repeat_authorized = false RETURNING id`, [Number(authorizeRepeatMatch[1]), user.userId, reason]);
+      if (!result.rows[0]) return invalid(response, 'service_not_found_or_already_authorized', 404);
+      return json(response, 200, { authorized: true, orderId: result.rows[0].id }, request);
+    }
     if (request.method === 'POST' && completeMatch) {
       if (user.role === 'viewer') return invalid(response, 'forbidden', 403);
       const teamId = admin(user) ? null : await userTeam(user);
