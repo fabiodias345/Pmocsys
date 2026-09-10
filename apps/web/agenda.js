@@ -6,6 +6,7 @@ const canConfigureOperations = ['admin', 'admin_technical'].includes(user?.role)
 const dateSelect = document.querySelector('#agenda-date');
 const datePicker = document.querySelector('#agenda-date-picker');
 const configureOperationsButton = document.querySelector('#configure-operations');
+const specialWindowButton = document.querySelector('#add-special-window');
 document.querySelector('.head-actions')?.append(configureOperationsButton);
 
 if (!token || !user) window.location.replace('./');
@@ -20,6 +21,7 @@ else {
   } else {
     document.querySelector('#classification-panel').hidden = true;
   }
+  if (canConfigureOperations && specialWindowButton) specialWindowButton.hidden = false;
   (async () => { await loadNonWorkingDays(); loadAgenda(); })();
 }
 const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Higienização' };
@@ -61,6 +63,43 @@ function criticalityClass(value) { const level = String(value || '').toLocaleLow
 
 let allTeams = [];
 let dailyOperations = [];
+let agendaEquipment = [];
+
+function specialWindowEstablishments() {
+  return [...new Map(allTeams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
+}
+
+function addSpecialItemRow() {
+  const container = document.querySelector('#special-items');
+  if (!container) return;
+  const row = document.createElement('div');
+  row.className = 'special-item-row';
+  row.innerHTML = `<label>Máquina<select data-special-equipment required>${agendaEquipment.map((item) => `<option value="${item.id}">${escapeHtml(item.fuel || `#${item.id}`)} · ${escapeHtml(item.sector || item.location || '')}</option>`).join('')}</select></label><label>Equipe<select data-special-team required>${allTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select></label><button class="remove" type="button" data-remove-special-item>✕</button>`;
+  container.append(row);
+}
+
+async function openSpecialWindowPanel() {
+  const panel = document.querySelector('#special-window-panel');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (panel.hidden) return;
+  if (!agendaEquipment.length) agendaEquipment = (await request('/agenda/equipment')).equipment || [];
+  const establishments = specialWindowEstablishments();
+  document.querySelector('#special-establishment').innerHTML = establishments.map((item) => `<option value="${item.id}">${escapeHtml(item.code)}</option>`).join('');
+  document.querySelector('#special-items').innerHTML = '';
+  addSpecialItemRow();
+  const data = await request(`/agenda/special-windows?date=${selectedDate()}`).catch(() => ({ windows: [] }));
+  document.querySelector('#special-window-list').innerHTML = (data.windows || []).map((window) => `<li><b>${escapeHtml(window.establishmentCode)} · ${escapeHtml(window.startTime)}–${escapeHtml(window.endTime)}</b><span>${window.items.length} máquina(s) · ${escapeHtml(window.reason)}</span></li>`).join('');
+}
+
+async function saveSpecialWindow(event) {
+  event.preventDefault();
+  const items = [...document.querySelectorAll('.special-item-row')].map((row) => ({ equipmentId: Number(row.querySelector('[data-special-equipment]').value), teamId: Number(row.querySelector('[data-special-team]').value) }));
+  await request('/agenda/special-windows', { method: 'POST', body: JSON.stringify({ date: selectedDate(), establishmentId: Number(document.querySelector('#special-establishment').value), startTime: document.querySelector('#special-start').value, endTime: document.querySelector('#special-end').value, reason: document.querySelector('#special-reason').value.trim(), items }) });
+  alert('Atendimento especial reservado. As máquinas foram retiradas da agenda normal.');
+  await loadAgenda();
+  await openSpecialWindowPanel();
+}
 
 async function loadAgenda() {
   const date = selectedDate();
@@ -390,6 +429,14 @@ async function renderBlockedPanel() {
 document.querySelector('#configure-operations')?.addEventListener('click', () => {
   const panel = document.querySelector('#team-modes');
   panel.hidden = !panel.hidden;
+});
+specialWindowButton?.addEventListener('click', openSpecialWindowPanel);
+document.querySelector('#add-special-item')?.addEventListener('click', addSpecialItemRow);
+document.querySelector('#special-items')?.addEventListener('click', (event) => {
+  if (event.target.closest('[data-remove-special-item]')) event.target.closest('.special-item-row')?.remove();
+});
+document.querySelector('#special-window-form')?.addEventListener('submit', async (event) => {
+  try { await saveSpecialWindow(event); } catch (error) { alert(error.message); }
 });
 document.querySelector('#team-modes')?.addEventListener('click', async (event) => {
   const save = event.target.closest('[data-save-operation]');

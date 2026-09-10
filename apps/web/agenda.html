@@ -11,7 +11,8 @@
   <label>Data específica<input id="agenda-date-picker" type="date"></label>
   <div class="agenda-summary"><span>Pendentes: <strong id="summary-pending">–</strong></span><span>Concluídas hoje: <strong id="summary-done">–</strong></span><span>Sem equipe: <strong id="summary-unassigned">–</strong></span></div>
 </section>
-<div id="team-modes" class="team-modes" hidden></div>
+<button class="secondary" id="add-special-window" type="button" hidden>+ Atendimento especial</button><div id="team-modes" class="team-modes" hidden></div>
+<section id="special-window-panel" class="team-modes" hidden><span class="team-modes-title">Atendimento especial por janela de disponibilidade<small>Use para setores com horário restrito, como o Centro Cirúrgico. Cada máquina pode ser dividida entre equipes.</small></span><form id="special-window-form" class="special-window-form"><label>Unidade<select id="special-establishment" required></select></label><label>Início<input id="special-start" type="time" value="04:00" required></label><label>Fim<input id="special-end" type="time" value="07:00" required></label><label class="wide">Motivo<input id="special-reason" value="Sala cirúrgica disponível fora do horário normal" required></label><div id="special-items" class="special-items"></div><button class="secondary" id="add-special-item" type="button">+ Máquina</button><button class="primary" type="submit">Reservar atendimento</button></form><ul id="special-window-list" class="special-window-list"></ul></section>
 <div id="non-working-panel" class="team-modes" hidden>
   <span class="team-modes-title">Dias não úteis (feriados + bloqueios manuais)</span>
   <form id="block-form" class="block-form"><input id="block-date" type="date" required><input id="block-reason" type="text" placeholder="Motivo (ex.: feriado municipal, ponto facultativo)"><button class="primary" type="submit">Bloquear data</button></form>
