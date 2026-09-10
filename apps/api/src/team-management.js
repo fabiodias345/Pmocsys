@@ -40,7 +40,7 @@ async function listManagement(companyId) {
     LEFT JOIN team_compositions tc ON tc.team_id = t.id
     LEFT JOIN technicians tech ON tech.id = tc.technician_id
     LEFT JOIN assistants ass ON ass.id = tc.assistant_id
-    WHERE t.company_id = $1 ORDER BY e.code, t.sort, t.id`, [companyId]);
+    WHERE t.company_id = $1 AND t.active = true ORDER BY e.code, t.sort, t.id`, [companyId]);
   const certifications = await pool.query(`SELECT c.technician_id, c.certification_type, c.completed_on, c.expires_on, c.certificate_name
     FROM technician_certifications c JOIN technicians t ON t.id = c.technician_id
     WHERE t.company_id = $1 AND c.active = true`, [companyId]);

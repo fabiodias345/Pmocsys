@@ -17,7 +17,7 @@ O PMOCSYS possui 877 equipamentos cadastrados: 786 no HU e 91 no AEHU. A próxim
 
 - O administrador gera às 8h uma proposta diária de serviços.
 - A proposta considera periodicidade, criticidade, histórico, setor e capacidade das equipes.
-- A Equipe 5 permanece dedicada ao AEHU; apoio do HU exige aprovação administrativa.
+- A Equipe 4 permanece dedicada ao AEHU; apoio do HU exige aprovação administrativa.
 - A Equipe 1 e 2 atendem limpeza de filtros por setores fixos; Equipe 3 atua em preventivas e Equipe 4 em corretivas.
 - A mesma máquina não pode receber duas cobranças do mesmo tipo de serviço no mesmo ciclo mensal.
 - A IA apenas recomenda prioridades, rotas e redistribuições; o administrador aprova e libera a agenda.

@@ -23,7 +23,8 @@ else {
   (async () => { await loadNonWorkingDays(); loadAgenda(); })();
 }
 const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Higienização' };
-const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90 };
+const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60 };
+serviceLabels.condenser_cleaning = 'Limpeza de condensadora';
 const roleLabels = { general: 'Limpeza + higienização', filter: 'Só limpeza de filtro', hygienization: 'Só higienização', corrective: 'Corretiva (higienização se livre)' };
 
 async function request(path, options = {}) {
@@ -125,9 +126,10 @@ function renderTeams(orders) {
 function renderOrder(order) {
   const label = `${serviceLabels[order.serviceType] || order.serviceType} · ${serviceDurationMinutes[order.serviceType] || ''} min`;
   const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
+  const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
   const removeButton = user.role === 'admin' ? `<button class="remove" type="button" data-remove="${order.id}" title="Remover deste dia">✕</button>` : '';
-  const actions = order.status !== 'completed' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : '';
-  return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
+  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
+  return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''} · ${escapeHtml(statusLabel)}${order.weatherReason ? ` · ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
 }
 
 function renderAlerts(alerts) {
@@ -205,8 +207,12 @@ function renderDailyOperations(teams) {
     const types = operation?.serviceTypes || [];
     return `<article class="daily-operation" data-operation-team="${team.id}"><div class="daily-operation-head"><div><strong>${escapeHtml(team.name)}</strong><small>Base: ${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)} · Função oficial: ${escapeHtml(roleLabels[team.role] || team.role || 'Automático')}</small></div><span class="operation-badge ${operation ? '' : 'normal'}">${operation ? 'Escala especial' : 'Padrão'}</span></div><div class="daily-operation-fields"><label>Modo<select data-operation-mode="${team.id}">${operationModeOptions()}</select></label><label>Unidade<select data-operation-establishment="${team.id}">${establishments.map((item) => `<option value="${item.id}">${escapeHtml(item.code)}</option>`).join('')}</select></label><label>Serviços permitidos<select multiple data-operation-services="${team.id}"><option value="filter_cleaning">Filtros</option><option value="hygienization">Higienização</option></select></label><label>Prioridade<select data-operation-priority="${team.id}"><option value="0">Normal</option><option value="1">Alta</option></select></label><label>Início<input type="time" data-operation-start="${team.id}"></label><label>Fim<input type="time" data-operation-end="${team.id}"></label><label>Motivo<input data-operation-reason="${team.id}" maxlength="240" placeholder="Ex.: apoio à corretiva"></label></div><div class="daily-operation-actions"><button class="primary" type="button" data-save-operation="${team.id}">Salvar escala</button>${operation ? `<button class="secondary" type="button" data-restore-operation="${team.id}">Voltar ao padrão</button>` : ''}</div></article>`;
   }).join('')}</div>`;
+  container.querySelectorAll('select[data-operation-services]').forEach((select) => {
+    if (!select.querySelector('option[value="condenser_cleaning"]')) select.insertAdjacentHTML('beforeend', '<option value="condenser_cleaning">Condensadora</option>');
+  });
   teams.forEach((team) => {
     const operation = operationsByTeam.get(String(team.id));
+    const types = operation?.serviceTypes || [];
     const mode = container.querySelector(`[data-operation-mode="${team.id}"]`);
     const establishment = container.querySelector(`[data-operation-establishment="${team.id}"]`);
     const services = container.querySelector(`[data-operation-services="${team.id}"]`);

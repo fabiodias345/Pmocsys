@@ -4,11 +4,12 @@
 // Máquina reservada para higienização no mês não recebe limpeza de filtro nele
 // (anti-duplicação); o dia a dia executa a fatia agendada com rolagem natural.
 const { pool } = require('./db');
-const { isWorkingDay, SERVICE_DURATION_MINUTES, addDays } = require('../../../packages/shared/src/domain');
+const { isWorkingDay, SERVICE_DURATION_MINUTES, WORKDAY_MINUTES, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const {
   workingDaysFrom,
   monthHygieneCandidates,
+  condenserCandidates,
   dayFilterCandidates,
   buildMonthReservations,
   assignDayServices,
@@ -17,6 +18,7 @@ const {
   nextWorkingDayKey,
   toDayKey,
 } = require('./planner');
+const { weatherForCompany } = require('./weather');
 
 const TEAM_ROLE_LABELS = {
   general: 'Limpeza + higienização',
@@ -29,9 +31,9 @@ const DAILY_OPERATION_MODES = new Set(['auto', 'filter', 'hygienization', 'corre
 
 function allowedServiceTypes(role) {
   if (role === 'filter') return ['filter_cleaning'];
-  if (role === 'hygienization') return ['hygienization'];
+  if (role === 'hygienization') return ['hygienization', 'condenser_cleaning'];
   if (role === 'corrective') return ['hygienization'];
-  return ['filter_cleaning', 'hygienization'];
+  return ['filter_cleaning', 'hygienization', 'condenser_cleaning'];
 }
 
 const monthOfDate = (date) => date.slice(0, 7);
@@ -87,7 +89,7 @@ async function loadState(client, companyId) {
   const lastCompleted = new Map();
   const completed = (await client.query(`SELECT DISTINCT ON (equipment_id, service_type) equipment_id, service_type, completed_at FROM agenda_services WHERE status = 'completed' ORDER BY equipment_id, service_type, completed_at DESC`)).rows;
   for (const row of completed) lastCompleted.set(`${row.service_type}:${row.equipment_id}`, toDayKey(row.completed_at));
-  const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'scheduled', 'in_progress')`, [companyId])).rows;
+  const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`, [companyId])).rows;
   return { estCode, teams, equipment, lastCompleted, open };
 }
 
@@ -96,16 +98,18 @@ function buildContext(state, date) {
   const month = monthOfDate(date);
   const openHygieneIds = new Set();
   const openFilterIds = new Set();
+  const openCondenserIds = new Set();
   const servedThisMonth = new Set();
   for (const row of state.open) {
     if (row.serviceType === 'hygienization') openHygieneIds.add(String(row.equipmentId));
+    else if (row.serviceType === 'condenser_cleaning') openCondenserIds.add(String(row.equipmentId));
     else openFilterIds.add(String(row.equipmentId));
     if (monthOfDate(row.scheduledFor) === month) servedThisMonth.add(String(row.equipmentId));
   }
   for (const [key, value] of state.lastCompleted) {
     if (monthOfDate(value) === month) servedThisMonth.add(String(key.split(':')[1]));
   }
-  return { month, openHygieneIds, openFilterIds, servedThisMonth };
+  return { month, openHygieneIds, openFilterIds, openCondenserIds, servedThisMonth };
 }
 
 // Equipes de um estabelecimento elegíveis para a reserva de higienização.
@@ -284,6 +288,40 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   return { created, overflowByEstablishment };
 }
 
+async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId }) {
+  const weather = await weatherForCompany(companyId, date);
+  const rainy = weather && (weather.rain || (weather.precipitationProbability != null && weather.precipitationProbability >= 50));
+  if (rainy) {
+    await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, `Chuva prevista (${weather.precipitationProbability ?? 0}%)`]);
+    return { weather, created: [] };
+  }
+  const occupied = new Set(state.open.filter((row) => row.scheduledFor === date).map((row) => String(row.equipmentId)));
+  const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, new Set([...context.openCondenserIds, ...occupied]));
+  const byEstablishment = new Map();
+  for (const candidate of candidates) {
+    const key = String(candidate.establishmentId);
+    if (!byEstablishment.has(key)) byEstablishment.set(key, []);
+    byEstablishment.get(key).push(candidate);
+  }
+  const reserved = reservedMinutesByTeam(state, date);
+  const created = [];
+  for (const [establishmentId, items] of byEstablishment) {
+    const available = state.teams.filter((team) => String(teamEstablishmentId(team)) === establishmentId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('condenser_cleaning'));
+    const teams = available.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)), usedMinutes: 0 }));
+    const allocation = assignDayServices(items, teams);
+    const assigned = allocation.assigned;
+    for (const item of assigned) {
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, weather_checked_at) VALUES ($1, $2, 'condenser_cleaning', 'released', $3, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date]);
+      created.push({ ...item, scheduledFor: date });
+    }
+    for (const item of allocation.unassigned || []) {
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, notes, weather_checked_at) VALUES ($1, NULL, 'condenser_cleaning', 'pending_capacity', $2, $3, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, date, 'Capacidade da equipe esgotada; reagendar no próximo dia útil.']);
+      created.push({ ...item, teamId: null, status: 'pending_capacity', scheduledFor: date });
+    }
+  }
+  return { weather, created };
+}
+
 // Gera (ou regenera) a agenda para uma data: garante o plano mensal de
 // higienização e agenda os filtros vencidos do dia.
 async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }) {
@@ -311,6 +349,9 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
     // Contexto pós-reserva: as recém-reservadas contam como "servidas no mês"
     // para os filtros do dia e para a fase do HE.
     state.open.push(...reservation.created);
+    context = buildContext(state, date);
+    const condenser = await scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId });
+    state.open.push(...condenser.created);
     context = buildContext(state, date);
 
     // Filtros do dia: máquinas sem higienização no mês (reservada ou feita),
@@ -357,27 +398,27 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
 }
 
 async function listAgendaRows(client, companyId, date) {
-  const result = await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.team_id AS "teamId", ag.service_type AS "serviceType", ag.status, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor", ag.completed_at AS "completedAt", eq.tag AS fuel, eq.sector, eq.location, eq.criticality, t.name AS "teamName", est.code AS "establishmentCode" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN teams t ON t.id = ag.team_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND ag.scheduled_for <= $2 AND ag.status IN ('planned', 'scheduled', 'in_progress') ORDER BY ag.scheduled_for, ag.team_id, eq.sector, eq.tag`, [companyId, date]);
+  const result = await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.team_id AS "teamId", ag.service_type AS "serviceType", ag.status, ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor", ag.completed_at AS "completedAt", eq.tag AS fuel, eq.sector, eq.location, eq.criticality, t.name AS "teamName", est.code AS "establishmentCode" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN teams t ON t.id = ag.team_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND ag.scheduled_for <= $2 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') ORDER BY ag.scheduled_for, ag.team_id, eq.sector, eq.tag`, [companyId, date]);
   return result.rows;
 }
 
 async function listAgenda({ companyId, date, teamId = null, establishmentId = null }) {
   const params = [companyId, date];
-  const clauses = [`c.company_id = $1`, `ag.scheduled_for <= $2`, `ag.status IN ('planned', 'scheduled', 'in_progress')`];
+  const clauses = [`c.company_id = $1`, `ag.scheduled_for <= $2`, `ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`];
   if (teamId) { params.push(teamId); clauses.push(`ag.team_id = $${params.length}`); }
   else if (establishmentId) { params.push(establishmentId); clauses.push(`COALESCE(eq.establishment_id, u.establishment_id) = $${params.length}`); }
-  const result = await pool.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.team_id AS "teamId", ag.service_type AS "serviceType", ag.status, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor", ag.completed_at AS "completedAt", eq.tag AS fuel, eq.sector, eq.location, eq.criticality, t.name AS "teamName", est.code AS "establishmentCode" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN teams t ON t.id = ag.team_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE ${clauses.join(' AND ')} ORDER BY ag.scheduled_for, ag.team_id, eq.sector, eq.tag`, params);
+  const result = await pool.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.team_id AS "teamId", ag.service_type AS "serviceType", ag.status, ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor", ag.completed_at AS "completedAt", eq.tag AS fuel, eq.sector, eq.location, eq.criticality, t.name AS "teamName", est.code AS "establishmentCode" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN teams t ON t.id = ag.team_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE ${clauses.join(' AND ')} ORDER BY ag.scheduled_for, ag.team_id, eq.sector, eq.tag`, params);
   return result.rows;
 }
 
 async function completeOrder({ companyId, orderId, teamId }) {
-  const result = await pool.query(`UPDATE agenda_services ag SET status = 'completed', started_at = COALESCE(ag.started_at, now()), completed_at = now() FROM equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('planned', 'scheduled', 'in_progress') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
+  const result = await pool.query(`UPDATE agenda_services ag SET status = 'completed', started_at = COALESCE(ag.started_at, now()), completed_at = now() FROM equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
   return result.rows[0] || null;
 }
 
 // Remove uma ordem de agenda ainda não executada (admin ou a própria equipe).
 async function removeAgendaService({ companyId, orderId, teamId }) {
-  const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('planned', 'scheduled', 'in_progress') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
+  const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
   return result.rows[0] || null;
 }
 
@@ -389,7 +430,7 @@ async function clearAgenda({ companyId, date }) {
     params.push(date);
     dateClause = ` AND ag.scheduled_for = $2`;
   }
-  const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.status IN ('planned', 'scheduled', 'in_progress') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $1${dateClause} RETURNING ag.id`, params);
+  const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $1${dateClause} RETURNING ag.id`, params);
   return { removed: result.rowCount };
 }
 

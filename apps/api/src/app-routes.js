@@ -70,7 +70,7 @@ async function getRoute(request, response, user, date) {
      JOIN equipment eq ON eq.id = ag.equipment_id
      JOIN units u ON u.id = eq.unit_id
      WHERE ag.team_id = $1 AND ag.scheduled_for = $2
-       AND ag.status IN ('planned', 'scheduled', 'in_progress')
+       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY eq.sector, eq.tag`,
     [tech.team_id, date],
   )).rows;
@@ -228,7 +228,7 @@ async function syncServices(request, response, user, body) {
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
         `SELECT id, equipment_id, service_type, status FROM agenda_services
-         WHERE id = $1 AND team_id = $2 AND status IN ('planned', 'scheduled', 'in_progress')`,
+         WHERE id = $1 AND team_id = $2 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')`,
         [orderId, tech.team_id],
       )).rows[0];
 
@@ -237,12 +237,17 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
+      if (!Array.isArray(checklistAnswers) || !checklistAnswers.length || !Array.isArray(photos) || !photos.length || !signature) {
+        results.push({ orderId, status: 'rejected', reason: 'required_evidence_missing' });
+        continue;
+      }
+
       // Marca como concluída
       await client.query(
         `UPDATE agenda_services SET status = 'completed',
                 started_at = COALESCE($2::timestamptz, started_at),
                 completed_at = $3::timestamptz
-         WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress')`,
+         WHERE id = $1 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')`,
         [orderId, startedAt, completedAt],
       );
 

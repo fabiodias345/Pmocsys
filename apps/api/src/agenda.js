@@ -45,7 +45,7 @@ async function listTeams(user) {
   return pool.query(`SELECT t.id, t.name, t.role, t.capacity_minutes AS "capacityMinutes", t.active, t.establishment_id AS "establishmentId", e.code AS "establishmentCode" FROM teams t JOIN establishments e ON e.id = t.establishment_id WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, params);
 }
 
-const DAILY_SERVICE_TYPES = new Set(['filter_cleaning', 'hygienization']);
+const DAILY_SERVICE_TYPES = new Set(['filter_cleaning', 'hygienization', 'condenser_cleaning']);
 
 async function saveDailyOperations(user, body) {
   const date = nullable(body.date);

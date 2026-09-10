@@ -6,6 +6,17 @@
 > Preços não constituem faturamento completo; ver [PRD](../../prd.md).
 
 - Status: aceito
+
+## Atualização operacional consolidada
+
+A distribuição oficial utiliza quatro equipes: Equipe 1 para filtros no HU,
+Equipe 2 para higienização no HU, Equipe 3 para corretivas no HU e Equipe 4 para
+filtros, higienização e corretivas no AEHU, com apoio eventual ao HU.
+
+A limpeza anual da condensadora é um serviço preventivo independente, em visita
+separada da higienização da evaporadora. Chuva bloqueia somente essa visita externa.
+Dutos, movimentação e exaustão seguem como O.S.; pressão e QAI não entram no
+planejador automático desta fase.
 - Data: 2026-09-03
 
 ## Contexto
@@ -29,11 +40,11 @@ Equipamentos sem criticidade s&atilde;o tratados como BAIXA na agenda (higieniza
 - Fechamento pela tela web; `completed_at` baseia o pr&oacute;ximo ciclo.
 - Capacidade configur&aacute;vel por equipe: filtro 9,6 min (meta de 100 filtros/dia
   no HU: 50 por equipe de filtro com jornada de 480 min) e higieniza&ccedil;&atilde;o 90 min.
-- Equipes 1&ndash;4 no HU e Equipe 5 no AEHU, cada uma com papel (`role`):
+- Quatro equipes operacionais, com a Equipe 4 baseada no AEHU, cada uma com papel (`role`):
   - `filter` (Equipes 1 e 2): limpeza de filtro primeiro; s&oacute; fazem higieniza&ccedil;&atilde;o quando n&atilde;o sobrar filtro no estabelecimento (excedente da reserva mensal vai para elas nos &uacute;ltimos dias &uacute;teis do m&ecirc;s).
   - `hygienization` (Equipe 3): apenas higieniza&ccedil;&atilde;o.
   - `corrective` (Equipe 4): corretiva; entra na agenda preventiva (higieniza&ccedil;&atilde;o) apenas quando n&atilde;o houver ordem corretiva aberta no estabelecimento.
-  - `general` (Equipe 5 do HE): limpeza + higieniza&ccedil;&atilde;o em fases (higieniza&ccedil;&otilde;es do m&ecirc;s primeiro; limpezas de filtro depois).
+  - `general` (Equipe 4 do AEHU): limpeza + higieniza&ccedil;&atilde;o em fases (higieniza&ccedil;&otilde;es do m&ecirc;s primeiro; limpezas de filtro depois).
 - &Iacute;ndice &uacute;nico parcial impede duas tarefas abertas para a mesma m&aacute;quina e tipo.
 - Limpeza da agenda pelo admin: remover uma ordem (DELETE `/agenda/services/:id`) ou limpar um dia / a agenda inteira (DELETE `/agenda?date=` ou sem data). Servi&ccedil;os conclu&iacute;dos n&atilde;o s&atilde;o removidos (hist&oacute;rico para faturamento).
 - Modo da equipe no dia (se&ccedil;&atilde;o 9 do doc de regras): o admin envia `modes: {teamId: auto|filter|hygienization|disabled}` no POST `/agenda/generate`. O modo vale s&oacute; para a data informada e n&atilde;o &eacute; persistido. Antes de reservar, o motor reequilibra as ordens do dia cuja equipe n&atilde;o pode executar o tipo (absor&ccedil;&atilde;o por equipe ativa capaz ou rolagem para o pr&oacute;ximo dia &uacute;til, sem duplicar); a reserva mensal e os filtros do dia respeitam o bloqueio da data.

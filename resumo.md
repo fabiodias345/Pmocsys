@@ -22,7 +22,7 @@
 ## Agenda operacional
 
 - Gerador determin&iacute;stico de limpeza de filtro e higieniza&ccedil;&atilde;o por criticidade, com **planejamento mensal**: a 1&ordf; gera&ccedil;&atilde;o do m&ecirc;s reserva todas as higieniza&ccedil;&otilde;es devidas (espalhadas pelos dias &uacute;teis na capacidade de cada equipe) e o dia a dia executa a fatia, sem duplicar.
-- Pap&eacute;is por equipe: Equipes 1 e 2 limpeza de filtro primeiro e higieniza&ccedil;&atilde;o no excedente (últimos dias &uacute;teis do m&ecirc;s, quando n&atilde;o sobrar filtro), Equipe 3 s&oacute; higieniza&ccedil;&atilde;o, Equipe 4 corretiva (higieniza&ccedil;&atilde;o quando sem corretiva aberta) e Equipe 5 do HE faz tudo em fases (higieniza&ccedil;&otilde;es do m&ecirc;s primeiro, filtros depois).
+- Pap&eacute;is por equipe: Equipe 1 faz limpeza de filtros e apoia higieniza&ccedil;&atilde;o no excedente, Equipe 2 faz higieniza&ccedil;&atilde;o, Equipe 3 prioriza corretivas e apoia higieniza&ccedil;&atilde;o quando livre, e Equipe 4 atua no AEHU em fases (higieniza&ccedil;&otilde;es do m&ecirc;s primeiro, filtros depois) e pode apoiar o HU.
 - `agenda_services` atende servi&ccedil;os preventivos; `service_orders` permanece exclusiva para corretivas.
 - Equipamentos sem criticidade s&atilde;o tratados como BAIXA (higieniza&ccedil;&atilde;o anual).
 - Anti-duplica&ccedil;&atilde;o: m&aacute;quina com higieniza&ccedil;&atilde;o reservada/feita no m&ecirc;s n&atilde;o recebe limpeza de filtro (1 servi&ccedil;o por m&ecirc;s); sem hist&oacute;rico mant&eacute;m o filtro at&eacute; a 1&ordf; higieniza&ccedil;&atilde;o ser agendada.

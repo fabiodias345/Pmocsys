@@ -31,7 +31,7 @@ async function seed() {
   }
   // Papéis espelham a configuração real: HU tem equipe de higienização e HE a general.
   const teamHu = await pool.query(`INSERT INTO teams (company_id, establishment_id, name, capacity_minutes, role) VALUES ($1, $2, 'Equipe 1', 480, 'hygienization') RETURNING id`, [companyId, huId]);
-  const teamHe = await pool.query(`INSERT INTO teams (company_id, establishment_id, name, capacity_minutes, role) VALUES ($1, $2, 'Equipe 5', 120, 'general') RETURNING id`, [companyId, heId]);
+  const teamHe = await pool.query(`INSERT INTO teams (company_id, establishment_id, name, capacity_minutes, role) VALUES ($1, $2, 'Equipe 4', 120, 'general') RETURNING id`, [companyId, heId]);
   const teamHuId = teamHu.rows[0].id;
   const teamHeId = teamHe.rows[0].id;
   await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at) VALUES ($1, 'Admin Teste', $2, 'admin', $3, now())`, [companyId, `admin-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
@@ -148,7 +148,7 @@ test('alerta de apoio HE dispara quando a reserva mensal não comporta e a aprov
   const fixture = await seed();
   const { base, adminToken } = await start(t, fixture);
 
-  // Capacidade do HE: equipe 5 com 120 min → 1 higienização/dia. Setembro/2026
+  // Capacidade do AEHU: equipe 4 com 120 min → 1 higienização/dia. Setembro/2026
   // tem folga para as 3 máquinas HE. Para forçar o alerta, geramos o mês numa
   // data com menos dias úteis restantes (30/09): só o dia 30 está disponível →
   // 2 das 3 HE não cabem na reserva → overflow + alerta.

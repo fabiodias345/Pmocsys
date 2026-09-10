@@ -76,7 +76,7 @@ A conclusão registrada fornece a base para o próximo ciclo.
 - Gerar a fatia diária sob demanda, priorizando atraso, criticidade e agrupamento por setor.
 - Equipes 1–2/HU: filtro primeiro; higienização excedente no final útil do mês.
 - Equipe 3/HU: higienização. Equipe 4/HU: corretiva; higienização quando livre de corretivas.
-- Equipe 5/HE: higienizações mensais primeiro, filtros depois.
+- Equipe 4/AEHU: higienizações mensais primeiro, filtros depois.
 - Estimativas atuais: filtro 9,6 minutos e higienização 90 minutos; capacidade padrão
   de 480 minutos por equipe. Configuração individual das durações permanece pendente.
 - Permitir modo diário automático, filtro, higienização ou desativado. O modo é enviado
@@ -98,6 +98,13 @@ A conclusão registrada fornece a base para o próximo ciclo.
 - Preservar serviços concluídos. Conclusão web registra data, mas não constitui liberação
   de faturamento comprovado conforme os requisitos futuros de evidências.
 - Geração automática às 08h e alerta antecipado em um dia ainda não são entregas atuais.
+
+### RF-05 — Condensadora e condição climática
+
+- A limpeza da condensadora é preventiva, independente e anual, com visita separada.
+- A agenda consulta a previsão Open-Meteo; chuva prevista ou probabilidade igual ou superior a 50% impede a geração da visita externa naquele dia.
+- A higienização da evaporadora e demais serviços internos continuam elegíveis.
+- Dutos, movimentação e exaustão permanecem no fluxo de O.S.; pressão e QAI dependem dos prazos contratuais e não são planejados automaticamente.
 
 ### RF-05 — Ordens e preços
 

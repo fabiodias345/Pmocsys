@@ -86,6 +86,19 @@ function monthHygieneCandidates(equipmentList, lastCompletedMap, referenceDate, 
   return candidates.sort(comparePriority);
 }
 
+// Condensadora: serviÃ§o anual independente, em visita separada.
+function condenserCandidates(equipmentList, lastCompletedMap, referenceDate, ignoredIds) {
+  const ignored = new Set([...(ignoredIds || [])].map(String));
+  return equipmentList.filter((equipment) => !ignored.has(String(equipment.id)))
+    .map((equipment) => {
+      const last = lastCompletedMap.get(`condenser_cleaning:${equipment.id}`) || null;
+      const due = !last || addDaysToKey(toDayKey(last), periodicityDays('condenser_cleaning', equipment.criticality)) <= referenceDate;
+      return { equipmentId: equipment.id, establishmentId: equipment.establishmentId, sector: equipment.sector, criticality: equipment.criticality, tag: equipment.tag, location: equipment.location, serviceType: 'condenser_cleaning', minutes: SERVICE_DURATION_MINUTES.condenser_cleaning, overdueDays: due ? overdueDays(last, 'condenser_cleaning', equipment.criticality, referenceDate) : -1 };
+    })
+    .filter((candidate) => candidate.overdueDays >= 0)
+    .sort(comparePriority);
+}
+
 // Filtros devidos em um dia: máquina sem filtro aberto, sem serviço já feito no
 // mês (filtro ou higienização) e com o filtro vencido na data alvo.
 // `skipMachineIds`: máquinas reservadas para higienização ou já servidas no mês.
@@ -159,17 +172,17 @@ function dayServiceTypes(team, override, correctiveBusyEstIds) {
   const operation = override && typeof override === 'object' ? override : null;
   const mode = operation?.mode || override || 'auto';
   if (operation?.serviceTypes?.length) {
-    return operation.serviceTypes.filter((type) => ['filter_cleaning', 'hygienization'].includes(type));
+    return operation.serviceTypes.filter((type) => ['filter_cleaning', 'hygienization', 'condenser_cleaning'].includes(type));
   }
   if (mode === 'filter') return ['filter_cleaning'];
   if (mode === 'hygienization') return ['hygienization'];
   if (mode === 'corrective') return [];
   if (mode === 'disabled') return [];
-  if (mode === 'support_hu' || mode === 'support_aehu') return ['filter_cleaning', 'hygienization'];
+  if (mode === 'support_hu' || mode === 'support_aehu') return ['filter_cleaning', 'hygienization', 'condenser_cleaning'];
   if (team.role === 'filter') return ['filter_cleaning'];
-  if (team.role === 'hygienization') return ['hygienization'];
+  if (team.role === 'hygienization') return ['hygienization', 'condenser_cleaning'];
   if (team.role === 'corrective') {
-    return correctiveBusyEstIds && correctiveBusyEstIds.has(String(team.establishmentId)) ? [] : ['hygienization'];
+    return correctiveBusyEstIds && correctiveBusyEstIds.has(String(team.establishmentId)) ? [] : ['hygienization', 'condenser_cleaning'];
   }
   return ['filter_cleaning', 'hygienization'];
 }
@@ -256,6 +269,7 @@ module.exports = {
   dailyServiceCapacity,
   dayServiceTypes,
   nextWorkingDayKey,
+  condenserCandidates,
   overdueDays,
   toDayKey,
   addDaysToKey,

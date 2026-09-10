@@ -37,26 +37,12 @@ CREATE TABLE IF NOT EXISTS team_daily_operations_history (
 CREATE INDEX IF NOT EXISTS team_daily_operations_history_idx
   ON team_daily_operations_history (company_id, target_date, team_id);
 
--- A operação oficial agora possui quatro equipes: a antiga Equipe 5 não é
--- apagada para preservar histórico, mas deixa de participar da agenda ativa.
-UPDATE teams
-SET active = false
-WHERE name = 'Equipe 5';
-
 UPDATE teams t
 SET establishment_id = e.id, role = 'general', active = true
 FROM establishments e
 WHERE t.name = 'Equipe 4'
   AND e.company_id = t.company_id
   AND e.code = 'HE';
-
-UPDATE agenda_services ag
-SET team_id = replacement.id
-FROM teams legacy
-JOIN teams replacement ON replacement.company_id = legacy.company_id AND replacement.name = 'Equipe 4'
-WHERE legacy.name = 'Equipe 5'
-  AND ag.team_id = legacy.id
-  AND ag.status IN ('planned', 'scheduled');
 
 UPDATE teams t
 SET role = CASE t.name

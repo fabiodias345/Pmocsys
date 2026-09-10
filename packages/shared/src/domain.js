@@ -7,19 +7,21 @@ const SERVICE_ORDER_STATUSES = Object.freeze([
   'cancelled',
 ]);
 
-const SERVICE_TYPES = Object.freeze(['filter_cleaning', 'hygienization']);
+const SERVICE_TYPES = Object.freeze(['filter_cleaning', 'hygienization', 'condenser_cleaning']);
 const SERVICE_LABELS = Object.freeze({
   filter_cleaning: 'Limpeza de filtro',
+  condenser_cleaning: 'Limpeza de condensadora',
   hygienization: 'Higienização',
 });
 // Duração média por serviço (min). Filtro: 9.6 min → 50/dia por equipe de
 // filtro com jornada de 480 min → 100 filtros/dia com as duas equipes do HU
 // (regra operacional aprovada). Higienização: 90 min → 5/dia por equipe.
-const SERVICE_DURATION_MINUTES = Object.freeze({ filter_cleaning: 9.6, hygienization: 90 });
+const SERVICE_DURATION_MINUTES = Object.freeze({ filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60 });
 const WORKDAY_MINUTES = 480;
 const CRITICALITIES = Object.freeze(['ALTA', 'MEDIA', 'BAIXA']);
 const PERIODICITY_DAYS = Object.freeze({
   filter_cleaning: 30,
+  condenser_cleaning: 365,
   hygienization: Object.freeze({ ALTA: 90, MEDIA: 180, BAIXA: 365 }),
 });
 
@@ -38,6 +40,7 @@ function normalizeCriticality(value) {
 
 function periodicityDays(serviceType, criticality) {
   if (serviceType === 'filter_cleaning') return PERIODICITY_DAYS.filter_cleaning;
+  if (serviceType === 'condenser_cleaning') return PERIODICITY_DAYS.condenser_cleaning;
   // Máquina sem criticidade é tratada como BAIXA (higienização anual).
   const level = normalizeCriticality(criticality) || 'BAIXA';
   return PERIODICITY_DAYS.hygienization[level] ?? PERIODICITY_DAYS.hygienization.BAIXA;

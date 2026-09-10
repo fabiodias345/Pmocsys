@@ -45,18 +45,11 @@ CREATE INDEX IF NOT EXISTS service_orders_team_scheduled_idx ON service_orders (
 CREATE INDEX IF NOT EXISTS service_orders_equipment_idx ON service_orders (equipment_id);
 CREATE INDEX IF NOT EXISTS agenda_alerts_status_idx ON agenda_alerts (status);
 
--- Seed: Equipe 1 a 4 no HU, Equipe 5 no HE (idempotente).
+-- Seed: quatro equipes operacionais no HU/AEHU (idempotente).
 INSERT INTO teams (company_id, establishment_id, name, sort)
 SELECT c.id, e.id, t.name, t.sort
 FROM companies c
 JOIN establishments e ON e.company_id = c.id
 CROSS JOIN (VALUES ('Equipe 1', 1), ('Equipe 2', 2), ('Equipe 3', 3), ('Equipe 4', 4)) AS t(name, sort)
 WHERE e.code = 'HU'
-ON CONFLICT (company_id, name) DO NOTHING;
-
-INSERT INTO teams (company_id, establishment_id, name, sort)
-SELECT c.id, e.id, 'Equipe 5', 5
-FROM companies c
-JOIN establishments e ON e.company_id = c.id
-WHERE e.code = 'HE'
 ON CONFLICT (company_id, name) DO NOTHING;

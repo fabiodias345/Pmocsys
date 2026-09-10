@@ -6,7 +6,7 @@ ALTER TABLE teams
 
 UPDATE teams
 SET is_fixed = true
-WHERE name IN ('Equipe 1', 'Equipe 2', 'Equipe 3', 'Equipe 4', 'Equipe 5');
+WHERE name IN ('Equipe 1', 'Equipe 2', 'Equipe 3', 'Equipe 4');
 
 INSERT INTO teams (
   company_id,
@@ -33,7 +33,7 @@ JOIN (
     ('HU', 'Equipe 2', 'filter', 2),
     ('HU', 'Equipe 3', 'hygienization', 3),
     ('HU', 'Equipe 4', 'corrective', 4),
-    ('HE', 'Equipe 5', 'general', 5)
+    ('HE', 'Equipe 4', 'general', 4)
 ) AS fixed(establishment_code, name, role, sort)
   ON fixed.establishment_code = e.code
 ON CONFLICT (company_id, name) DO UPDATE

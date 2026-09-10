@@ -152,6 +152,7 @@ test('app sync: sincroniza registros concluídos e cria pmoc_records', async (t)
       gps: { lat: -23.3, lng: -51.2, accuracy: 10 },
       checklistAnswers: [{ fieldId: 1, value: true }, { fieldId: 2, value: 'base64...' }],
       photos: [{ data: 'foto1', hash: 'abc' }],
+      signature: 'assinatura-base64',
     }],
   });
   assert.equal(sync.status, 200);

@@ -74,7 +74,7 @@ async function coordsForCompany(companyId) {
   if (cached && cached.at && Date.now() - cached.at < TTL_COORDS) return cached.value;
   let coordinates = { latitude: -23.3045, longitude: -51.1696 }; // Londrina/PR (fallback)
   try {
-    const unit = await pool.query(`SELECT city, state FROM units WHERE active = true AND city IS NOT NULL AND trim(city) <> '' ORDER BY id LIMIT 1`);
+    const unit = await pool.query(`SELECT u.city, u.state FROM units u JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND u.active = true AND u.city IS NOT NULL AND trim(u.city) <> '' ORDER BY u.id LIMIT 1`, [companyId]);
     if (unit.rows[0]) {
       const city = String(unit.rows[0].city).trim();
       const geo = await fetchJson(`${GEOCODING_URL}?name=${encodeURIComponent(city)}&count=1&language=pt&format=json`);
