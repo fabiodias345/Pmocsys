@@ -9,7 +9,8 @@ const errors = { institutional_email_required: emailMessage, email_already_exist
 function validateEmail() { emailInput.value = emailInput.value.trim().toLowerCase(); emailInput.setCustomValidity(institutionalEmail.test(emailInput.value) ? '' : emailMessage); }
 emailInput.addEventListener('input', () => emailInput.setCustomValidity(''));
 emailInput.addEventListener('change', validateEmail);
-const labels = { admin: 'Admin', admin_technical: 'Admin técnico', admin_financial: 'Admin financeiro' };
+const labels = { admin: 'Admin', admin_technical: 'Admin HU', admin_financial: 'Admin AEHU' };
+document.querySelectorAll('[name="role"] option').forEach((option) => { if (labels[option.value]) option.textContent = labels[option.value]; });
 async function api(path, options = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);

@@ -88,9 +88,76 @@ async function listPeople(companyId, table) {
     ),
   }));
 }
+async function rotationStatus(companyId) {
+  const result = await pool.query('SELECT id, starts_on, ends_on, status FROM team_rotation_cycles WHERE company_id=$1 ORDER BY starts_on DESC, id DESC LIMIT 1', [companyId]);
+  const cycle = result.rows[0] || null;
+  return { cycle, due: !cycle || new Date(`${cycle.ends_on}T23:59:59`) < new Date() };
+}
+
+async function applyRotation(request, response, user) {
+  const item = await body(request);
+  const start = text(item.startsOn) || new Date().toISOString().slice(0, 10);
+  const end = text(item.endsOn) || (() => { const date = new Date(`${start}T12:00:00`); date.setDate(date.getDate() + 14); return date.toISOString().slice(0, 10); })();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // O AEHU/HE fica fora da rotação: é uma operação fixa e distante da sede HU.
+    const teamResult = await client.query("SELECT t.id, t.sort FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('HE','AEHU') ORDER BY t.sort, t.id", [user.companyId]);
+    if (teamResult.rows.length < 2) { await client.query('ROLLBACK'); return json(response, 400, { error: 'at_least_two_active_teams_required' }, request); }
+    const composition = await client.query("SELECT tc.team_id, tc.technician_id, tc.assistant_id FROM team_compositions tc JOIN teams t ON t.id=tc.team_id JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('HE','AEHU')", [user.companyId]);
+    const byTeam = new Map(composition.rows.map((row) => [Number(row.team_id), row]));
+    if (teamResult.rows.some((team) => !byTeam.get(Number(team.id))?.technician_id || !byTeam.get(Number(team.id))?.assistant_id)) { await client.query('ROLLBACK'); return json(response, 400, { error: 'all_active_teams_need_technician_and_assistant_before_rotation' }, request); }
+    const cycle = await client.query('INSERT INTO team_rotation_cycles (company_id, starts_on, ends_on, created_by) VALUES ($1,$2,$3,$4) RETURNING id, starts_on, ends_on, status', [user.companyId, start, end, user.userId]);
+    const teams = teamResult.rows;
+    await client.query('DELETE FROM team_compositions WHERE team_id = ANY($1::bigint[])', [teams.map((team) => team.id)]);
+    for (let index = 0; index < teams.length; index += 1) {
+      const target = teams[index];
+      const source = byTeam.get(Number(teams[(index + 1) % teams.length].id));
+      await client.query('INSERT INTO team_rotation_assignments (cycle_id, team_id, technician_id, assistant_id) VALUES ($1,$2,$3,$4)', [cycle.rows[0].id, target.id, source.technician_id, source.assistant_id]);
+      await client.query('INSERT INTO team_compositions (team_id, technician_id, assistant_id) VALUES ($1,$2,$3)', [target.id, source.technician_id, source.assistant_id]);
+    }
+    await client.query('COMMIT');
+    return json(response, 200, { cycle: cycle.rows[0], rotatedTeams: teams.length }, request);
+  } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+}
+
+async function seedDemoPeople(request, response, user) {
+  const client = await pool.connect();
+  const created = { technicians: [], assistants: [] };
+  try {
+    await client.query('BEGIN');
+    const teams = await client.query('SELECT t.id, t.name FROM teams t LEFT JOIN team_compositions tc ON tc.team_id=t.id WHERE t.company_id=$1 AND t.active=true ORDER BY t.sort, t.id', [user.companyId]);
+    for (const team of teams.rows) {
+      const current = await client.query('SELECT technician_id, assistant_id FROM team_compositions WHERE team_id=$1', [team.id]);
+      let technicianId = current.rows[0]?.technician_id || null;
+      let assistantId = current.rows[0]?.assistant_id || null;
+      if (!technicianId) {
+        const login = `demo_tecnico_${user.companyId}_${team.id}`;
+        const existing = await client.query('SELECT id FROM technicians WHERE company_id=$1 AND login=$2 LIMIT 1', [user.companyId, login]);
+        const inserted = existing.rows[0] ? existing : await client.query('INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [user.companyId, `Técnico fictício - ${team.name}`, login, hashPassword('Demo@12345'), `${login}@demo.local`, '(00) 00000-0000']);
+        technicianId = inserted.rows[0].id; if (!existing.rows[0]) created.technicians.push(technicianId);
+        for (const type of ['NR10', 'NR11', 'NR12', 'NR35']) await client.query("INSERT INTO technician_certifications (technician_id, certification_type, completed_on, expires_on, certificate_name) VALUES ($1,$2,CURRENT_DATE,CURRENT_DATE + INTERVAL '2 years',$3) ON CONFLICT (technician_id, certification_type) DO NOTHING", [technicianId, type, 'DEMO - remover depois']);
+      }
+      if (!assistantId) {
+        const name = `Auxiliar fictício - ${team.name}`;
+        const inserted = await client.query('INSERT INTO assistants (company_id, full_name, phone) SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM assistants WHERE company_id=$1 AND full_name=$2) RETURNING id', [user.companyId, name, '(00) 00000-0000']);
+        assistantId = inserted.rows[0]?.id || (await client.query('SELECT id FROM assistants WHERE company_id=$1 AND full_name=$2 LIMIT 1', [user.companyId, name])).rows[0].id;
+        created.assistants.push(assistantId);
+        for (const type of ['NR10', 'NR11', 'NR12', 'NR35']) await client.query("INSERT INTO assistant_certifications (assistant_id, certification_type, completed_on, expires_on, certificate_name) VALUES ($1,$2,CURRENT_DATE,CURRENT_DATE + INTERVAL '2 years',$3) ON CONFLICT (assistant_id, certification_type) DO NOTHING", [assistantId, type, 'DEMO - remover depois']);
+      }
+      await client.query('INSERT INTO team_compositions (team_id, technician_id, assistant_id) VALUES ($1,$2,$3) ON CONFLICT (team_id) DO UPDATE SET technician_id=COALESCE(team_compositions.technician_id, EXCLUDED.technician_id), assistant_id=COALESCE(team_compositions.assistant_id, EXCLUDED.assistant_id), updated_at=now()', [team.id, technicianId, assistantId]);
+    }
+    await client.query('COMMIT');
+    return json(response, 200, { created, note: 'Dados DEMO criados com NRs válidas por 2 anos.' }, request);
+  } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+}
+
 async function handleTeamManagement(request, response, user, url) {
   try {
     if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+    if (request.method === 'GET' && url.pathname === '/team-rotation') return json(response, 200, await rotationStatus(user.companyId), request);
+    if (request.method === 'POST' && url.pathname === '/team-rotation/apply') return applyRotation(request, response, user);
+    if (request.method === 'POST' && url.pathname === '/team-rotation/seed-demo') return seedDemoPeople(request, response, user);
     if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user.companyId, request) });
     if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user.companyId, 'technicians', request) });
     if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user.companyId, 'assistants', request) });

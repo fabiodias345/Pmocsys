@@ -242,13 +242,23 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
+      const billingPrice = (await client.query(
+        `SELECT id, unit_price FROM service_prices
+         WHERE company_id = $1 AND service_type = $2 AND active = true LIMIT 1`,
+        [tech.company_id, order.service_type],
+      )).rows[0] || null;
+
       // Marca como concluída
       await client.query(
         `UPDATE agenda_services SET status = 'completed',
                 started_at = COALESCE($2::timestamptz, started_at),
-                completed_at = $3::timestamptz
+                completed_at = $3::timestamptz,
+                billing_unit_price = COALESCE(billing_unit_price, $4::numeric),
+                billing_price_id = COALESCE(billing_price_id, $5::bigint),
+                billing_price_source = COALESCE(billing_price_source, CASE WHEN $4::numeric IS NULL THEN NULL ELSE 'execution' END),
+                billing_priced_at = COALESCE(billing_priced_at, CASE WHEN $4::numeric IS NULL THEN NULL ELSE now() END)
          WHERE id = $1 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')`,
-        [orderId, startedAt, completedAt],
+        [orderId, startedAt, completedAt, billingPrice?.unit_price ?? null, billingPrice?.id ?? null],
       );
 
       // Cria registro no ledger PMOC (se o equipment_id existir)

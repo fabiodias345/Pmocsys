@@ -22,3 +22,4 @@
 .team-actions { display:flex; gap:8px; margin-top:12px; } .team-actions button { flex:1; } .danger { color:#9d3108 !important; border-color:#e7b6a2 !important; background:#fff8f5 !important; } .member-actions { display:flex; gap:10px; margin-top:8px; } .link-button { border:0; padding:0; background:transparent; color:#17654e; cursor:pointer; text-decoration:underline; font-size:12px; } .link-button.danger { background:transparent !important; border:0 !important; }
 .person-photo { display:block; width:56px; height:56px; margin:8px 0; border-radius:50%; object-fit:cover; border:1px solid #cbdad2; background:#f3f7f4; color:#6e7e76; font-size:10px; text-align:center; line-height:56px; }
 .person-photo.missing { border-style:dashed; }
+.rotation-notice { margin:12px 0 0; padding:10px 14px; border:1px solid #cfe1d7; border-radius:8px; background:#eff8f2; color:#28624c; font-size:13px; }.rotation-notice.due { border-color:#ead19a; background:#fff8e8; color:#8b641f; }

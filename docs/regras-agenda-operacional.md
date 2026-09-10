@@ -142,6 +142,19 @@ Modos permitidos: Automático, Filtros, Higienização, Corretivas, Apoio ao HU,
 - A equipe deve registrar o motivo do reagendamento como condição climática.
 - A regra não bloqueia automaticamente serviços internos, corretivas emergenciais ou atividades em áreas cobertas; a compatibilidade deve ser avaliada pelo tipo de serviço e pelo local.
 - A temperatura exibida pela API de tempo é informativa. A decisão de não executar a limpeza externa deve considerar principalmente chuva prevista, probabilidade de chuva e condição observada no local.
+## Roteamento automático de O.S.
+
+Toda nova O.S. operacional é encaminhada automaticamente pela unidade e pela função oficial das equipes. O administrador acompanha a fila e intervém somente em exceções, falta de capacidade ou escala especial.
+
+| Tipo | HU | AEHU |
+|---|---|---|
+| Corretiva | Equipe 3 | Equipe 4 |
+| Duto | Equipe 2; Equipe 3 como apoio | Equipe 4 |
+| Exaustão, Pressão e QAI | Equipe 3; Equipe 2 como apoio | Equipe 4 |
+| Movimentação | Equipe 1; Equipe 2 como apoio | Equipe 4 |
+
+Entre equipes compatíveis, o sistema escolhe a de menor carga e respeita a capacidade disponível. Corretivas urgentes e de alta prioridade ficam liberadas para envio ao técnico; as demais permanecem pendentes para a triagem normal. Sem equipe compatível ou capacidade, a O.S. fica sem equipe e é sinalizada para redistribuição. Serviços já iniciados não são movidos automaticamente.
+
 ## Trava financeira contra duplicidade
 
 Uma máquina não pode receber duas execuções preventivas faturáveis do mesmo tipo no mesmo ciclo. A higienização realizada ou programada no mês suprime a limpeza de filtros desse mês, pois a higienização já inclui a lavagem dos filtros. A trava vale para geração automática, atendimento especial, redistribuição, reagendamento, operação offline e sincronização do APK. Nova execução somente é permitida com autorização expressa do administrador, motivo obrigatório e registro auditável.

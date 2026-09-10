@@ -10,9 +10,12 @@
     "api": "node apps/api/src/server.js",
     "web": "node apps/web/server.js",
     "check:ptbr": "node scripts/check-ptbr.js",
+    "seed:reports-beta": "node scripts/seed-relatorios-beta.js",
+    "clear:reports-beta": "node scripts/clear-relatorios-beta.js",
     "test": "npm run check:ptbr && node --test apps/api/test/*.test.js packages/shared/test/*.test.js"
   },
   "dependencies": {
+    "pdfkit": "^0.20.2",
     "pg": "^8.23.0"
   }
 }

@@ -1,0 +1,120 @@
+const PDFDocument = require('pdfkit');
+const { pool } = require('./db');
+const { fullAdmin, webAdmin } = require('./access');
+
+const SERVICE_LABELS = {
+  filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
+  corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', pressure: 'Pressão', air_quality: 'Qualidade do ar', movement: 'Movimentação',
+};
+const REPORTS = new Set(['daily', 'monthly', 'equipment', 'team', 'corrective', 'audit']);
+const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+const text = (value) => String(value ?? '').trim() || null;
+const iso = (value, fallback) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : fallback;
+const today = () => new Date().toISOString().slice(0, 10);
+
+function json(response, status, body, request) {
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': ['http://localhost:4173', 'http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request.headers.origin : 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, OPTIONS' });
+  response.end(JSON.stringify(body));
+}
+
+async function visibleEstablishment(user) {
+  if (fullAdmin(user)) return null;
+  const code = user.role === 'admin_financial' ? 'HE' : 'HU';
+  return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
+}
+
+function filters(url, user, establishmentId) {
+  const from = iso(url.searchParams.get('from'), today());
+  const to = iso(url.searchParams.get('to'), from);
+  const params = [user.companyId, from, to];
+  const clauses = ['x.company_id=$1', 'x.performed_at::date BETWEEN $2 AND $3'];
+  const add = (sql, value) => { if (value) { params.push(value); clauses.push(sql.replace('?', `$${params.length}`)); } };
+  if (establishmentId) add('x.establishment_id=?', establishmentId);
+  else add('x.establishment_id=?', url.searchParams.get('establishmentId'));
+  add('x.team_id=?', url.searchParams.get('teamId'));
+  add('x.technician_id=?', url.searchParams.get('technicianId'));
+  add('x.service_type=?', text(url.searchParams.get('serviceType')));
+  add('x.equipment_id=?', url.searchParams.get('equipmentId'));
+  add('x.qr_code ILIKE ?', text(url.searchParams.get('qrCode')) ? `%${url.searchParams.get('qrCode').trim()}%` : null);
+  add('x.fuel ILIKE ?', text(url.searchParams.get('fuel')) ? `%${url.searchParams.get('fuel').trim()}%` : null);
+  add('x.sector ILIKE ?', text(url.searchParams.get('sector')) ? `%${url.searchParams.get('sector').trim()}%` : null);
+  add('x.location ILIKE ?', text(url.searchParams.get('location')) ? `%${url.searchParams.get('location').trim()}%` : null);
+  add('x.status=?', text(url.searchParams.get('status')));
+  add('x.request_number ILIKE ?', text(url.searchParams.get('requestNumber')) ? `%${url.searchParams.get('requestNumber').trim()}%` : null);
+  return { from, to, params, where: clauses.join(' AND ') };
+}
+
+async function queryReport(user, url) {
+  const visible = await visibleEstablishment(user);
+  const f = filters(url, user, visible);
+  const result = await pool.query(`WITH x AS (
+    SELECT r.company_id, r.establishment_id, r.equipment_id, NULLIF(r.details->>'team_id', '')::bigint AS team_id, NULLIF(r.details->>'technician_id', '')::bigint AS technician_id,
+      r.record_type AS service_type, r.performed_at, 'completed' AS status, eq.qr_code, eq.tag AS fuel, eq.serial_number,
+      eq.sector, eq.location, NULL::text AS request_number, r.performed_by AS technician_name, NULL::text AS team_name,
+      r.details, r.source_type, r.source_id
+    FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
+    WHERE r.company_id=$1
+    UNION ALL
+    SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, NULL::bigint AS equipment_id, o.team_id, o.assigned_to,
+      o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz, o.request_date::timestamptz, o.created_at),
+      o.status, NULL, NULL, NULL, NULL, o.execution_location, o.request_number, o.technician_name, o.team_name,
+      jsonb_build_object('notes', o.notes), 'service_order', o.id
+    FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id
+    WHERE o.status <> 'cancelled' AND (o.establishment_id IS NOT NULL OR o.unit_id IS NOT NULL)
+  )
+  SELECT x.*, e.code AS establishment_code,
+    COALESCE(t.name, x.team_name) AS resolved_team_name, u.name AS unit_name,
+    CASE WHEN x.details ? 'checklistAnswers' OR x.details ? 'checklist' THEN true ELSE false END AS has_checklist,
+    CASE WHEN x.details ? 'photos' THEN true ELSE false END AS has_photos,
+    CASE WHEN x.details ? 'signature' THEN true ELSE false END AS has_signature,
+    CASE WHEN x.details ? 'gps' THEN true ELSE false END AS has_gps,
+    COALESCE(x.details->>'notes', '') AS notes
+  FROM x LEFT JOIN establishments e ON e.id=x.establishment_id LEFT JOIN teams t ON t.id=x.team_id
+    LEFT JOIN equipment eq ON eq.id=x.equipment_id LEFT JOIN units u ON u.id=eq.unit_id
+  WHERE ${f.where} ORDER BY x.performed_at DESC, x.equipment_id NULLS LAST`, f.params);
+  return { filters: f, rows: result.rows };
+}
+
+function reportRows(reportType, rows) {
+  if (reportType === 'corrective') return rows.filter((row) => row.service_type === 'corrective');
+  if (reportType === 'audit') return rows.filter((row) => row.status !== 'completed' || !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps || !row.team_id);
+  if (reportType === 'equipment') return rows;
+  if (reportType === 'team') return rows.filter((row) => row.team_id || row.team_name);
+  return rows;
+}
+
+function summary(rows) {
+  const completed = rows.filter((row) => row.status === 'completed');
+  const missingEvidence = rows.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps);
+  return { total: rows.length, completed: completed.length, pending: rows.filter((row) => ['planned', 'scheduled', 'in_progress'].includes(row.status)).length, cancelled: rows.filter((row) => row.status === 'cancelled').length, uniqueEquipment: new Set(rows.map((row) => row.equipment_id).filter(Boolean)).size, missingEvidence: missingEvidence.length };
+}
+
+function reportTitle(type) { return { daily: 'Relatório diário de execução', monthly: 'Relatório mensal de medição', equipment: 'Histórico por máquina', team: 'Produção por equipe', corrective: 'Relatório de corretivas', audit: 'Auditoria de evidências' }[type] || 'Relatório operacional'; }
+
+function pdfBuffer(type, data, user) {
+  return new Promise((resolve) => {
+    const doc = new PDFDocument({ margin: 36, size: 'A4', bufferPages: true }); const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk)); doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.fontSize(18).fillColor('#145f4b').text('PMOCSYS'); doc.fontSize(14).fillColor('#162b25').text(reportTitle(type));
+    doc.fontSize(9).fillColor('#555').text(`Período: ${data.filters.from} a ${data.filters.to} | Emitido por: ${user.fullName || user.email || 'Usuário'} | ${new Date().toLocaleString('pt-BR')}`);
+    doc.moveDown(); doc.fontSize(10).fillColor('#222').text(`Total: ${data.summary.total} | Concluídos: ${data.summary.completed} | Pendentes: ${data.summary.pending} | Sem evidências: ${data.summary.missingEvidence}`); doc.moveDown();
+    const cols = ['Data', 'Serviço', 'FUEL/QR', 'Local', 'Equipe', 'Status', 'Evidências'];
+    doc.fontSize(8).fillColor('#145f4b').text(cols.join(' | ')); doc.moveTo(36, doc.y + 2).lineTo(559, doc.y + 2).stroke('#b8ccc4'); doc.moveDown(0.5);
+    data.rows.forEach((row) => { const evidence = [row.has_checklist && 'check', row.has_photos && 'foto', row.has_signature && 'assin', row.has_gps && 'gps'].filter(Boolean).join(',') || 'incompleta'; const values = [new Date(row.performed_at).toLocaleDateString('pt-BR'), SERVICE_LABELS[row.service_type] || row.service_type || '-', `${row.fuel || '-'}${row.qr_code ? `/${row.qr_code}` : ''}`, row.location || row.unit_name || '-', row.resolved_team_name || row.team_name || 'Sem equipe', row.status, evidence]; doc.fillColor('#222').fontSize(7).text(values.map((value) => String(value).slice(0, 30)).join(' | ')); });
+    const range = doc.bufferedPageRange(); for (let index = range.start; index < range.start + range.count; index += 1) { doc.switchToPage(index); doc.fontSize(8).fillColor('#666').text(`PMOCSYS · Página ${index + 1} de ${range.count}`, 36, 806, { align: 'center', width: 523 }); }
+    doc.end();
+  });
+}
+
+async function handleReports(request, response, user, url) {
+  if (!webAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+  const match = url.pathname.match(/^\/reports(?:\/([^/]+)\/pdf)?$/); if (!match) return false;
+  const type = match[1] || text(url.searchParams.get('reportType')) || 'monthly'; if (!REPORTS.has(type)) return json(response, 400, { error: 'invalid_report_type' }, request);
+  try {
+    const queried = await queryReport(user, url); const rows = reportRows(type, queried.rows); const data = { reportType: type, filters: { from: queried.filters.from, to: queried.filters.to }, summary: summary(rows), rows, totals: summary(rows), warnings: rows.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps).length, generatedAt: new Date().toISOString() };
+    if (match[1]) { const pdf = await pdfBuffer(type, data, user); const filename = `PMOCSYS_relatorio_${type}_${queried.filters.from}.pdf`; response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${filename}"`, 'content-length': pdf.length }); return response.end(pdf); }
+    return json(response, 200, data, request);
+  } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
+}
+
+module.exports = { handleReports };

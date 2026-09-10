@@ -429,6 +429,12 @@ async function completeOrder({ companyId, orderId, teamId }) {
 
 // Remove uma ordem de agenda ainda não executada (admin ou a própria equipe).
 async function removeAgendaService({ companyId, orderId, teamId }) {
+  const corrective = await pool.query(`DELETE FROM service_orders o
+    WHERE o.id=$1 AND o.service_type='corrective' AND o.status IN ('planned','scheduled','in_progress')
+      AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id=o.establishment_id AND e.company_id=$2)
+        OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=o.unit_id AND c.company_id=$2))
+      AND ($3::bigint IS NULL OR o.team_id=$3) RETURNING o.id`, [orderId, companyId, teamId]);
+  if (corrective.rows[0]) return corrective.rows[0];
   const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
   return result.rows[0] || null;
 }

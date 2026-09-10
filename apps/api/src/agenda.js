@@ -35,11 +35,17 @@ function invalid(response, error, status = 400) {
   return json(response, status, { error });
 }
 
+async function visibilityEstablishmentId(user) {
+  if (admin(user) || !['admin_technical', 'admin_financial'].includes(user.role)) return user.establishmentId || null;
+  const code = user.role === 'admin_financial' ? 'HE' : 'HU';
+  return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
+}
+
 async function listTeams(user) {
   const params = [user.companyId];
   let scope = '';
   if (!admin(user)) {
-    params.push(user.establishmentId);
+    params.push(await visibilityEstablishmentId(user));
     scope = ' AND t.establishment_id = $2';
   }
   return pool.query(`SELECT t.id, t.name, t.role, t.capacity_minutes AS "capacityMinutes", t.active, t.establishment_id AS "establishmentId", e.code AS "establishmentCode" FROM teams t JOIN establishments e ON e.id = t.establishment_id WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, params);
@@ -321,7 +327,7 @@ async function handleAgenda(request, response, user, url) {
     if (request.method === 'GET' && url.pathname === '/agenda') {
       const date = nullable(url.searchParams.get('date')) || await nextAvailableWorkingDay(user.companyId);
       if (!datePattern.test(date)) return invalid(response, 'invalid_date');
-      const scope = admin(user) ? { teamId: null, establishmentId: null } : user.role === 'technician' ? { teamId: await userTeam(user), establishmentId: null } : { teamId: null, establishmentId: user.establishmentId };
+      const scope = admin(user) ? { teamId: null, establishmentId: null } : user.role === 'technician' ? { teamId: await userTeam(user), establishmentId: null } : { teamId: null, establishmentId: await visibilityEstablishmentId(user) };
       const rows = await listAgenda({ companyId: user.companyId, date, ...scope });
       const teams = await listTeams(user);
       const operations = await listDailyOperations({ companyId: user.companyId, date });

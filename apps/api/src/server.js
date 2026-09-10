@@ -10,6 +10,8 @@ const { handleAdminUsers } = require('./admin-users');
 const { handlePayments } = require('./payments');
 const { handleAppRoutes } = require('./app-routes');
 const { handleDashboardSummary } = require('./dashboard-summary');
+const { handleReports } = require('./reports');
+const { handleFinancialReports } = require('./financial-reports');
 const { fullAdmin, technicalAdmin } = require('./access');
 
 const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173'];
@@ -26,10 +28,12 @@ function createServer() {
     if ((url.pathname === '/admin-users' || url.pathname.match(/^\/admin-users\/\d+$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleAdminUsers(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname === '/service-orders/parse' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); if (!technicalAdmin(user)) return forbidden(request, response); return parseServiceOrder(request, response, user); }
     if (url.pathname === '/company-profile' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleCompanyProfile(request, response, user, url); }
-    if (url.pathname === '/service-orders' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleServiceOrders(request, response, user, url); if (handled !== false) return handled; }
-    if ((url.pathname === '/team-management' || url.pathname === '/technicians' || url.pathname.match(/^\/technicians\/\d+(?:\/certifications)?$/) || url.pathname.startsWith('/assistants') || url.pathname.match(/^\/teams\/\d+(?:\/composition)?$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleTeamManagement(request, response, user, url); if (handled !== false) return handled; }
+    if ((url.pathname === '/service-orders' || url.pathname.match(/^\/service-orders\/\d+$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleServiceOrders(request, response, user, url); if (handled !== false) return handled; }
+    if ((url.pathname === '/team-management' || url.pathname === '/team-rotation' || url.pathname === '/team-rotation/apply' || url.pathname === '/team-rotation/seed-demo' || url.pathname === '/technicians' || url.pathname.match(/^\/technicians\/\d+(?:\/certifications)?$/) || url.pathname.startsWith('/assistants') || url.pathname.match(/^\/teams\/\d+(?:\/composition)?$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleTeamManagement(request, response, user, url); if (handled !== false) return handled; }
     if ((url.pathname === '/teams' || url.pathname.startsWith('/teams/') || url.pathname.startsWith('/agenda') || url.pathname.match(/^\/users\/\d+\/team$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleAgenda(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname === '/dashboard/summary' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleDashboardSummary(request, response, user, url); }
+    if ((url.pathname === '/financial/monthly-summary' || url.pathname === '/financial/monthly-summary/pdf') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleFinancialReports(request, response, user, url); }
+    if ((url.pathname === '/reports' || url.pathname.match(/^\/reports\/[^/]+\/pdf$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); response.setHeader('access-control-allow-origin', corsOrigin(request)); return handleReports(request, response, user, url); }
     if (url.pathname.startsWith('/app')) { const user = appUser(request); return handleAppRoutes(request, response, user, url); }
     return handle(request, response);
   });
