@@ -75,6 +75,9 @@ function addSpecialItemRow() {
   const row = document.createElement('div');
   row.className = 'special-item-row';
   row.innerHTML = `<label>Máquina<select data-special-equipment required>${agendaEquipment.map((item) => `<option value="${item.id}">${escapeHtml(item.fuel || `#${item.id}`)} · ${escapeHtml(item.sector || item.location || '')}</option>`).join('')}</select></label><label>Equipe<select data-special-team required>${allTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select></label><button class="remove" type="button" data-remove-special-item>✕</button>`;
+  const equipmentSelect = row.querySelector('[data-special-equipment]');
+  equipmentSelect.multiple = true;
+  equipmentSelect.insertAdjacentHTML('afterend', '<label>Serviço<select data-special-service required><option value="hygienization">Higienização</option><option value="filter_cleaning">Limpeza de filtros</option></select></label>');
   container.append(row);
 }
 
@@ -94,7 +97,7 @@ async function openSpecialWindowPanel() {
 
 async function saveSpecialWindow(event) {
   event.preventDefault();
-  const items = [...document.querySelectorAll('.special-item-row')].map((row) => ({ equipmentId: Number(row.querySelector('[data-special-equipment]').value), teamId: Number(row.querySelector('[data-special-team]').value) }));
+  const items = [...document.querySelectorAll('.special-item-row')].flatMap((row) => [...row.querySelector('[data-special-equipment]').selectedOptions].map((option) => ({ equipmentId: Number(option.value), teamId: Number(row.querySelector('[data-special-team]').value), serviceType: row.querySelector('[data-special-service]').value })));
   await request('/agenda/special-windows', { method: 'POST', body: JSON.stringify({ date: selectedDate(), establishmentId: Number(document.querySelector('#special-establishment').value), startTime: document.querySelector('#special-start').value, endTime: document.querySelector('#special-end').value, reason: document.querySelector('#special-reason').value.trim(), items }) });
   alert('Atendimento especial reservado. As máquinas foram retiradas da agenda normal.');
   await loadAgenda();

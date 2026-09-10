@@ -84,3 +84,4 @@
 .block-list li small{color:#9b7a2d;font-size:11px}
 .block-list .remove{margin-left:auto;border:1px solid #e0b7a8;border-radius:5px;padding:5px 9px;background:#fff5f2;color:#a53c22;font:inherit;font-size:12px;cursor:pointer}
 @media(max-width:900px){.agenda-summary{margin-left:0;flex-wrap:wrap;gap:12px}.agenda-teams{grid-template-columns:1fr}}
+.special-item-row{grid-template-columns:1fr 1fr 1fr auto}.special-item-row select[multiple]{min-height:74px}
