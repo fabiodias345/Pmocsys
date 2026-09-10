@@ -101,8 +101,8 @@ async function createSpecialWindow(user, body) {
         WHERE equipment_id = $1 AND service_type = $2
           AND status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`, [equipmentId, item.serviceType])).rows[0];
       if (conflict) throw Object.assign(new Error('equipment_already_scheduled'), { status: 409 });
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, notes)
-        VALUES ($1, $2, $3, 'released', $4, $5)`, [equipmentId, teamId, item.serviceType, date, `Janela especial ${startTime}-${endTime}: ${nullable(body.reason)}`]);
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes)
+        VALUES ($1, $2, $3, 'released', $4, $5, $6)`, [equipmentId, teamId, item.serviceType, date, date.slice(0, 7), `Janela especial ${startTime}-${endTime}: ${nullable(body.reason)}`]);
     }
     await client.query('COMMIT');
     return window;
@@ -385,7 +385,8 @@ async function handleAgenda(request, response, user, url) {
       try {
         await client.query('BEGIN');
         for (const item of compatible) {
-          await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for) VALUES ($1, $2, $3, 'scheduled', $4) ON CONFLICT DO NOTHING`, [item.equipmentId, teamId, item.serviceType, dateKey(alert.rows[0].target_date)]);
+          const transferDate = dateKey(alert.rows[0].target_date);
+          await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle) VALUES ($1, $2, $3, 'scheduled', $4, $5) ON CONFLICT DO NOTHING`, [item.equipmentId, teamId, item.serviceType, transferDate, transferDate.slice(0, 7)]);
         }
         await client.query(`UPDATE agenda_alerts SET status = 'approved', resolved_at = now(), payload = payload || jsonb_build_object('approvedTeamId', $2::bigint) WHERE id = $1`, [alert.rows[0].id, teamId]);
         await client.query('COMMIT');

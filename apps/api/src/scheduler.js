@@ -100,17 +100,21 @@ function buildContext(state, date) {
   const openHygieneIds = new Set();
   const openFilterIds = new Set();
   const openCondenserIds = new Set();
-  const servedThisMonth = new Set();
+  const hygieneCoveredThisMonth = new Set();
+  const filterCoveredThisMonth = new Set();
   for (const row of state.open) {
     if (row.serviceType === 'hygienization') openHygieneIds.add(String(row.equipmentId));
     else if (row.serviceType === 'condenser_cleaning') openCondenserIds.add(String(row.equipmentId));
     else openFilterIds.add(String(row.equipmentId));
-    if (monthOfDate(row.scheduledFor) === month) servedThisMonth.add(String(row.equipmentId));
+    if (monthOfDate(row.scheduledFor) === month && row.serviceType === 'hygienization') hygieneCoveredThisMonth.add(String(row.equipmentId));
+    if (monthOfDate(row.scheduledFor) === month && row.serviceType === 'filter_cleaning') filterCoveredThisMonth.add(String(row.equipmentId));
   }
   for (const [key, value] of state.lastCompleted) {
-    if (monthOfDate(value) === month) servedThisMonth.add(String(key.split(':')[1]));
+    if (monthOfDate(value) !== month) continue;
+    if (key.startsWith('hygienization:')) hygieneCoveredThisMonth.add(String(key.split(':')[1]));
+    if (key.startsWith('filter_cleaning:')) filterCoveredThisMonth.add(String(key.split(':')[1]));
   }
-  return { month, openHygieneIds, openFilterIds, openCondenserIds, servedThisMonth };
+  return { month, openHygieneIds, openFilterIds, openCondenserIds, hygieneCoveredThisMonth, filterCoveredThisMonth };
 }
 
 // Equipes de um estabelecimento elegíveis para a reserva de higienização.
@@ -245,7 +249,7 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   const candidatesByEstablishment = new Map();
   const teamsByEstablishment = new Map();
   const existingByEstablishment = new Map();
-  const ignored = new Set([...context.openHygieneIds, ...context.servedThisMonth]);
+  const ignored = new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]);
   for (const estId of estIds) {
     const estEquipment = equipment.filter((row) => String(row.establishmentId) === estId);
     const eligible = hygieneEligibleTeams(state, estId, correctiveBusy);
@@ -283,7 +287,7 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   const { assigned, overflowByEstablishment } = buildMonthReservations({ candidatesByEstablishment, workingDays, teamsByEstablishment, existingByEstablishment });
   const created = [];
   for (const order of assigned) {
-    await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for) VALUES ($1, $2, 'hygienization', 'scheduled', $3) ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, order.scheduledFor]);
+    await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle) VALUES ($1, $2, 'hygienization', 'scheduled', $3, $4) ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, order.scheduledFor, order.scheduledFor.slice(0, 7)]);
     created.push({ equipmentId: order.equipmentId, teamId: order.teamId, serviceType: 'hygienization', scheduledFor: order.scheduledFor });
   }
   return { created, overflowByEstablishment };
@@ -297,7 +301,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     return { weather, created: [] };
   }
   const occupied = new Set(state.open.filter((row) => row.scheduledFor === date).map((row) => String(row.equipmentId)));
-  const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, new Set([...context.openCondenserIds, ...occupied]));
+    const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, new Set([...context.openCondenserIds, ...occupied]));
   const byEstablishment = new Map();
   for (const candidate of candidates) {
     const key = String(candidate.establishmentId);
@@ -312,11 +316,11 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     const allocation = assignDayServices(items, teams);
     const assigned = allocation.assigned;
     for (const item of assigned) {
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, weather_checked_at) VALUES ($1, $2, 'condenser_cleaning', 'released', $3, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date]);
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, weather_checked_at) VALUES ($1, $2, 'condenser_cleaning', 'released', $3, $4, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date, date.slice(0, 4)]);
       created.push({ ...item, scheduledFor: date });
     }
     for (const item of allocation.unassigned || []) {
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, notes, weather_checked_at) VALUES ($1, NULL, 'condenser_cleaning', 'pending_capacity', $2, $3, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, date, 'Capacidade da equipe esgotada; reagendar no próximo dia útil.']);
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_checked_at) VALUES ($1, NULL, 'condenser_cleaning', 'pending_capacity', $2, $3, $4, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), 'Capacidade da equipe esgotada; reagendar no próximo dia útil.']);
       created.push({ ...item, teamId: null, status: 'pending_capacity', scheduledFor: date });
     }
   }
@@ -357,7 +361,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
 
     // Filtros do dia: máquinas sem higienização no mês (reservada ou feita),
     // sem filtro aberto e com filtro vencido até a data.
-    const skip = new Set([...context.openHygieneIds, ...context.servedThisMonth]);
+    const skip = new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]);
     const generalEstIds = new Set(state.teams.filter((team) => team.role === 'general' && team.active).map((team) => String(teamEstablishmentId(team))));
     const monthHygieneOpenByGeneralEst = new Set();
     for (const row of state.open) {
@@ -381,7 +385,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {} }
       const teams = estTeams.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || 480) - (reservedMinutes.get(String(team.id)) || 0)), usedMinutes: 0 }));
       const { assigned, unassigned: left } = assignDayServices(candidates, teams, compareFilterRoute);
       for (const order of assigned) {
-        await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for) VALUES ($1, $2, 'filter_cleaning', 'scheduled', $3) ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, date]);
+        await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle) VALUES ($1, $2, 'filter_cleaning', 'scheduled', $3, $4) ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, date, date.slice(0, 7)]);
       }
       unassigned.push(...left);
     }

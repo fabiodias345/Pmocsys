@@ -142,3 +142,6 @@ Modos permitidos: Automático, Filtros, Higienização, Corretivas, Apoio ao HU,
 - A equipe deve registrar o motivo do reagendamento como condição climática.
 - A regra não bloqueia automaticamente serviços internos, corretivas emergenciais ou atividades em áreas cobertas; a compatibilidade deve ser avaliada pelo tipo de serviço e pelo local.
 - A temperatura exibida pela API de tempo é informativa. A decisão de não executar a limpeza externa deve considerar principalmente chuva prevista, probabilidade de chuva e condição observada no local.
+## Trava financeira contra duplicidade
+
+Uma máquina não pode receber duas execuções preventivas faturáveis do mesmo tipo no mesmo ciclo. A higienização realizada ou programada no mês suprime a limpeza de filtros desse mês, pois a higienização já inclui a lavagem dos filtros. A trava vale para geração automática, atendimento especial, redistribuição, reagendamento, operação offline e sincronização do APK. Nova execução somente é permitida com autorização expressa do administrador, motivo obrigatório e registro auditável.
