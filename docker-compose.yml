@@ -27,6 +27,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-pmocsys}:${POSTGRES_PASSWORD:-pmocsys_local_only}@postgres:5432/${POSTGRES_DB:-pmocsys}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_VISION_MODEL: ${DEEPSEEK_VISION_MODEL:-deepseek-v4-flash-vision-exp}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: "${EMAIL_FROM:-PMOCSYS <refrihu@uel.br>}"
     ports:
       - "3003:3003"
     depends_on:

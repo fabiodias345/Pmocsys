@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../services/api_client.dart';
+import '../ordens_servico/services_page.dart';
+import 'checklist_page.dart';
+
 class ChecklistType {
   const ChecklistType({
     required this.label,
@@ -92,8 +96,12 @@ class ChecklistTypesPage extends StatelessWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (_, index) => _ChecklistTypeCard(
                     type: checklistTypes[index],
-                    onTap: () =>
-                        _showPreviewMessage(context, checklistTypes[index]),
+                    onTap: checklistTypes[index].label == 'FILTROS'
+                        ? () => _openFilterChecklist(context)
+                        : () => _showPreviewMessage(
+                            context,
+                            checklistTypes[index],
+                          ),
                   ),
                 ),
               ),
@@ -140,6 +148,92 @@ class ChecklistTypesPage extends StatelessWidget {
   void _showPreviewMessage(BuildContext context, ChecklistType type) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${type.label}: ${type.description}')),
+    );
+  }
+
+  void _openFilterChecklist(BuildContext context) {
+    const service = ServiceRecord(
+      id: 'FUEL-DEMO-001',
+      equipment: 'Split 24.000 BTU',
+      location: 'HU · Bloco A · Sala 102',
+      scheduledFor: 'Hoje',
+      status: ServiceStatus.pending,
+    );
+    const checklist = RouteChecklist(
+      id: 1,
+      serviceType: 'filter_cleaning',
+      version: 1,
+      fields: [
+        ChecklistField(
+          id: 1,
+          label: 'Equipamento e disjuntor desligados?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 2,
+          label: 'Filtro retirado com cuidado (sem danificar aletas)?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 3,
+          label: 'Filtro lavado com água e produto ANVISA?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 4,
+          label: 'Utilizou escova macia sem danificar a malha?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 5,
+          label: 'Secagem natural e completa?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 6,
+          label: 'Malha do filtro íntegra?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 7,
+          label: 'Após secar, filtro recolocado corretamente?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 8,
+          label: 'Equipamento ligado e funcionando após o serviço?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 9,
+          label: 'Foto do filtro limpo reinstalado',
+          fieldType: 'photo',
+          required: true,
+        ),
+        ChecklistField(
+          id: 10,
+          label: 'Assinatura do responsável do setor',
+          fieldType: 'signature',
+          required: true,
+        ),
+      ],
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChecklistPage(
+          service: service,
+          checklist: checklist,
+          onComplete: () {},
+        ),
+      ),
     );
   }
 }

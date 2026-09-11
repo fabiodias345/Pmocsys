@@ -440,6 +440,8 @@ html, body { background: linear-gradient(145deg, #eef6f3 0%, #f8fbfa 50%, #e7f2e
 .nav a.active, .nav a:hover { color: #ecffbc !important; border-bottom-color: #d6f36a !important; }
 .user { color: #ecf8f4 !important; }
 .user-icon { background: #d6f36a !important; color: #07434c !important; }
+.logout { border: 1px solid rgba(214,243,106,.55); border-radius: 8px; background: transparent; color: #ecffbc; cursor: pointer; font: inherit; font-size: 12px; font-weight: 800; padding: 7px 11px; }
+.logout:hover, .logout:focus-visible { background: #d6f36a; color: #07434c; outline: none; }
 .main { max-width: none !important; padding: 30px clamp(24px, 4vw, 64px) 48px !important; }
 .banner {
   min-height: 240px !important;

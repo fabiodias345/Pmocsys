@@ -28,13 +28,17 @@ async function handleAdminUsers(request, response, user, url) {
     const item = await body(request); const fullName = String(item.fullName || '').trim(); const email = String(item.email || '').trim().toLowerCase(); const phone = String(item.phone || '').trim(); const password = String(item.password || ''); const role = String(item.role || '');
     if (!/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@uel\.br$/.test(email)) return json(response, 400, { error: 'institutional_email_required' }, request);
     if (!fullName || !phone || password.length < 8 || !ROLES.includes(role)) return json(response, 400, { error: 'valid_administrative_user_required' }, request);
+    const establishmentCode = role === 'admin_technical' ? 'HU' : role === 'admin_financial' ? 'HE' : null;
+    const establishment = establishmentCode
+      ? (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code = ANY($2::text[]) AND active=true ORDER BY CASE WHEN code=$3 THEN 0 ELSE 1 END LIMIT 1', [user.companyId, role === 'admin_financial' ? ['HE', 'AEHU'] : ['HU'], establishmentCode])).rows[0]
+      : null;
     const token = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const result = await pool.query("INSERT INTO users (company_id, full_name, email, phone, role, password_hash, active, email_verification_token_hash, email_verification_expires_at) VALUES ($1,$2,$3,$4,$5,$6,false,$7,now() + interval '24 hours') RETURNING id, full_name, email, phone, role, active", [user.companyId, fullName, email, phone, role, hashPassword(password), tokenHash]);
+    const result = await pool.query("INSERT INTO users (company_id, full_name, email, phone, role, password_hash, active, establishment_id, email_verification_token_hash, email_verification_expires_at) VALUES ($1,$2,$3,$4,$5,$6,false,$7,$8,now() + interval '24 hours') RETURNING id, full_name, email, phone, role, active, establishment_id", [user.companyId, fullName, email, phone, role, hashPassword(password), establishment?.id || null, tokenHash]);
     const delivery = await sendVerificationEmail(email, fullName, token);
-    const body = { user: result.rows[0], verification_required: true };
-    if (!delivery.delivered) body.verification_url = delivery.url;
-    return json(response, 201, body, request);
-  } catch (error) { return json(response, error.code === '23505' ? 409 : 500, { error: error.code === '23505' ? 'email_already_exists' : 'internal_error' }, request); }
+    const responseBody = { user: result.rows[0], verification_required: true };
+    if (!delivery.delivered) console.warn(`[email verification unavailable] ${email}: configure RESEND_API_KEY to send the confirmation automatically`);
+    return json(response, 201, responseBody, request);
+  } catch (error) { console.error('admin user creation failed', { code: error.code, message: error.message, detail: error.detail }); return json(response, error.code === '23505' ? 409 : 500, { error: error.code === '23505' ? 'email_already_exists' : 'internal_error' }, request); }
 }
 module.exports = { handleAdminUsers };

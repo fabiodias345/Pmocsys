@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pmoc_app/app/pmoc_app.dart';
 import 'package:pmoc_app/features/dashboard/dashboard_page.dart';
+import 'package:pmoc_app/features/checklist/checklist_page.dart';
+import 'package:pmoc_app/features/ordens_servico/services_page.dart';
+import 'package:pmoc_app/services/api_client.dart';
 
 void main() {
   testWidgets('login abre os três acessos sem navegação extra', (tester) async {
@@ -48,6 +51,12 @@ void main() {
 
       expect(find.text('CHECKLISTS'), findsOneWidget);
       expect(find.text('FILTROS'), findsOneWidget);
+      await tester.tap(find.text('FILTROS'));
+      await tester.pumpAndSettle();
+      expect(find.text('LIMPEZA DE FILTROS'), findsOneWidget);
+      expect(find.text('Finalizar limpeza'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Voltar'));
       await tester.pumpAndSettle();
       expect(find.text('Checklists'), findsOneWidget);
@@ -115,5 +124,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Relatórios').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Não exige justificativa no checklist de filtros', (
+    tester,
+  ) async {
+    const service = ServiceRecord(
+      id: 'FUEL-001',
+      equipment: 'Split 24.000 BTU',
+      location: 'HU · Sala 102',
+      scheduledFor: 'Hoje',
+      status: ServiceStatus.pending,
+    );
+    const checklist = RouteChecklist(
+      id: 1,
+      serviceType: 'filter_cleaning',
+      version: 1,
+      fields: [
+        ChecklistField(
+          id: 1,
+          label: 'Filtro recolocado corretamente?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChecklistPage(
+          service: service,
+          checklist: checklist,
+          onComplete: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Não'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Registrar não conformidade'), findsOneWidget);
+    await tester.ensureVisible(find.text('Salvar não conformidade'));
+    await tester.tap(find.text('Salvar não conformidade'));
+    await tester.pumpAndSettle();
+    expect(find.text('Registrar não conformidade'), findsOneWidget);
+
+    await tester.tap(find.text('Filtro danificado'));
+    await tester.enterText(
+      find.byType(TextField).last,
+      'A malha está rasgada.',
+    );
+    await tester.ensureVisible(find.text('Salvar não conformidade'));
+    await tester.tap(find.text('Salvar não conformidade'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Filtro danificado: A malha está rasgada.'),
+      findsOneWidget,
+    );
   });
 }

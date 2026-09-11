@@ -273,3 +273,5 @@ html, body { width: 100% !important; min-width: 320px; }
 .finance-closing td small { display: block; margin-top: 3px; color: #b56b27; font-size: 10px; }
 .finance-closing .is-zero { color: #8aa0a0; } .finance-closing tfoot th { background: #eef8f4; color: #073f47; font-weight: 800; }
 @media(max-width:900px) { .finance-closing__head { display: block; } .finance-closing__actions { margin-top: 18px; } .finance-closing__cards { grid-template-columns: 1fr; } .finance-closing__preview { margin-inline: 14px; overflow-x: auto; } .finance-closing table { min-width: 620px; } }
+body:has(#user-form #message:not(:empty)) #message { position: fixed; z-index: 1000; top: 50%; left: 50%; width: min(520px, calc(100vw - 40px)); margin: 0; transform: translate(-50%, -50%); padding: 28px 32px; border: 2px solid #0b6670; border-radius: 16px; background: #ffffff; box-shadow: 0 22px 70px rgba(4, 45, 51, .32); color: #0b555a; font-size: 18px; font-weight: 700; line-height: 1.45; text-align: center; cursor: pointer; }
+body:has(#user-form #message:not(:empty))::after { content: ''; position: fixed; z-index: 999; inset: 0; background: rgba(3, 35, 40, .42); }
