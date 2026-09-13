@@ -41,6 +41,7 @@ class RouteOrder {
     required this.status,
     required this.scheduledFor,
     required this.fuel,
+    required this.qrCode,
     required this.location,
     required this.sector,
     required this.criticality,
@@ -52,6 +53,7 @@ class RouteOrder {
   final String status;
   final String? scheduledFor;
   final String? fuel;
+  final String? qrCode;
   final String? location;
   final String? sector;
   final String? criticality;
@@ -63,6 +65,7 @@ class RouteOrder {
     status: (json['status'] as String?) ?? 'scheduled',
     scheduledFor: json['scheduledFor'] as String?,
     fuel: json['fuel'] as String?,
+    qrCode: (json['qrCode'] ?? json['qr_code']) as String?,
     location: json['location'] as String?,
     sector: json['sector'] as String?,
     criticality: json['criticality'] as String?,

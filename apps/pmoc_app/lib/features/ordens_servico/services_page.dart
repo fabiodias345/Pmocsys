@@ -36,6 +36,7 @@ class ServiceRecord {
 
 enum ServiceStatus { pending, inProgress, completed }
 
+/*
 const demoServices = <ServiceRecord>[
   ServiceRecord(
     id: 'OS-2026-001',
@@ -61,6 +62,8 @@ const demoServices = <ServiceRecord>[
 ];
 
 /// Formata a data local como YYYY-MM-DD (chave usada pela agenda).
+*/
+
 String todayKey() {
   final now = DateTime.now();
   final month = now.month.toString().padLeft(2, '0');
@@ -69,10 +72,16 @@ String todayKey() {
 }
 
 class ServicesPage extends StatefulWidget {
-  const ServicesPage({super.key, required this.api, required this.session});
+  const ServicesPage({
+    super.key,
+    required this.api,
+    required this.session,
+    this.serviceTypeFilter,
+  });
 
   final ApiClient api;
   final ApiSession session;
+  final String? serviceTypeFilter;
 
   @override
   State<ServicesPage> createState() => _ServicesPageState();
@@ -160,39 +169,30 @@ class _ServicesPageState extends State<ServicesPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          if (_demo) ...[
-            const _DemoNotice(),
-            const SizedBox(height: 20),
-          ],
+          if (_demo) ...[const _DemoNotice(), const SizedBox(height: 20)],
           Text(
-            _demo ? 'Ordens programadas' : 'Rota de hoje',
+            widget.serviceTypeFilter == 'filter_cleaning'
+                ? 'Limpezas de filtros — hoje'
+                : (_demo ? 'Ordens programadas' : 'Rota de hoje'),
             style: Theme.of(
               context,
             ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 12),
-          if (_demo)
-            for (final service in demoServices)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _ServiceCard(
-                  service: service,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ServiceDetailPage(service: service),
-                    ),
-                  ),
-                ),
-              )
-          else
-            ..._realOrders(context),
+          ..._realOrders(context),
         ],
       ),
     );
   }
 
   List<Widget> _realOrders(BuildContext context) {
-    final orders = _route?.orders ?? const <RouteOrder>[];
+    final orders = (_route?.orders ?? const <RouteOrder>[])
+        .where(
+          (order) =>
+              widget.serviceTypeFilter == null ||
+              order.serviceType == widget.serviceTypeFilter,
+        )
+        .toList();
     if (orders.isEmpty) {
       return [
         Card(
@@ -270,10 +270,8 @@ class ServiceDetailPage extends StatelessWidget {
           FilledButton.icon(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ChecklistPage(
-                  service: service,
-                  onComplete: () {},
-                ),
+                builder: (_) =>
+                    ChecklistPage(service: service, onComplete: () {}),
               ),
             ),
             icon: const Icon(Icons.fact_check_outlined),
@@ -356,26 +354,88 @@ class RealServiceDetailPage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ChecklistPage(
-                  service: _toDemoRecord(order),
-                  checklist: checklist,
-                  submission: ChecklistSubmission(
-                    api: api,
-                    session: session,
-                    orderId: order.id,
-                    equipmentId: order.equipmentId,
-                    serviceType: order.serviceType,
-                  ),
-                  onComplete: () {},
-                ),
-              ),
-            ),
+            onPressed: () => _confirmQrAndOpenChecklist(context),
             icon: const Icon(Icons.fact_check_outlined),
             label: const Text('Executar checklist'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _confirmQrAndOpenChecklist(BuildContext context) async {
+    final expectedQr = order.qrCode?.trim() ?? '';
+    if (expectedQr.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Esta máquina não possui QR Code cadastrado.'),
+        ),
+      );
+      return;
+    }
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirmar equipamento'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Leia o QR Code da máquina e informe o código para iniciar.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'QR Code',
+                hintText: 'Ex.: AC-0102',
+                prefixIcon: Icon(Icons.qr_code_2_rounded),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              controller.text.trim().toLowerCase() == expectedQr.toLowerCase(),
+            ),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!context.mounted || confirmed != true) {
+      if (context.mounted && confirmed == false) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('QR Code não confere com a máquina da rota.'),
+          ),
+        );
+      }
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChecklistPage(
+          service: _toDemoRecord(order),
+          checklist: checklist,
+          submission: ChecklistSubmission(
+            api: api,
+            session: session,
+            orderId: order.id,
+            equipmentId: order.equipmentId,
+            serviceType: order.serviceType,
+          ),
+          onComplete: () {},
+        ),
       ),
     );
   }
@@ -426,7 +486,7 @@ class _DemoNotice extends StatelessWidget {
   }
 }
 
-class _ServiceCard extends StatelessWidget {
+/* class _ServiceCard extends StatelessWidget {
   const _ServiceCard({required this.service, required this.onTap});
 
   final ServiceRecord service;
@@ -483,6 +543,8 @@ class _ServiceCard extends StatelessWidget {
     );
   }
 }
+
+} */
 
 class _RealOrderCard extends StatelessWidget {
   const _RealOrderCard({required this.order, required this.onTap});

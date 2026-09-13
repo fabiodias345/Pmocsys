@@ -68,10 +68,35 @@ const checklistTypes = <ChecklistType>[
     icon: Icons.toys_rounded,
     color: Color(0xFFFF4F56),
   ),
+  ChecklistType(
+    label: 'CORTINA DE AR',
+    description: 'Manutencao de cortina de ar',
+    icon: Icons.wind_power_rounded,
+    color: Color(0xFF63B3FF),
+  ),
+];
+
+final checklistTypesInDisplayOrder = <ChecklistType>[
+  checklistTypes[0],
+  checklistTypes[2],
+  checklistTypes[3],
+  checklistTypes[1],
+  checklistTypes[4],
+  checklistTypes[5],
+  checklistTypes[7],
+  checklistTypes[6],
+  checklistTypes[8],
 ];
 
 class ChecklistTypesPage extends StatelessWidget {
-  const ChecklistTypesPage({super.key});
+  const ChecklistTypesPage({
+    super.key,
+    required this.api,
+    required this.session,
+  });
+
+  final ApiClient api;
+  final ApiSession session;
 
   @override
   Widget build(BuildContext context) {
@@ -92,15 +117,16 @@ class ChecklistTypesPage extends StatelessWidget {
               Expanded(
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                  itemCount: checklistTypes.length,
+                  itemCount: checklistTypesInDisplayOrder.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (_, index) => _ChecklistTypeCard(
-                    type: checklistTypes[index],
-                    onTap: checklistTypes[index].label == 'FILTROS'
-                        ? () => _openFilterChecklist(context)
+                    type: checklistTypesInDisplayOrder[index],
+                    onTap:
+                        checklistTypesInDisplayOrder[index].label == 'FILTROS'
+                        ? () => _openFilterRoute(context)
                         : () => _showPreviewMessage(
                             context,
-                            checklistTypes[index],
+                            checklistTypesInDisplayOrder[index],
                           ),
                   ),
                 ),
@@ -151,6 +177,19 @@ class ChecklistTypesPage extends StatelessWidget {
     );
   }
 
+  void _openFilterRoute(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServicesPage(
+          api: api,
+          session: session,
+          serviceTypeFilter: 'filter_cleaning',
+        ),
+      ),
+    );
+  }
+
+  // ignore: unused_element
   void _openFilterChecklist(BuildContext context) {
     const service = ServiceRecord(
       id: 'FUEL-DEMO-001',

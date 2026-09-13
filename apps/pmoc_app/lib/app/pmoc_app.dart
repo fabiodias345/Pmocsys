@@ -171,9 +171,12 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
 
-  void _openServices() => Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const ChecklistTypesPage()));
+  void _openServices() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          ChecklistTypesPage(api: widget.api, session: widget.session),
+    ),
+  );
   void _openMachines() => Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) =>

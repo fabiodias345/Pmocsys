@@ -80,7 +80,10 @@ class _MachinesPageState extends State<MachinesPage> {
     final api = widget.api;
     final token = widget.token;
     if (api == null || token == null || token == 'demo') {
-      setState(() => _machines = _demoFleet());
+      setState(() {
+        _machines = const [];
+        _error = null;
+      });
       return;
     }
     try {
@@ -129,7 +132,7 @@ class _MachinesPageState extends State<MachinesPage> {
     criticality: equipment.criticality ?? '',
   );
 
-  List<MachineRecord> _demoFleet() => [
+  /* List<MachineRecord> _demoFleet() => [
     for (var i = 1; i <= 821; i++)
       MachineRecord(
         qrCode: 'HU-${i.toString().padLeft(4, '0')}',
@@ -159,6 +162,8 @@ class _MachinesPageState extends State<MachinesPage> {
         criticality: '',
       ),
   ];
+
+  ]; */
 
   List<MachineRecord> get _visibleMachines {
     final value = _search.trim().toLowerCase();

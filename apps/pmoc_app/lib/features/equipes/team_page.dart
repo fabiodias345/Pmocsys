@@ -16,10 +16,12 @@ class TeamMember {
   final bool registered;
 }
 
-const demoTeam = <TeamMember>[
+/* const demoTeam = <TeamMember>[
   TeamMember(name: 'Carlos Silva', role: 'Técnico', registered: true),
   TeamMember(name: 'Ana Souza', role: 'Auxiliar', registered: false),
 ];
+
+]; */
 
 class TeamPage extends StatefulWidget {
   const TeamPage({super.key, this.api, this.session, this.remote = false});
@@ -40,7 +42,6 @@ class _TeamPageState extends State<TeamPage> {
   ProfileStatus? _profile;
 
   List<TeamMember> get _members {
-    if (!widget.remote) return demoTeam;
     final techName = widget.session?.technicianName ?? 'Técnico';
     return [
       TeamMember(
