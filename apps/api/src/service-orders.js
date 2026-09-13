@@ -1,5 +1,5 @@
 const { pool } = require('./db');
-const { technicalAdmin } = require('./access');
+const { technicalAdmin, fullAdmin } = require('./access');
 const { TYPES } = require('./payments');
 const { onCorrectiveOrderCreated, onCorrectiveOrderClosed } = require('./corrective-trigger');
 const { routeOperationalOrder } = require('./service-order-routing');
@@ -7,7 +7,7 @@ const { routeOperationalOrder } = require('./service-order-routing');
 function json(response, status, body, request) { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); }
 const nullable = (value) => String(value ?? '').trim() || null;
 const numberOrNull = (value) => value === '' || value == null ? null : Number(value);
-const admin = (user) => technicalAdmin(user);
+const admin = (user) => fullAdmin(user);
 const readBody = async (request) => { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; };
 function establishmentHint(body) {
   const text = `${body.requestingOrg || ''} ${body.executionLocation || ''}`.toUpperCase();
@@ -83,6 +83,7 @@ async function handleServiceOrders(request, response, user, url) {
     const hinted = hintedCode ? await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, hintedCode]) : { rows: [] };
     const establishmentId = item.establishmentId || unit.rows[0]?.establishment_id || hinted.rows[0]?.id || (admin(user) ? (await pool.query("SELECT id FROM establishments WHERE company_id = $1 AND active = true ORDER BY CASE WHEN code = 'HU' THEN 0 ELSE 1 END, code LIMIT 1", [user.companyId])).rows[0]?.id : user.establishmentId);
     if (!establishmentId) return json(response, 400, { error: 'establishment_required' }, request);
+    if (!admin(user) && establishmentId !== user.establishmentId) return json(response, 404, { error: 'establishment_not_found' }, request);
     const values = [item.unitId, establishmentId, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, item.teamName, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id];
     const result = await pool.query(`INSERT INTO service_orders (unit_id, establishment_id, request_number, request_date, priority, status, requesting_org, requester_name, requester_contact, requester_email, execution_location, service_code, service_description, situation, payment_mode, budget_classification, standard_unit, quantity, estimated_value, source_document_name, team_name, technician_name, technician_phone, assigned_to, dispatch_status, service_type, unit_price, price_id) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id, request_number`, values);
     // Gatilho de prioridade corretiva: O.S. corretiva nova vai para a equipe

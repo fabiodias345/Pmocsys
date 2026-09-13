@@ -1,7 +1,7 @@
 const { pool } = require('./db');
 const { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, allowedServiceTypes, openCorrectiveEstablishments, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES } = require('./scheduler');
 const { weatherForCompany } = require('./weather');
-const { technicalAdmin } = require('./access');
+const { technicalAdmin, fullAdmin } = require('./access');
 
 const TEAM_ROLES = ['general', 'filter', 'hygienization', 'corrective'];
 
@@ -19,6 +19,7 @@ async function readBody(request) {
 
 const nullable = (value) => String(value ?? '').trim() || null;
 const admin = (user) => technicalAdmin(user);
+const generalAdmin = (user) => fullAdmin(user);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const dateKey = (value) => {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
@@ -36,7 +37,7 @@ function invalid(response, error, status = 400) {
 }
 
 async function visibilityEstablishmentId(user) {
-  if (admin(user) || !['admin_technical', 'admin_financial'].includes(user.role)) return user.establishmentId || null;
+  if (generalAdmin(user) || !['admin_technical', 'admin_financial'].includes(user.role)) return user.establishmentId || null;
   const code = user.role === 'admin_financial' ? 'HE' : 'HU';
   return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
 }
@@ -44,7 +45,7 @@ async function visibilityEstablishmentId(user) {
 async function listTeams(user) {
   const params = [user.companyId];
   let scope = '';
-  if (!admin(user)) {
+  if (!generalAdmin(user)) {
     params.push(await visibilityEstablishmentId(user));
     scope = ' AND t.establishment_id = $2';
   }
@@ -52,6 +53,9 @@ async function listTeams(user) {
 }
 
 async function listSpecialWindows(user, date) {
+  const scope = generalAdmin(user) ? '' : ' AND w.establishment_id = $3';
+  const params = [user.companyId, date];
+  if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
   const result = await pool.query(`SELECT w.id, to_char(w.target_date, 'YYYY-MM-DD') AS date,
       w.establishment_id AS "establishmentId", e.code AS "establishmentCode",
       w.service_type AS "serviceType", to_char(w.start_time, 'HH24:MI') AS "startTime",
@@ -61,16 +65,19 @@ async function listSpecialWindows(user, date) {
     FROM special_service_windows w
     JOIN establishments e ON e.id = w.establishment_id
     JOIN special_service_window_items i ON i.window_id = w.id
-    WHERE w.company_id = $1 AND w.target_date = $2
-    GROUP BY w.id, e.code ORDER BY w.start_time, w.id`, [user.companyId, date]);
+    WHERE w.company_id = $1 AND w.target_date = $2${scope}
+    GROUP BY w.id, e.code ORDER BY w.start_time, w.id`, params);
   return result.rows;
 }
 
 async function listAgendaEquipment(user) {
+  const scope = generalAdmin(user) ? '' : ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
+  const params = [user.companyId];
+  if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
   return (await pool.query(`SELECT eq.id, eq.tag AS fuel, eq.sector, eq.location,
       COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
     FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id
-    WHERE c.company_id = $1 AND eq.active = true ORDER BY eq.sector, eq.tag`, [user.companyId])).rows;
+    WHERE c.company_id = $1 AND eq.active = true${scope} ORDER BY eq.sector, eq.tag`, params)).rows;
 }
 
 async function createSpecialWindow(user, body) {
@@ -321,13 +328,13 @@ async function handleAgenda(request, response, user, url) {
           if (validModes.has(mode)) modes[String(teamId)] = mode;
         }
       }
-      const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes });
+      const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
       return json(response, 200, result, request);
     }
     if (request.method === 'GET' && url.pathname === '/agenda') {
       const date = nullable(url.searchParams.get('date')) || await nextAvailableWorkingDay(user.companyId);
       if (!datePattern.test(date)) return invalid(response, 'invalid_date');
-      const scope = admin(user) ? { teamId: null, establishmentId: null } : user.role === 'technician' ? { teamId: await userTeam(user), establishmentId: null } : { teamId: null, establishmentId: await visibilityEstablishmentId(user) };
+      const scope = generalAdmin(user) ? { teamId: null, establishmentId: null } : user.role === 'technician' ? { teamId: await userTeam(user), establishmentId: null } : { teamId: null, establishmentId: await visibilityEstablishmentId(user) };
       const rows = await listAgenda({ companyId: user.companyId, date, ...scope });
       const teams = await listTeams(user);
       const operations = await listDailyOperations({ companyId: user.companyId, date });
@@ -372,7 +379,7 @@ async function handleAgenda(request, response, user, url) {
       if (!admin(user)) return invalid(response, 'forbidden', 403);
       const date = nullable(url.searchParams.get('date'));
       if (date && !datePattern.test(date)) return invalid(response, 'invalid_date');
-      const result = await clearAgenda({ companyId: user.companyId, date });
+      const result = await clearAgenda({ companyId: user.companyId, date, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
       return json(response, 200, { removed: result.removed, date }, request);
     }
 
@@ -428,8 +435,8 @@ async function handleAgenda(request, response, user, url) {
     // --- Fila de classificação (máquinas sem criticidade) ---
     if (request.method === 'GET' && url.pathname === '/agenda/classification') {
       const params = [user.companyId];
-      const scope = admin(user) ? '' : ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
-      if (!admin(user)) params.push(user.establishmentId);
+      const scope = generalAdmin(user) ? '' : ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
+      if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
       const result = await pool.query(`SELECT eq.id, eq.tag AS fuel, eq.sector, eq.location, eq.model, eq.criticality, est.code AS establishment_code FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND (eq.criticality IS NULL OR trim(upper(eq.criticality)) NOT IN ('ALTA', 'MEDIA', 'BAIXA'))${scope} ORDER BY est.code, eq.sector, eq.tag`, params);
       return json(response, 200, { equipment: result.rows }, request);
     }

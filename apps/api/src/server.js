@@ -12,6 +12,7 @@ const { handleAppRoutes } = require('./app-routes');
 const { handleDashboardSummary } = require('./dashboard-summary');
 const { handleReports } = require('./reports');
 const { handleFinancialReports } = require('./financial-reports');
+const { handleGmailEmail } = require('./gmail-email');
 const { fullAdmin, technicalAdmin } = require('./access');
 
 const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173'];
@@ -24,8 +25,10 @@ function unauthorized(request, response) { response.writeHead(401, { 'content-ty
 function createServer() {
   return http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/auth/google/callback') return handleGmailEmail(request, response, null, url);
+    if (url.pathname.startsWith('/email/gmail') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleGmailEmail(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname.startsWith('/service-prices') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handlePayments(request, response, user, url); if (handled !== false) return handled; }
-    if ((url.pathname === '/admin-users' || url.pathname.match(/^\/admin-users\/\d+$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleAdminUsers(request, response, user, url); if (handled !== false) return handled; }
+    if ((url.pathname === '/admin-users' || url.pathname.match(/^\/admin-users\/\d+(?:\/resend-verification)?$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleAdminUsers(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname === '/service-orders/parse' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); if (!technicalAdmin(user)) return forbidden(request, response); return parseServiceOrder(request, response, user); }
     if (url.pathname === '/company-profile' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleCompanyProfile(request, response, user, url); }
     if ((url.pathname === '/service-orders' || url.pathname.match(/^\/service-orders\/\d+$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleServiceOrders(request, response, user, url); if (handled !== false) return handled; }

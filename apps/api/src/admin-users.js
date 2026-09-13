@@ -9,13 +9,31 @@ const json = (response, status, body, request) => { response.writeHead(status, {
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 
 async function handleAdminUsers(request, response, user, url) {
-  if (!url.pathname.match(/^\/admin-users(?:\/\d+)?$/)) return false;
+  if (!url.pathname.match(/^\/admin-users(?:\/\d+|\/\d+\/resend-verification)?$/)) return false;
   if (!fullAdmin(user)) return json(response, 403, { error: 'admin_required' }, request);
   if (request.method === 'GET') {
     const result = await pool.query("SELECT id, full_name, email, phone, role, active, created_at FROM users WHERE company_id=$1 AND role IN ('admin','admin_financial','admin_technical') ORDER BY lower(full_name)", [user.companyId]);
     return json(response, 200, { users: result.rows }, request);
   }
   const userMatch = url.pathname.match(/^\/admin-users\/(\d+)$/);
+  const resendMatch = url.pathname.match(/^\/admin-users\/(\d+)\/resend-verification$/);
+  if (request.method === 'POST' && resendMatch) {
+    try {
+      const targetId = Number(resendMatch[1]);
+      const target = (await pool.query("SELECT id, full_name, email, active FROM users WHERE id=$1 AND company_id=$2 AND role IN ('admin','admin_financial','admin_technical')", [targetId, user.companyId])).rows[0];
+      if (!target) return json(response, 404, { error: 'administrative_user_not_found' }, request);
+      if (target.active) return json(response, 409, { error: 'email_already_verified' }, request);
+      const token = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      await pool.query("UPDATE users SET email_verification_token_hash=$1, email_verification_expires_at=now() + interval '24 hours' WHERE id=$2", [tokenHash, target.id]);
+      await sendVerificationEmail(user.companyId, target.email, target.full_name, token);
+      return json(response, 200, { sent: true }, request);
+    } catch (error) {
+      console.error('admin verification resend failed', { code: error.code, message: error.message });
+      const gmailError = String(error.message || '').startsWith('gmail_');
+      return json(response, 502, { error: gmailError ? error.message : error.message === 'verification_email_failed:403' ? 'verification_email_failed' : 'verification_email_unavailable' }, request);
+    }
+  }
   if (request.method === 'DELETE' && userMatch) {
     const targetId = Number(userMatch[1]);
     if (targetId === Number(user.id)) return json(response, 400, { error: 'cannot_delete_current_user' }, request);
@@ -35,10 +53,21 @@ async function handleAdminUsers(request, response, user, url) {
     const token = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const result = await pool.query("INSERT INTO users (company_id, full_name, email, phone, role, password_hash, active, establishment_id, email_verification_token_hash, email_verification_expires_at) VALUES ($1,$2,$3,$4,$5,$6,false,$7,$8,now() + interval '24 hours') RETURNING id, full_name, email, phone, role, active, establishment_id", [user.companyId, fullName, email, phone, role, hashPassword(password), establishment?.id || null, tokenHash]);
-    const delivery = await sendVerificationEmail(email, fullName, token);
+    try {
+      await sendVerificationEmail(user.companyId, email, fullName, token);
+    } catch (deliveryError) {
+      console.error('admin verification email failed', deliveryError.message);
+      return json(response, 201, { user: result.rows[0], verification_required: true, email_delivery_error: deliveryError.message }, request);
+    }
     const responseBody = { user: result.rows[0], verification_required: true };
-    if (!delivery.delivered) console.warn(`[email verification unavailable] ${email}: configure RESEND_API_KEY to send the confirmation automatically`);
     return json(response, 201, responseBody, request);
-  } catch (error) { console.error('admin user creation failed', { code: error.code, message: error.message, detail: error.detail }); return json(response, error.code === '23505' ? 409 : 500, { error: error.code === '23505' ? 'email_already_exists' : 'internal_error' }, request); }
+  } catch (error) {
+    console.error('admin user creation failed', { code: error.code, message: error.message, detail: error.detail });
+    const duplicate = error.code === '23505';
+    const gmailFailure = String(error.message || '').startsWith('gmail_');
+    return json(response, duplicate ? 409 : gmailFailure ? 503 : 500, {
+      error: duplicate ? 'email_already_exists' : gmailFailure ? error.message : 'internal_error'
+    }, request);
+  }
 }
 module.exports = { handleAdminUsers };

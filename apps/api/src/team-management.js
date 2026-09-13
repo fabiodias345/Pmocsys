@@ -31,7 +31,14 @@ function certificationStatus(row) {
   if (days <= 90) return { state: 'expires_90', label: `Vence em ${days} dia(s)` };
   return { state: 'valid', label: `Valida ate ${row.expires_on}` };
 }
-async function listManagement(companyId) {
+function establishmentScope(user) {
+  if (user.role === 'admin_technical') return " AND e.code = 'HU'";
+  if (user.role === 'admin_financial') return " AND e.code IN ('HE', 'AEHU')";
+  return '';
+}
+async function listManagement(user) {
+  const companyId = user.companyId;
+  const scope = establishmentScope(user);
   const result = await pool.query(`SELECT t.id, t.name, t.role, t.is_fixed, e.code AS establishment_code,
     tech.id AS technician_id, tech.full_name AS technician_name, tech.login AS technician_login,
     tech.photo_data AS technician_photo_data, tech.photo_mime_type AS technician_photo_mime_type, tech.photo_sha256 AS technician_photo_sha256,
@@ -40,7 +47,7 @@ async function listManagement(companyId) {
     LEFT JOIN team_compositions tc ON tc.team_id = t.id
     LEFT JOIN technicians tech ON tech.id = tc.technician_id
     LEFT JOIN assistants ass ON ass.id = tc.assistant_id
-    WHERE t.company_id = $1 AND t.active = true ORDER BY e.code, t.sort, t.id`, [companyId]);
+    WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, [companyId]);
   const certifications = await pool.query(`SELECT c.technician_id, c.certification_type, c.completed_on, c.expires_on, c.certificate_name
     FROM technician_certifications c JOIN technicians t ON t.id = c.technician_id
     WHERE t.company_id = $1 AND c.active = true`, [companyId]);
@@ -158,7 +165,7 @@ async function handleTeamManagement(request, response, user, url) {
     if (request.method === 'GET' && url.pathname === '/team-rotation') return json(response, 200, await rotationStatus(user.companyId), request);
     if (request.method === 'POST' && url.pathname === '/team-rotation/apply') return applyRotation(request, response, user);
     if (request.method === 'POST' && url.pathname === '/team-rotation/seed-demo') return seedDemoPeople(request, response, user);
-    if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user.companyId, request) });
+    if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user) });
     if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user.companyId, 'technicians', request) });
     if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user.companyId, 'assistants', request) });
     if (request.method === 'POST' && url.pathname === '/technicians') {

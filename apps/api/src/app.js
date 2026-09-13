@@ -1,6 +1,6 @@
 const { pool } = require('./db');
 const { hashPassword, verifyPassword, signToken, verifyToken } = require('./security');
-const { technicalAdmin, webAdmin } = require('./access');
+const { technicalAdmin, webAdmin, fullAdmin } = require('./access');
 const crypto = require('node:crypto');
 const { sendVerificationEmail } = require('./verification-email');
 
@@ -31,6 +31,7 @@ function nullable(value) {
 }
 
 function isAdmin(user) { return technicalAdmin(user); }
+function isGeneralAdmin(user) { return fullAdmin(user); }
 
 function equipmentInput(body) {
   return {
@@ -41,8 +42,8 @@ function equipmentInput(body) {
 }
 
 async function allowedUnit(unitId, user) {
-  const scope = isAdmin(user) ? '' : ' AND u.establishment_id = $3';
-  const params = isAdmin(user) ? [unitId, user.companyId] : [unitId, user.companyId, user.establishmentId];
+  const scope = isGeneralAdmin(user) ? '' : ' AND u.establishment_id = $3';
+  const params = isGeneralAdmin(user) ? [unitId, user.companyId] : [unitId, user.companyId, user.establishmentId];
   const result = await pool.query(`SELECT u.id, u.establishment_id FROM units u JOIN clients c ON c.id = u.client_id WHERE u.id = $1 AND c.company_id = $2 AND u.active = true${scope}`, params);
   return result.rows[0];
 }
@@ -77,7 +78,7 @@ async function handle(request, response) {
         const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
         const user = await client.query("INSERT INTO users (company_id, full_name, email, role, password_hash, active, email_verification_token_hash, email_verification_expires_at) VALUES ($1, $2, $3, $4, $5, false, $6, now() + interval '24 hours') RETURNING id, company_id, full_name, email, role", [company.rows[0].id, body.name, registrationEmail, 'admin', hashPassword(body.password), tokenHash]);
         await client.query('COMMIT');
-        await sendVerificationEmail(user.rows[0].email, user.rows[0].full_name, token);
+        await sendVerificationEmail(user.rows[0].company_id, user.rows[0].email, user.rows[0].full_name, token);
         return json(response, 201, { user: user.rows[0], verification_required: true }, request);
       } catch (error) {
         await client.query('ROLLBACK');
@@ -109,14 +110,14 @@ async function handle(request, response) {
       return json(response, 201, { client: result.rows[0] }, request);
     }
     if (request.method === 'GET' && url.pathname === '/establishments') {
-      const scope = isAdmin(user) ? '' : ' AND e.id = $2';
-      const params = isAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
+      const scope = isGeneralAdmin(user) ? '' : ' AND e.id = $2';
+      const params = isGeneralAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
       const result = await pool.query(`SELECT e.id, e.code, e.name FROM establishments e WHERE e.company_id = $1 AND e.active = true${scope} ORDER BY e.code`, params);
       return json(response, 200, { establishments: result.rows }, request);
     }
     if (request.method === 'GET' && url.pathname === '/units') {
-      const scope = isAdmin(user) ? '' : ' AND u.establishment_id = $2';
-      const params = isAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
+      const scope = isGeneralAdmin(user) ? '' : ' AND u.establishment_id = $2';
+      const params = isGeneralAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
       const result = await pool.query(`SELECT u.id, u.name, c.name AS client_name, e.id AS establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM units u JOIN clients c ON c.id = u.client_id LEFT JOIN establishments e ON e.id = u.establishment_id WHERE c.company_id = $1 AND u.active = true${scope} ORDER BY e.code, c.name, u.name`, params);
       return json(response, 200, { units: result.rows }, request);
     }
@@ -125,8 +126,8 @@ async function handle(request, response) {
       const params = [user.companyId];
       const establishmentId = url.searchParams.get('establishmentId');
       const sector = nullable(url.searchParams.get('sector'));
-      if (!isAdmin(user)) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(user.establishmentId); }
-      if (isAdmin(user) && establishmentId) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(Number(establishmentId)); }
+      if (!isGeneralAdmin(user)) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(user.establishmentId); }
+      if (isGeneralAdmin(user) && establishmentId) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(Number(establishmentId)); }
       if (sector) { filters.push(`e.sector = $${params.length + 1}`); params.push(sector); }
       const result = await pool.query(`SELECT e.id, e.unit_id, e.tag AS fuel, e.qr_code, e.location, e.model, e.manufacturer, e.serial_number, e.capacity_label, e.criticality, e.sector, u.name AS unit_name, COALESCE(e.establishment_id, u.establishment_id) AS establishment_id, est.code AS establishment_code, est.name AS establishment_name FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(e.establishment_id, u.establishment_id) WHERE ${filters.join(' AND ')} ORDER BY CASE WHEN e.tag IS NULL THEN 1 ELSE 0 END, lower(e.tag), e.tag, e.serial_number`, params);
       return json(response, 200, { equipment: result.rows }, request);
@@ -144,7 +145,7 @@ async function handle(request, response) {
       const id = Number(equipmentMatch[1]);
       const item = equipmentInput(await readBody(request));
       if (!Number.isInteger(item.unitId) || !item.model) return json(response, 400, { error: 'unit_and_equipment_required' }, request);
-      const ownership = await pool.query('SELECT e.id FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id WHERE e.id = $1 AND c.company_id = $2 AND ($3 OR COALESCE(e.establishment_id, u.establishment_id) = $4)', [id, user.companyId, isAdmin(user), user.establishmentId]);
+      const ownership = await pool.query('SELECT e.id FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id WHERE e.id = $1 AND c.company_id = $2 AND ($3 OR COALESCE(e.establishment_id, u.establishment_id) = $4)', [id, user.companyId, isGeneralAdmin(user), user.establishmentId]);
       const unit = await allowedUnit(item.unitId, user);
       if (!ownership.rows[0] || !unit) return json(response, 404, { error: 'equipment_or_unit_not_found' }, request);
       await pool.query('UPDATE equipment SET unit_id = $1, establishment_id = $2, tag = $3, qr_code = $4, manufacturer = $5, model = $6, serial_number = $7, capacity_label = $8, location = $9, criticality = $10, sector = $11 WHERE id = $12', [item.unitId, unit.establishment_id, item.tag, item.qrCode, item.manufacturer, item.model, item.serialNumber, item.capacityLabel, item.location, item.criticality, item.sector, id]);

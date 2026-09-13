@@ -16,11 +16,11 @@ recebe um token aleat?rio armazenado apenas em hash e v?lido por 24 horas. O end
 `email_verified_at` e ativa a conta. O login retorna `email_not_verified` enquanto a
 confirma??o n?o ocorrer.
 
-O envio usa Resend quando `RESEND_API_KEY` est? configurada. Em desenvolvimento sem
-essa chave, o link ? impresso no terminal e retornado pela cria??o administrativa para
-permitir teste local sem simular um provedor externo.
+O envio utiliza Gmail API com OAuth 2.0. Somente um Admin pode conectar a conta
+institucional; o token de renovação é armazenado criptografado e pode ser renovado.
 
 ## Consequ?ncias
 
-A migra??o `database/migrations/019_confirmacao_email.sql` ? obrigat?ria. Recupera??o de
-senha, reenvio de confirma??o e uma tela dedicada de confirma??o permanecem pendentes.
+As migrações `database/migrations/019_confirmacao_email.sql` e
+`database/migrations/034_gmail_oauth.sql` são obrigatórias. O reenvio da confirmação
+está disponível para contas administrativas inativas.

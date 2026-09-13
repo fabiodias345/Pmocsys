@@ -14,10 +14,13 @@ else {
   const name = user.full_name || 'Usuário';
   document.querySelector('#user-name').textContent = name;
   document.querySelector('#user-initial').textContent = name.trim().charAt(0).toUpperCase();
-  if (user.role === 'admin') {
+  if (['admin', 'admin_technical', 'admin_financial'].includes(user.role)) {
     document.querySelector('#clear-day').hidden = false;
-    document.querySelector('#clear-all').hidden = false;
     document.querySelector('#manage-blocked').hidden = false;
+    const clearAllButton = document.querySelector('#clear-all');
+    clearAllButton.hidden = false;
+    if (user.role === 'admin_technical') clearAllButton.textContent = 'Limpar agenda do HU';
+    if (user.role === 'admin_financial') clearAllButton.textContent = 'Limpar agenda do AEHU';
   } else {
     document.querySelector('#classification-panel').hidden = true;
   }
@@ -353,7 +356,8 @@ async function clearAgendaDay() {
 }
 
 async function clearAgendaAll() {
-  if (!confirm('Limpar a agenda INTEIRA (todos os serviços abertos de todas as equipes e datas)? Esta ação não pode ser desfeita.')) return;
+  const scope = user.role === 'admin_technical' ? 'do HU' : user.role === 'admin_financial' ? 'do AEHU' : 'inteira';
+  if (!confirm(`Limpar a agenda ${scope} (todos os serviços abertos, em todas as datas permitidas)? Esta ação não pode ser desfeita.`)) return;
   try {
     const result = await request('/agenda', { method: 'DELETE' });
     alert(`${result.removed} serviço(s) removido(s) da agenda.`);

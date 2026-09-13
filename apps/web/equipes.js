@@ -5,7 +5,7 @@ const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 let teams = []; let technicians = []; let assistants = [];
 if (!token || !user) window.location.replace('./');
-else if (user.role !== 'admin') $('#team-list').innerHTML = '<p>Somente administradores podem gerenciar equipes.</p>';
+else if (!['admin', 'admin_technical', 'admin_financial'].includes(user.role)) $('#team-list').innerHTML = '<p>Somente administradores podem gerenciar equipes.</p>';
 else { $('#user-name').textContent = user.full_name || 'Usuario'; load(); }
 async function request(path, options = {}) { const response = await fetch(`${apiUrl}${path}`, { ...options, headers: { authorization: `Bearer ${token}`, ...(options.body ? { 'content-type': 'application/json' } : {}) } }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || 'Não foi possível concluir.'); return data; }
 function cert(team, type) { return team.certifications?.[type] || { state: 'missing', label: 'Não informado' }; }

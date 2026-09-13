@@ -55,8 +55,9 @@ O usuário é criado inativo e recebe um link de confirmação válido por 24 ho
 após a confirmação o login é liberado. A migração `019_confirmacao_email.sql` deve ser
 aplicada antes de iniciar a API.
 
-Para envio real, configure `RESEND_API_KEY`, `EMAIL_FROM` e `API_URL`. Sem `RESEND_API_KEY`,
-o ambiente local imprime o link no terminal e o devolve na tela de administradores para teste.
+Para envio real, configure `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`,
+`GMAIL_TOKEN_ENCRYPTION_KEY` e `API_URL`. O administrador autoriza a conta institucional
+na tela Administradores; o token de renovação é armazenado criptografado.
 O Compose expõe PostgreSQL em 5434 por padrão. A API aceita `DATABASE_URL`;
 sem essa variável usa a configuração local padrão de `apps/api/src/db.js`.
 Migrações precisam ser aplicadas separadamente: Compose não cria o domínio automaticamente.
