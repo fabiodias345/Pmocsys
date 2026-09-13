@@ -1,8 +1,249 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+
+const filterPpeItems = <String>[
+  'Oculos de protecao',
+  'Luvas de protecao',
+  'Calcado de seguranca',
+  'Mascara de protecao',
+];
+
+const workAtHeightPpeItems = <String>[
+  'Cinturao tipo paraquedista',
+  'Talabarte ou linha de vida',
+];
+
+const filterServiceStatusOptions = <String>['OK', 'Pendente', 'Reprovado'];
+
+Set<String> requiredPpeForFilter({required bool workAtHeight}) => {
+  ...filterPpeItems,
+  if (workAtHeight) ...workAtHeightPpeItems,
+};
+
+bool allRequiredPpeConfirmed({
+  required bool workAtHeight,
+  required Set<String> confirmed,
+}) {
+  return requiredPpeForFilter(
+    workAtHeight: workAtHeight,
+  ).every(confirmed.contains);
+}
+
+bool hasRequiredFilterStartEvidence({
+  required bool hasInitialPhoto,
+  required bool hasGps,
+}) => hasInitialPhoto && hasGps;
+
+List<Offset> signaturePaintSnapshot(List<Offset> points) =>
+    List<Offset>.unmodifiable(points);
+
+bool isNumericBadge(String value) => RegExp(r'^\d+$').hasMatch(value.trim());
+
+bool isNumericMeasurement(String value) =>
+    RegExp(r'^\d+(?:[.,]\d+)?$').hasMatch(value.trim());
+
+enum ResponsibleSignatureStatus { signed, refused, absent }
+
+bool isResponsibleRecordComplete({
+  required ResponsibleSignatureStatus status,
+  required String name,
+  required String badge,
+  required bool hasSignature,
+  required String reason,
+}) {
+  if (status == ResponsibleSignatureStatus.signed) {
+    return name.trim().isNotEmpty && isNumericBadge(badge) && hasSignature;
+  }
+  if (status == ResponsibleSignatureStatus.refused) {
+    return name.trim().isNotEmpty &&
+        isNumericBadge(badge) &&
+        reason.trim().isNotEmpty;
+  }
+  return reason.trim().isNotEmpty;
+}
+
+class ResponsibleRecord {
+  const ResponsibleRecord({
+    required this.status,
+    required this.name,
+    required this.badge,
+    required this.reason,
+    this.signature,
+  });
+
+  final ResponsibleSignatureStatus status;
+  final String name;
+  final String badge;
+  final String reason;
+  final Uint8List? signature;
+
+  bool get isComplete => isResponsibleRecordComplete(
+    status: status,
+    name: name,
+    badge: badge,
+    hasSignature: signature != null,
+    reason: reason,
+  );
+
+  String get statusValue => switch (status) {
+    ResponsibleSignatureStatus.signed => 'signed',
+    ResponsibleSignatureStatus.refused => 'refused',
+    ResponsibleSignatureStatus.absent => 'absent',
+  };
+}
+
+class ResponsibleRecordDialog extends StatefulWidget {
+  const ResponsibleRecordDialog({super.key, this.initial});
+
+  final ResponsibleRecord? initial;
+
+  static Future<ResponsibleRecord?> show(
+    BuildContext context, {
+    ResponsibleRecord? initial,
+  }) => showDialog<ResponsibleRecord>(
+    context: context,
+    builder: (_) => ResponsibleRecordDialog(initial: initial),
+  );
+
+  @override
+  State<ResponsibleRecordDialog> createState() =>
+      _ResponsibleRecordDialogState();
+}
+
+class _ResponsibleRecordDialogState extends State<ResponsibleRecordDialog> {
+  late final TextEditingController _name;
+  late final TextEditingController _badge;
+  late final TextEditingController _reason;
+  late ResponsibleSignatureStatus _status;
+  Uint8List? _signature;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    _name = TextEditingController(text: initial?.name ?? '');
+    _badge = TextEditingController(text: initial?.badge ?? '');
+    _reason = TextEditingController(text: initial?.reason ?? '');
+    _status = initial?.status ?? ResponsibleSignatureStatus.signed;
+    _signature = initial?.signature;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _badge.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final record = ResponsibleRecord(
+      status: _status,
+      name: _name.text.trim(),
+      badge: _badge.text.trim(),
+      reason: _reason.text.trim(),
+      signature: _signature,
+    );
+    if (!record.isComplete) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Preencha as evidencias obrigatorias.')),
+      );
+      return;
+    }
+    Navigator.pop(context, record);
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog.fullscreen(
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('Responsavel pelo servico'),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nome do responsavel',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _badge,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'Chapa ou matricula',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<ResponsibleSignatureStatus>(
+                segments: const [
+                  ButtonSegment(
+                    value: ResponsibleSignatureStatus.signed,
+                    label: Text('Assinou'),
+                  ),
+                  ButtonSegment(
+                    value: ResponsibleSignatureStatus.refused,
+                    label: Text('Nao quis assinar'),
+                  ),
+                  ButtonSegment(
+                    value: ResponsibleSignatureStatus.absent,
+                    label: Text('Ausente'),
+                  ),
+                ],
+                selected: {_status},
+                onSelectionChanged: (value) =>
+                    setState(() => _status = value.first),
+              ),
+              const SizedBox(height: 16),
+              if (_status == ResponsibleSignatureStatus.signed) ...[
+                const Text(
+                  'Assinatura do responsavel',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: SignaturePad(onChanged: (value) => _signature = value),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _reason,
+                  maxLines: 4,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Justificativa obrigatoria',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const Spacer(),
+              ],
+              FilledButton.icon(
+                onPressed: _save,
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Salvar registro'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class NonConformity {
   const NonConformity({
@@ -240,7 +481,9 @@ class _SignaturePadState extends State<SignaturePad> {
             border: Border.all(color: Theme.of(context).colorScheme.outline),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: CustomPaint(painter: _SignaturePainter(_points)),
+          child: CustomPaint(
+            painter: _SignaturePainter(signaturePaintSnapshot(_points)),
+          ),
         ),
       ),
       Row(

@@ -3,6 +3,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+int? _asInt(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return value.toInt();
+  return int.tryParse(value.toString());
+}
+
+double? _asDouble(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  return double.tryParse(value.toString());
+}
+
 class ApiSession {
   const ApiSession({
     required this.token,
@@ -59,8 +71,8 @@ class RouteOrder {
   final String? criticality;
 
   factory RouteOrder.fromJson(Map<String, dynamic> json) => RouteOrder(
-    id: (json['id'] as num).toInt(),
-    equipmentId: (json['equipmentId'] as num?)?.toInt(),
+    id: _asInt(json['id']) ?? 0,
+    equipmentId: _asInt(json['equipmentId']),
     serviceType: (json['serviceType'] as String?) ?? '',
     status: (json['status'] as String?) ?? 'scheduled',
     scheduledFor: json['scheduledFor'] as String?,
@@ -95,12 +107,12 @@ class ChecklistField {
   final String? helpText;
 
   factory ChecklistField.fromJson(Map<String, dynamic> json) => ChecklistField(
-    id: (json['id'] as num).toInt(),
+    id: _asInt(json['id']) ?? 0,
     label: (json['label'] as String?) ?? '',
     fieldType: (json['field_type'] as String?) ?? 'text',
     required: (json['required'] as bool?) ?? true,
-    minValue: (json['min_value'] as num?)?.toDouble(),
-    maxValue: (json['max_value'] as num?)?.toDouble(),
+    minValue: _asDouble(json['min_value']),
+    maxValue: _asDouble(json['max_value']),
     unit: json['unit'] as String?,
     helpText: json['help_text'] as String?,
   );
@@ -121,9 +133,9 @@ class RouteChecklist {
   final List<ChecklistField> fields;
 
   factory RouteChecklist.fromJson(Map<String, dynamic> json) => RouteChecklist(
-    id: (json['id'] as num).toInt(),
+    id: _asInt(json['id']) ?? 0,
     serviceType: (json['service_type'] as String?) ?? '',
-    version: (json['version'] as num?)?.toInt() ?? 1,
+    version: _asInt(json['version']) ?? 1,
     fields: (json['fields'] as List? ?? [])
         .whereType<Map<String, dynamic>>()
         .map(ChecklistField.fromJson)
@@ -198,8 +210,8 @@ class SyncResult {
   final int rejected;
 
   factory SyncResult.fromJson(Map<String, dynamic> json) => SyncResult(
-    synced: (json['synced'] as num?)?.toInt() ?? 0,
-    rejected: (json['rejected'] as num?)?.toInt() ?? 0,
+    synced: _asInt(json['synced']) ?? 0,
+    rejected: _asInt(json['rejected']) ?? 0,
   );
 }
 

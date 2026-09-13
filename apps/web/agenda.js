@@ -5,9 +5,7 @@ const canConfigureOperations = ['admin', 'admin_technical'].includes(user?.role)
 
 const dateSelect = document.querySelector('#agenda-date');
 const datePicker = document.querySelector('#agenda-date-picker');
-const configureOperationsButton = document.querySelector('#configure-operations');
 const specialWindowButton = document.querySelector('#add-special-window');
-document.querySelector('.head-actions')?.append(configureOperationsButton);
 
 if (!token || !user) window.location.replace('./');
 else {
@@ -17,10 +15,6 @@ else {
   if (['admin', 'admin_technical', 'admin_financial'].includes(user.role)) {
     document.querySelector('#clear-day').hidden = false;
     document.querySelector('#manage-blocked').hidden = false;
-    const clearAllButton = document.querySelector('#clear-all');
-    clearAllButton.hidden = false;
-    if (user.role === 'admin_technical') clearAllButton.textContent = 'Limpar agenda do HU';
-    if (user.role === 'admin_financial') clearAllButton.textContent = 'Limpar agenda do AEHU';
   } else {
     document.querySelector('#classification-panel').hidden = true;
   }
@@ -68,6 +62,7 @@ function criticalityClass(value) { const level = String(value || '').toLocaleLow
 let allTeams = [];
 let dailyOperations = [];
 let agendaEquipment = [];
+let scheduleMode = 'automatic';
 
 function specialWindowEstablishments() {
   return [...new Map(allTeams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
@@ -129,13 +124,11 @@ async function loadAgenda() {
       const reason = blocked.reason || (blocked.source === 'holiday' ? 'Feriado nacional' : 'Bloqueio manual');
       const label = blocked.source === 'manual' && blocked.id ? ' (bloqueio manual — pode remover em "Dias não úteis")' : '';
       document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(date)} é dia não útil.</strong><span> ${escapeHtml(reason)}${label}. Nenhuma agenda é gerada para esta data — o sistema pula automaticamente para o próximo dia útil.</span></div>`;
-      const modes = document.querySelector('#team-modes');
-      if (modes) modes.hidden = true;
     } else {
       renderTeams(orders);
       renderAlerts(alerts.alerts);
       renderClassification(classification.equipment);
-      if (user.role === 'admin') renderDailyOperations(allTeams);
+      renderManualPlan();
     }
   } catch (error) {
     document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(error.message)}</strong><span> Verifique se a API está em execução.</span></div>`;
@@ -298,6 +291,29 @@ async function restoreDailyOperation(teamId) {
   document.querySelector('#team-modes').hidden = false;
 }
 
+function defaultManualMode(team) {
+  if (team.role === 'filter') return 'filter';
+  if (team.role === 'hygienization') return 'hygienization';
+  if (team.role === 'corrective') return 'corrective';
+  return 'disabled';
+}
+
+function renderManualPlan() {
+  const panel = document.querySelector('#manual-plan');
+  if (!panel || scheduleMode !== 'manual') return;
+  panel.innerHTML = allTeams.map((team) => `<label class="manual-team"><span><b>${escapeHtml(team.name)}</b><small>${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</small></span><select data-manual-team="${team.id}"><option value="filter">Filtros</option><option value="hygienization">Higienização</option><option value="corrective">Corretiva</option><option value="disabled">Desabilitada</option></select></label>`).join('');
+  allTeams.forEach((team) => { const select = panel.querySelector(`[data-manual-team="${team.id}"]`); if (select) select.value = defaultManualMode(team); });
+}
+
+function setScheduleMode(mode) {
+  scheduleMode = mode;
+  document.querySelector('#automatic-mode').className = mode === 'automatic' ? 'primary' : 'secondary';
+  document.querySelector('#manual-mode').className = mode === 'manual' ? 'primary' : 'secondary';
+  document.querySelector('#automatic-plan').hidden = mode !== 'automatic';
+  document.querySelector('#manual-plan').hidden = mode !== 'manual';
+  renderManualPlan();
+}
+
 async function generateAgenda() {
   const button = document.querySelector('#generate-agenda');
   const blocked = blockedDayFor(selectedDate());
@@ -308,25 +324,18 @@ async function generateAgenda() {
   try {
     button.disabled = true;
     button.textContent = 'GERANDO...';
-    const modes = {};
-    const modesContainer = document.querySelector('#team-modes');
-    if (modesContainer && !modesContainer.hidden) {
-      modesContainer.querySelectorAll('select').forEach((select) => { modes[select.dataset.team] = select.value; });
-    }
-    const result = await request('/agenda/generate', { method: 'POST', body: JSON.stringify({ date: selectedDate(), modes }) });
-    if (result.aehuOpeningSweep?.active) {
-      document.querySelector('#alert-banner').hidden = false;
-      document.querySelector('#alert-banner').innerHTML = `<div><strong>Mutirão inicial do AEHU ativo.</strong><span>A Equipe AEHU — Fixa está priorizando a limpeza de filtros no ${result.aehuOpeningSweep.dayNumber}º de ${result.aehuOpeningSweep.targetDays} dias úteis do ciclo. Equipamentos destinados à higienização ficam fora desta lista.</span></div>`;
-    } else if (result.alert) {
-      document.querySelector('#alert-banner').hidden = false;
-      document.querySelector('#alert-banner').innerHTML = `<div><strong>Agenda gerada com alerta de apoio ao AEHU.</strong><span> ${result.alert.surplus.length} serviço(s) sugeridos para transferência à equipe do HU.</span></div>`;
-    }
+    const body = { date: selectedDate(), scheduleMode };
+    if (scheduleMode === 'manual') body.manualAssignments = allTeams.map((team) => ({ teamId: team.id, mode: document.querySelector(`[data-manual-team="${team.id}"]`)?.value || 'disabled' }));
+    const result = await request('/agenda/generate', { method: 'POST', body: JSON.stringify(body) });
+    const createdForDay = Number(result.created ?? 0);
+    const unassigned = (result.orders || []).filter((order) => order.scheduledFor === selectedDate() && !order.teamId).length;
+    alert(`Agenda do dia gerada: ${createdForDay} serviço(s) criado(s).${unassigned ? ` ${unassigned} ficou(aram) sem equipe por falta de capacidade.` : ''}`);
     await loadAgenda();
   } catch (error) {
     document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(error.message)}</strong></div>`;
   } finally {
     button.disabled = false;
-    button.textContent = 'Gerar agenda';
+    button.textContent = 'Gerar agenda do dia';
   }
 }
 
@@ -351,16 +360,6 @@ async function clearAgendaDay() {
   try {
     const result = await request(`/agenda?date=${date}`, { method: 'DELETE' });
     alert(`${result.removed} serviço(s) removido(s) do dia ${date}.`);
-    await loadAgenda();
-  } catch (error) { alert(error.message); }
-}
-
-async function clearAgendaAll() {
-  const scope = user.role === 'admin_technical' ? 'do HU' : user.role === 'admin_financial' ? 'do AEHU' : 'inteira';
-  if (!confirm(`Limpar a agenda ${scope} (todos os serviços abertos, em todas as datas permitidas)? Esta ação não pode ser desfeita.`)) return;
-  try {
-    const result = await request('/agenda', { method: 'DELETE' });
-    alert(`${result.removed} serviço(s) removido(s) da agenda.`);
     await loadAgenda();
   } catch (error) { alert(error.message); }
 }
@@ -451,10 +450,6 @@ async function renderBlockedPanel() {
   nonWorkingDays = new Map(days.map((day) => [day.date, day]));
 }
 
-document.querySelector('#configure-operations')?.addEventListener('click', () => {
-  const panel = document.querySelector('#team-modes');
-  panel.hidden = !panel.hidden;
-});
 specialWindowButton?.addEventListener('click', openSpecialWindowPanel);
 document.querySelector('#add-special-item')?.addEventListener('click', addSpecialItemRow);
 document.querySelector('#special-items')?.addEventListener('click', (event) => {
@@ -463,19 +458,12 @@ document.querySelector('#special-items')?.addEventListener('click', (event) => {
 document.querySelector('#special-window-form')?.addEventListener('submit', async (event) => {
   try { await saveSpecialWindow(event); } catch (error) { alert(error.message); }
 });
-document.querySelector('#team-modes')?.addEventListener('click', async (event) => {
-  const save = event.target.closest('[data-save-operation]');
-  const restore = event.target.closest('[data-restore-operation]');
-  try {
-    if (save) await saveDailyOperation(save.dataset.saveOperation);
-    if (restore) await restoreDailyOperation(restore.dataset.restoreOperation);
-  } catch (error) { alert(error.message); }
-});
 dateSelect.addEventListener('change', () => { datePicker.value = ''; resetTeamModes(); loadAgenda(); });
 datePicker.addEventListener('change', () => { resetTeamModes(); loadAgenda(); });
+document.querySelector('#automatic-mode').addEventListener('click', () => setScheduleMode('automatic'));
+document.querySelector('#manual-mode').addEventListener('click', () => setScheduleMode('manual'));
 document.querySelector('#generate-agenda').addEventListener('click', generateAgenda);
 document.querySelector('#clear-day').addEventListener('click', clearAgendaDay);
-document.querySelector('#clear-all').addEventListener('click', clearAgendaAll);
 document.querySelector('#manage-blocked').addEventListener('click', async () => {
   const panel = document.querySelector('#non-working-panel');
   panel.hidden = !panel.hidden;

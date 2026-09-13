@@ -3,9 +3,9 @@
 // ignore_for_file: use_null_aware_elements
 
 import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/api_client.dart';
@@ -55,9 +55,16 @@ class _ChecklistPageState extends State<ChecklistPage> {
   final _textAnswers = <int, String>{};
   final _yesNoAnswers = <int, bool>{};
   final _photos = <int, Uint8List>{};
-  final _nonConformities = <int, NonConformity>{};
+  final _nonConformityDescriptions = <int, String>{};
+  final _confirmedEpis = <String>{};
   Uint8List? _signature;
+  ResponsibleRecord? _responsibleRecord;
+  Uint8List? _initialPhoto;
+  Position? _startPosition;
+  String? _gpsError;
   bool _submitting = false;
+  bool _capturingGps = false;
+  bool _workAtHeight = false;
 
   late final DateTime _startedAt = DateTime.now();
 
@@ -68,12 +75,21 @@ class _ChecklistPageState extends State<ChecklistPage> {
       widget.checklist?.serviceType == 'filter_cleaning';
 
   @override
+  void initState() {
+    super.initState();
+    if (_isFilterChecklist) _captureStartGps();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final completed = _allRequiredAnswered();
     final answered = _fields.where(_isAnswered).length;
-    final nonConformities = _nonConformities.length;
+    final nonConformities = _nonConformityDescriptions.length;
     return Scaffold(
+      backgroundColor: _isFilterChecklist ? Colors.white : null,
       appBar: AppBar(
+        backgroundColor: _isFilterChecklist ? Colors.white : null,
+        foregroundColor: _isFilterChecklist ? Colors.black : null,
         title: Text(
           _isFilterChecklist ? 'Limpeza de filtros' : 'Checklist PMOC',
         ),
@@ -85,105 +101,120 @@ class _ChecklistPageState extends State<ChecklistPage> {
             ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            if (_isFilterChecklist) _filterHeader(answered),
-            if (!_isFilterChecklist) ...[
-              Text(
-                widget.service.id,
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.service.equipment,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+      body: Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.light(
+            primary: Colors.black,
+            onPrimary: Colors.white,
+            secondary: Colors.black,
+            onSecondary: Colors.white,
+            surface: Colors.white,
+            onSurface: Colors.black,
+          ),
+          dividerColor: Colors.black54,
+        ),
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              if (_isFilterChecklist) _filterHeader(answered),
+              if (_isFilterChecklist) _filterStartEvidenceBlock(),
+              if (_isFilterChecklist) _filterSafetyBlock(),
+              if (!_isFilterChecklist) ...[
+                Text(
+                  widget.service.id,
+                  style: Theme.of(context).textTheme.labelLarge,
                 ),
-              ),
-              const SizedBox(height: 20),
-            ],
-            Text(
-              'Itens do checklist',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            if (!_hasChecklist)
-              Card(
-                child: const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(Icons.info_outline),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Nenhum checklist definido para este tipo de serviço. '
-                          'Conclua registrando a foto do equipamento.',
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 4),
+                Text(
+                  widget.service.equipment,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              )
-            else
-              ..._buildFields(),
-            const SizedBox(height: 16),
-            Text(
-              'Observações',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              key: const ValueKey('checklist_notes'),
-              maxLines: 3,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                hintText: 'Registre anomalias encontradas.',
-                border: OutlineInputBorder(),
-              ),
-              onSaved: (value) {
-                if (value != null && value.trim().isNotEmpty) {
-                  _notes = value.trim();
-                }
-              },
-            ),
-            const SizedBox(height: 20),
-            if (!_isFilterChecklist)
-              FilledButton.icon(
-                onPressed: (completed && !_submitting)
-                    ? _completeChecklist
-                    : null,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check_circle_outline),
-                label: Text(
-                  _submitting
-                      ? 'Enviando...'
-                      : widget.submission == null
-                      ? 'Concluir checklist'
-                      : 'Concluir e sincronizar',
-                ),
-              ),
-            if (!completed && _fields.isNotEmpty) ...[
-              const SizedBox(height: 10),
+                const SizedBox(height: 20),
+              ],
               Text(
-                'Responda todos os itens obrigatórios para concluir.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
+                'Itens do checklist',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
               ),
+              const SizedBox(height: 8),
+              if (!_hasChecklist)
+                Card(
+                  child: const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Icon(Icons.info_outline),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Nenhum checklist definido para este tipo de serviço. '
+                            'Conclua registrando a foto do equipamento.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                ..._buildFields(),
+              const SizedBox(height: 16),
+              Text(
+                'Observações',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                key: const ValueKey('checklist_notes'),
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Registre anomalias encontradas.',
+                  border: OutlineInputBorder(),
+                ),
+                onSaved: (value) {
+                  if (value != null && value.trim().isNotEmpty) {
+                    _notes = value.trim();
+                  }
+                },
+              ),
+              const SizedBox(height: 20),
+              if (!_isFilterChecklist)
+                FilledButton.icon(
+                  onPressed: (completed && !_submitting)
+                      ? _completeChecklist
+                      : null,
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check_circle_outline),
+                  label: Text(
+                    _submitting
+                        ? 'Enviando...'
+                        : widget.submission == null
+                        ? 'Concluir checklist'
+                        : 'Concluir e sincronizar',
+                  ),
+                ),
+              if (!completed && _fields.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Responda todos os itens obrigatórios para concluir.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       bottomNavigationBar: _isFilterChecklist
@@ -197,7 +228,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary,
+        color: Colors.black,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -243,6 +274,249 @@ class _ChecklistPageState extends State<ChecklistPage> {
     );
   }
 
+  Widget _filterSafetyBlock() {
+    final required = requiredPpeForFilter(workAtHeight: _workAtHeight);
+    final complete = allRequiredPpeConfirmed(
+      workAtHeight: _workAtHeight,
+      confirmed: _confirmedEpis,
+    );
+    const icons = <String, IconData>{
+      'Oculos de protecao': Icons.visibility_outlined,
+      'Luvas de protecao': Icons.back_hand_outlined,
+      'Calcado de seguranca': Icons.hiking_outlined,
+      'Mascara de protecao': Icons.masks_outlined,
+      'Cinturao tipo paraquedista': Icons.health_and_safety_outlined,
+      'Talabarte ou linha de vida': Icons.construction_outlined,
+    };
+    return Card(
+      margin: const EdgeInsets.only(top: 16, bottom: 8),
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: Colors.black, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'SEGURANCA E EPIs',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 4),
+            const Text('Marque cada EPI que esta sendo utilizado.'),
+            const SizedBox(height: 8),
+            for (final epi in required)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _confirmedEpis.contains(epi),
+                activeColor: Colors.black,
+                checkColor: Colors.white,
+                secondary: Icon(icons[epi], color: Colors.black),
+                title: Text(
+                  epi,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                onChanged: (value) => setState(() {
+                  if (value == true) {
+                    _confirmedEpis.add(epi);
+                  } else {
+                    _confirmedEpis.remove(epi);
+                  }
+                }),
+              ),
+            const Divider(color: Colors.black54),
+            const Text(
+              'O servico sera executado acima de 2 metros ou com risco de queda?',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _workAtHeight
+                    ? 'Sim: protecao contra queda obrigatoria'
+                    : 'Nao',
+              ),
+              value: _workAtHeight,
+              activeThumbColor: Colors.black,
+              onChanged: (value) => setState(() {
+                _workAtHeight = value;
+                if (!value) {
+                  _confirmedEpis.removeAll(workAtHeightPpeItems);
+                }
+              }),
+            ),
+            Text(
+              complete
+                  ? 'EPIs confirmados.'
+                  : 'Confirme todos os EPIs para liberar a finalizacao.',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterStartEvidenceBlock() {
+    final startedAt = _formatDateTime(_startedAt);
+    final gpsReady = _startPosition != null;
+    return Card(
+      margin: const EdgeInsets.only(top: 16, bottom: 8),
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: Colors.black, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'INICIO DO SERVICO',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 4),
+            const Text('Registre as evidencias antes de iniciar a limpeza.'),
+            const SizedBox(height: 12),
+            if (_initialPhoto != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(
+                  _initialPhoto!,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton.icon(
+              onPressed: _captureInitialPhoto,
+              icon: Icon(
+                _initialPhoto == null
+                    ? Icons.camera_alt_outlined
+                    : Icons.refresh,
+              ),
+              label: Text(
+                _initialPhoto == null
+                    ? 'Tirar foto do filtro sujo'
+                    : 'Tirar novamente a foto do filtro sujo',
+              ),
+            ),
+            if (_initialPhoto == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Foto do filtro sujo obrigatoria.',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            const Divider(color: Colors.black54, height: 24),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule, color: Colors.black),
+              title: const Text('Data e hora de inicio'),
+              subtitle: Text(startedAt),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(
+                Icons.location_on_outlined,
+                color: Colors.black,
+              ),
+              title: const Text('Localizacao GPS'),
+              subtitle: Text(
+                gpsReady
+                    ? '${_startPosition!.latitude.toStringAsFixed(6)}, ${_startPosition!.longitude.toStringAsFixed(6)}'
+                    : _gpsError ?? 'Capturando localizacao...',
+              ),
+              trailing: _capturingGps
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        color: Colors.black,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: 'Atualizar GPS',
+                      onPressed: _captureStartGps,
+                      icon: const Icon(Icons.refresh),
+                    ),
+            ),
+            if (!gpsReady && !_capturingGps)
+              const Text(
+                'Ative o GPS e permita a localizacao para continuar.',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatDateTime(DateTime value) {
+    String pad(int number) => number.toString().padLeft(2, '0');
+    return '${pad(value.day)}/${pad(value.month)}/${value.year} ${pad(value.hour)}:${pad(value.minute)}';
+  }
+
+  Future<void> _captureInitialPhoto() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 80,
+      maxWidth: 1600,
+    );
+    if (!mounted || picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    if (bytes.length > 5 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A foto deve ter no maximo 5 MB.')),
+      );
+      return;
+    }
+    setState(() => _initialPhoto = bytes);
+  }
+
+  Future<void> _captureStartGps() async {
+    setState(() {
+      _capturingGps = true;
+      _gpsError = null;
+    });
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw StateError('GPS desativado.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw StateError('Permissao de localizacao negada.');
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+      if (mounted) setState(() => _startPosition = position);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _gpsError = error.toString().replaceFirst('Bad state: ', ''),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _capturingGps = false);
+    }
+  }
+
   List<Widget> _buildFields() {
     if (!_isFilterChecklist) {
       return [
@@ -270,7 +544,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
                   ? 1
                   : 2],
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
+                color: Colors.black,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1,
               ),
@@ -289,7 +563,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
         child: Container(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
+            color: Colors.white,
             boxShadow: const [BoxShadow(blurRadius: 12, color: Colors.black12)],
           ),
           child: Row(
@@ -305,6 +579,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 ),
               ),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: completed && !_submitting
                     ? _completeChecklist
                     : null,
@@ -326,11 +604,15 @@ class _ChecklistPageState extends State<ChecklistPage> {
 
   Widget _fieldCard(ChecklistField field) {
     final helpText = field.helpText;
-    final nonConformity = _nonConformities[field.id];
+    final nonConformity = _nonConformityDescriptions[field.id];
     return Card(
-      color: nonConformity != null
-          ? Theme.of(context).colorScheme.errorContainer
-          : null,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(
+          color: nonConformity != null ? Colors.black : Colors.black26,
+        ),
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -362,27 +644,74 @@ class _ChecklistPageState extends State<ChecklistPage> {
               'yes_no' => _yesNoSelector(field),
               'text' => _textInput(field),
               'number' => _numberInput(field),
+              'status' => _statusSelector(field),
               'photo' => _photoCapture(field),
-              'signature' => SignaturePad(
-                onChanged: (value) => setState(() => _signature = value),
-              ),
+              'signature' => _responsibleRecordField(),
               _ => const Text('Campo em fase de implementação.'),
             },
             if (nonConformity != null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  '${nonConformity.reason}: ${nonConformity.description}',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onErrorContainer,
-                    fontWeight: FontWeight.w600,
+                child: TextFormField(
+                  key: ValueKey('nonconformity_${field.id}'),
+                  initialValue: nonConformity,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Por que nao foi possivel cumprir?',
+                    border: OutlineInputBorder(),
                   ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Informe o motivo.'
+                      : null,
+                  onChanged: (value) =>
+                      _nonConformityDescriptions[field.id] = value,
                 ),
               ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _responsibleRecordField() {
+    final record = _responsibleRecord;
+    final label = switch (record?.status) {
+      ResponsibleSignatureStatus.signed => 'Assinatura registrada',
+      ResponsibleSignatureStatus.refused => 'Responsavel nao quis assinar',
+      ResponsibleSignatureStatus.absent => 'Responsavel ausente',
+      null => 'Registrar responsavel',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _openResponsibleRecord,
+          icon: const Icon(Icons.draw_outlined),
+          label: Text(label),
+        ),
+        if (record != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            record.status == ResponsibleSignatureStatus.absent
+                ? 'Ausente: ${record.reason}'
+                : '${record.name}${record.badge.isEmpty ? '' : ' · ${record.badge}'}',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _openResponsibleRecord() async {
+    final record = await ResponsibleRecordDialog.show(
+      context,
+      initial: _responsibleRecord,
+    );
+    if (!mounted || record == null) return;
+    setState(() {
+      _responsibleRecord = record;
+      _signature = record.signature;
+    });
   }
 
   Widget _yesNoSelector(ChecklistField field) {
@@ -399,19 +728,13 @@ class _ChecklistPageState extends State<ChecklistPage> {
         if (selection.first) {
           setState(() {
             _yesNoAnswers[field.id] = true;
-            _nonConformities.remove(field.id);
+            _nonConformityDescriptions.remove(field.id);
           });
           return;
         }
-        final result = await NonConformitySheet.show(
-          context,
-          question: field.label,
-          initial: _nonConformities[field.id],
-        );
-        if (!mounted || result == null) return;
         setState(() {
           _yesNoAnswers[field.id] = false;
-          _nonConformities[field.id] = result;
+          _nonConformityDescriptions.putIfAbsent(field.id, () => '');
         });
       },
     );
@@ -440,6 +763,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
     return TextFormField(
       key: ValueKey('field_${field.id}'),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
       decoration: InputDecoration(
         border: const OutlineInputBorder(),
         isDense: true,
@@ -457,6 +781,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
         if (raw.isEmpty) {
           return field.required ? 'Campo obrigatório.' : null;
         }
+        if (!isNumericMeasurement(raw)) return 'Informe apenas números.';
         final parsed = double.tryParse(raw.replaceAll(',', '.'));
         if (parsed == null) return 'Informe um número válido.';
         if (field.minValue != null && parsed < field.minValue!) {
@@ -468,6 +793,23 @@ class _ChecklistPageState extends State<ChecklistPage> {
         return null;
       },
       onChanged: (value) => _textAnswers[field.id] = value,
+    );
+  }
+
+  Widget _statusSelector(ChecklistField field) {
+    final value = _textAnswers[field.id];
+    return SegmentedButton<String>(
+      segments: [
+        for (final status in filterServiceStatusOptions)
+          ButtonSegment(value: status, label: Text(status)),
+      ],
+      selected: {if (value != null) value},
+      emptySelectionAllowed: true,
+      onSelectionChanged: (selection) {
+        if (selection.isNotEmpty) {
+          setState(() => _textAnswers[field.id] = selection.first);
+        }
+      },
     );
   }
 
@@ -544,23 +886,39 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   bool _allRequiredAnswered() {
+    if (_isFilterChecklist &&
+        !hasRequiredFilterStartEvidence(
+          hasInitialPhoto: _initialPhoto != null,
+          hasGps: _startPosition != null,
+        )) {
+      return false;
+    }
+    if (_isFilterChecklist &&
+        !allRequiredPpeConfirmed(
+          workAtHeight: _workAtHeight,
+          confirmed: _confirmedEpis,
+        )) {
+      return false;
+    }
     for (final field in _fields) {
       if (!field.required) continue;
       switch (field.fieldType) {
         case 'yes_no':
           if (!_yesNoAnswers.containsKey(field.id) ||
               (_yesNoAnswers[field.id] == false &&
-                  !_nonConformities.containsKey(field.id))) {
+                  (_nonConformityDescriptions[field.id]?.trim().isEmpty ??
+                      true))) {
             return false;
           }
         case 'text':
         case 'number':
+        case 'status':
           final value = _textAnswers[field.id]?.trim() ?? '';
           if (value.isEmpty) return false;
         case 'photo':
           if (!_photos.containsKey(field.id)) return false;
         case 'signature':
-          if (_signature == null) return false;
+          if (_responsibleRecord?.isComplete != true) return false;
       }
     }
     return true;
@@ -570,9 +928,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
     return switch (field.fieldType) {
       'yes_no' => _yesNoAnswers.containsKey(field.id),
       'text' ||
-      'number' => (_textAnswers[field.id]?.trim().isNotEmpty ?? false),
+      'number' ||
+      'status' => (_textAnswers[field.id]?.trim().isNotEmpty ?? false),
       'photo' => _photos.containsKey(field.id),
-      'signature' => _signature != null,
+      'signature' => _responsibleRecord?.isComplete == true,
       _ => false,
     };
   }
@@ -611,25 +970,28 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 'fieldId': field.id,
                 'value': value,
               };
-              final issue = _nonConformities[field.id];
-              if (issue != null) {
+              final issue = _nonConformityDescriptions[field.id]?.trim();
+              if (issue != null && issue.isNotEmpty) {
                 answer['nonConformity'] = {
-                  'reason': issue.reason,
-                  'description': issue.description,
-                  if (issue.photo != null) 'photo': base64Encode(issue.photo!),
+                  'reason': 'Nao conformidade',
+                  'description': issue,
                 };
               }
               checklistAnswers.add(answer);
             }
           case 'text':
           case 'number':
+          case 'status':
             final raw = _textAnswers[field.id]?.trim() ?? '';
             if (raw.isNotEmpty) {
               checklistAnswers.add({
                 'fieldId': field.id,
+                'label': field.label,
                 'value': field.fieldType == 'number'
                     ? (double.tryParse(raw.replaceAll(',', '.')) ?? raw)
                     : raw,
+                if (field.fieldType == 'number' && field.unit != null)
+                  'unit': field.unit,
               });
             }
           case 'photo':
@@ -652,15 +1014,13 @@ class _ChecklistPageState extends State<ChecklistPage> {
       final photos = _photos.values.map((bytes) {
         return {'data': base64Encode(bytes), 'mimeType': 'image/jpeg'};
       }).toList();
-      for (final issue in _nonConformities.values) {
-        if (issue.photo != null) {
-          photos.add({
-            'data': base64Encode(issue.photo!),
-            'mimeType': 'image/jpeg',
-          });
-        }
+      if (_initialPhoto != null) {
+        photos.insert(0, {
+          'kind': 'dirty_filter',
+          'data': base64Encode(_initialPhoto!),
+          'mimeType': 'image/jpeg',
+        });
       }
-
       final result = await submission.api.syncServices(
         records: [
           {
@@ -669,10 +1029,34 @@ class _ChecklistPageState extends State<ChecklistPage> {
             'serviceType': submission.serviceType,
             'startedAt': _startedAt.toUtc().toIso8601String(),
             'completedAt': completedAt,
+            'gps': _startPosition == null
+                ? null
+                : {
+                    'latitude': _startPosition!.latitude,
+                    'longitude': _startPosition!.longitude,
+                    'accuracyMeters': _startPosition!.accuracy,
+                    'capturedAt': _startPosition!.timestamp
+                        .toUtc()
+                        .toIso8601String(),
+                  },
+            'ppe': {
+              'workAtHeight': _workAtHeight,
+              'confirmed': _confirmedEpis.toList(),
+              'confirmedAt': DateTime.now().toUtc().toIso8601String(),
+            },
             'checklistAnswers': checklistAnswers,
             'photos': photos,
             'notes': _notes.isEmpty ? null : _notes,
             'signature': _signature == null ? null : base64Encode(_signature!),
+            'responsible': _responsibleRecord == null
+                ? null
+                : {
+                    'name': _responsibleRecord!.name,
+                    'badge': _responsibleRecord!.badge,
+                    'status': _responsibleRecord!.statusValue,
+                    'reason': _responsibleRecord!.reason,
+                    'recordedAt': DateTime.now().toUtc().toIso8601String(),
+                  },
           },
         ],
         token: submission.session.token,
@@ -720,9 +1104,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('$conformes item(ns) conforme(s)'),
-            Text('${_nonConformities.length} não conformidade(s)'),
+            Text('${_nonConformityDescriptions.length} não conformidade(s)'),
             Text(
-              '${_photos.length + _nonConformities.values.where((item) => item.photo != null).length} foto(s) anexada(s)',
+              '${_photos.length + (_initialPhoto == null ? 0 : 1)} foto(s) anexada(s)',
             ),
             if (signaturePending)
               const Text(

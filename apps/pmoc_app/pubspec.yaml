@@ -38,6 +38,8 @@ dependencies:
   shared_preferences: ^2.5.5
   http: ^1.6.0
   local_auth: ^3.0.2
+  mobile_scanner: ^7.4.1
+  geolocator: ^14.0.3
 
 dev_dependencies:
   flutter_test:

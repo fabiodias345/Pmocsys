@@ -42,8 +42,32 @@ function allowedServiceTypes(role) {
 
 const monthOfDate = (date) => date.slice(0, 7);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const DAILY_QUANTITY_TYPES = ['filter_cleaning', 'hygienization', 'condenser_cleaning'];
 const teamEstablishmentId = (team) => team.operatingEstablishmentId || team.establishmentId;
 const isAehu = (state, establishmentId) => ['HE', 'AEHU'].includes(String(state.estCode.get(String(establishmentId)) || '').toUpperCase());
+
+function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstablishmentId) {
+  const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
+  const filter = huTeams.find((team) => team.role === 'filter');
+  const hygiene = huTeams.find((team) => team.role === 'hygienization');
+  const corrective = huTeams.find((team) => team.role === 'corrective');
+  const assignments = [];
+  if (filter) assignments.push({ teamId: filter.id, serviceType: 'filter_cleaning', quantity: 30 });
+  if (hygiene) assignments.push({ teamId: hygiene.id, serviceType: 'hygienization', quantity: 5 });
+  if (corrective && !correctiveBusyEstablishments.has(String(huEstablishmentId))) assignments.push({ teamId: corrective.id, serviceType: 'hygienization', quantity: 5 });
+  return assignments;
+}
+
+function manualDailyAssignments(teams, entries) {
+  const modes = new Map((Array.isArray(entries) ? entries : []).map((entry) => [String(entry.teamId), entry.mode]));
+  return teams.flatMap((team) => {
+    const mode = modes.get(String(team.id));
+    if (!team.active || mode === 'disabled' || mode === 'corrective') return [];
+    if (mode === 'filter') return [{ teamId: team.id, serviceType: 'filter_cleaning', quantity: 30 }];
+    if (mode === 'hygienization') return [{ teamId: team.id, serviceType: 'hygienization', quantity: 5 }];
+    return [];
+  });
+}
 
 function aehuOpeningSweep(date, excludedKeys) {
   const firstTwoWorkingDays = workingDaysFrom(`${date.slice(0, 7)}-01`, excludedKeys).slice(0, 2);
@@ -91,7 +115,7 @@ async function openCorrectiveEstablishments(companyId) {
 
 // Carrega o estado da empresa dentro da transação: equipes, máquinas, últimas
 // conclusões e ordens abertas (com data e equipe).
-async function loadState(client, companyId, establishmentId = null) {
+async function loadState(client, companyId, referenceDate, establishmentId = null) {
   const scope = establishmentId ? ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2' : '';
   const teamScope = establishmentId ? ' AND t.establishment_id = $2' : '';
   const params = establishmentId ? [companyId, establishmentId] : [companyId];
@@ -107,14 +131,14 @@ async function loadState(client, companyId, establishmentId = null) {
       JOIN equipment eq ON eq.id = ag.equipment_id
       JOIN units u ON u.id = eq.unit_id
       JOIN clients c ON c.id = u.client_id
-      WHERE c.company_id = $1 AND ag.status = 'completed'
+      WHERE c.company_id = $1 AND ag.status = 'completed' AND ag.completed_at::date <= $2
       UNION ALL
       SELECT r.equipment_id, r.record_type AS service_type, r.performed_at AS completed_at
       FROM pmoc_records r
-      WHERE r.company_id = $1
+      WHERE r.company_id = $1 AND r.performed_at::date <= $2
         AND r.record_type IN ('filter_cleaning', 'hygienization', 'condenser_cleaning')
     ) history
-    ORDER BY equipment_id, service_type, completed_at DESC`, [companyId])).rows;
+    ORDER BY equipment_id, service_type, completed_at DESC`, [companyId, referenceDate])).rows;
   for (const row of completed) lastCompleted.set(`${row.service_type}:${row.equipment_id}`, toDayKey(row.completed_at));
   const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')${scope}`, params)).rows;
   return { estCode, teams, equipment, lastCompleted, open };
@@ -269,6 +293,62 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
 // aberta e sem outro serviço já aberto/concluído no mês. Devolve as ordens
 // criadas (para atualizar o contexto) e o overflow por estabelecimento.
 // `excludedKeys`: feriados/bloqueios da empresa — a reserva pula esses dias.
+async function scheduleDailyHygiene(client, { state, context, date, correctiveBusy, modes, limit }) {
+  if (!limit) return { created: [], unassigned: [], overflowByEstablishment: new Map() };
+  const ignored = new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]);
+  const candidates = [];
+  for (const establishmentId of new Set(state.equipment.map((item) => String(item.establishmentId)))) {
+    const equipment = state.equipment.filter((item) => String(item.establishmentId) === establishmentId);
+    candidates.push(...monthHygieneCandidates(equipment, state.lastCompleted, date, ignored));
+  }
+  candidates.sort((a, b) => Number(b.overdueDays || 0) - Number(a.overdueDays || 0) || String(a.sector || '').localeCompare(String(b.sector || '')) || String(a.tag || '').localeCompare(String(b.tag || '')));
+  const selected = candidates.slice(0, limit);
+  const reserved = reservedMinutesByTeam(state, date);
+  const assigned = [];
+  const unassigned = [];
+  for (const establishmentId of new Set(selected.map((item) => String(item.establishmentId)))) {
+    const items = selected.filter((item) => String(item.establishmentId) === establishmentId);
+    const teams = state.teams
+      .filter((team) => String(teamEstablishmentId(team)) === establishmentId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('hygienization'))
+      .map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)), usedMinutes: 0 }));
+    const allocation = assignDayServices(items, teams);
+    for (const item of allocation.assigned) {
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle)
+        VALUES ($1, $2, 'hygienization', 'scheduled', $3, $4) ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date, date.slice(0, 7)]);
+      assigned.push({ ...item, serviceType: 'hygienization', scheduledFor: date });
+    }
+    unassigned.push(...allocation.unassigned);
+  }
+  return { created: assigned, unassigned, overflowByEstablishment: new Map() };
+}
+
+async function scheduleTeamAssignments(client, { state, date, assignments }) {
+  const created = [];
+  const unassigned = [];
+  let context = buildContext(state, date);
+  const ordered = [...assignments].sort((a, b) => (a.serviceType === 'hygienization' ? -1 : 1) - (b.serviceType === 'hygienization' ? -1 : 1));
+  for (const assignment of ordered) {
+    const team = state.teams.find((item) => String(item.id) === String(assignment.teamId) && item.active);
+    if (!team || !['filter_cleaning', 'hygienization'].includes(assignment.serviceType) || !assignment.quantity) continue;
+    const equipment = state.equipment.filter((item) => String(item.establishmentId) === String(teamEstablishmentId(team)));
+    const candidates = assignment.serviceType === 'hygienization'
+      ? monthHygieneCandidates(equipment, state.lastCompleted, date, new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]))
+      : dayFilterCandidates(equipment, state.lastCompleted, date, context.openFilterIds, new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]));
+    const reserved = reservedMinutesByTeam(state, date).get(String(team.id)) || 0;
+    const allocation = assignDayServices(candidates.slice(0, assignment.quantity), [{ id: team.id, capacityMinutes: Math.max(0, team.capacityMinutes - reserved), usedMinutes: 0 }], assignment.serviceType === 'filter_cleaning' ? compareFilterRoute : undefined);
+    for (const item of allocation.assigned) {
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle)
+        VALUES ($1, $2, $3, 'scheduled', $4, $5) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7)]);
+      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date };
+      created.push(order);
+      state.open.push(order);
+    }
+    unassigned.push(...allocation.unassigned.map((item) => ({ ...item, teamId: team.id })));
+    context = buildContext(state, date);
+  }
+  return { created, unassigned };
+}
+
 async function reserveMonthHygiene(client, { state, context, equipment, date, correctiveBusy, modes = {}, excludedKeys }) {
   const workingDays = workingDaysFrom(date, excludedKeys);
   const estIds = [...new Set(state.teams.filter((team) => team.active).map((team) => String(teamEstablishmentId(team))))];
@@ -325,7 +405,8 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   return { created, overflowByEstablishment };
 }
 
-async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId }) {
+async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit = Number.MAX_SAFE_INTEGER }) {
+  if (!limit) return { weather: null, created: [] };
   const weather = await weatherForCompany(companyId, date);
   const rainy = weather && (weather.rain || (weather.precipitationProbability != null && weather.precipitationProbability >= 50));
   if (rainy) {
@@ -336,7 +417,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     return { weather, created: [] };
   }
   const occupied = new Set(state.open.filter((row) => row.scheduledFor === date).map((row) => String(row.equipmentId)));
-    const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, new Set([...context.openCondenserIds, ...occupied]));
+    const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, new Set([...context.openCondenserIds, ...occupied])).slice(0, limit);
   const byEstablishment = new Map();
   for (const candidate of candidates) {
     const key = String(candidate.establishmentId);
@@ -364,7 +445,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
 
 // Gera (ou regenera) a agenda para uma data: garante o plano mensal de
 // higienização e agenda os filtros vencidos do dia.
-async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, establishmentId = null }) {
+async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, quantities = null, scheduleMode = null, manualAssignments = [], establishmentId = null }) {
   if (!datePattern.test(date)) throw Object.assign(new Error('invalid_date'), { status: 400 });
   if (!isWorkingDay(date)) throw Object.assign(new Error('weekend_not_allowed'), { status: 400 });
   const client = await pool.connect();
@@ -372,7 +453,28 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     await client.query('BEGIN');
     const excludedKeys = await blockedDayKeys(client, companyId, date);
     if (excludedKeys.has(date)) throw Object.assign(new Error('date_not_available'), { status: 400 });
-    const state = await loadState(client, companyId, establishmentId);
+    const state = await loadState(client, companyId, date, establishmentId);
+    const correctiveBusy = await openCorrectiveEstablishments(companyId);
+    if (scheduleMode === 'automatic' || scheduleMode === 'manual') {
+      const huEstablishmentId = [...state.estCode.entries()].find(([, code]) => String(code).toUpperCase() === 'HU')?.[0];
+      const assignments = scheduleMode === 'automatic'
+        ? automaticDailyAssignments(state.teams, correctiveBusy, huEstablishmentId)
+        : manualDailyAssignments(state.teams, manualAssignments);
+      const scheduled = await scheduleTeamAssignments(client, { state, date, assignments });
+      await client.query('COMMIT');
+      const rows = await listAgendaRows(client, companyId, date, establishmentId);
+      return {
+        date,
+        scheduleMode,
+        assignments,
+        created: scheduled.created.length,
+        teams: state.teams.filter((team) => team.active).map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(teamEstablishmentId(team))), establishmentId: teamEstablishmentId(team), baseEstablishmentId: team.establishmentId, capacityMinutes: team.capacityMinutes })),
+        orders: rows,
+        alert: null,
+        unassigned: scheduled.unassigned,
+        aehuOpeningSweep: { active: false },
+      };
+    }
     const dailyOperations = await loadDailyOperations(client, companyId, date);
     applyDailyOperations(state, dailyOperations);
     for (const [teamId, mode] of Object.entries(modes)) {
@@ -380,17 +482,23 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
       const team = state.teams.find((item) => String(item.id) === String(teamId));
       if (team) team.dailyOperation = { mode };
     }
-    const correctiveBusy = await openCorrectiveEstablishments(companyId);
+    const dailyMode = quantities && typeof quantities === 'object' && !Array.isArray(quantities);
+    const requested = Object.fromEntries(DAILY_QUANTITY_TYPES.map((type) => {
+      const value = dailyMode ? Number(quantities[type] ?? 0) : 0;
+      return [type, Number.isInteger(value) && value >= 0 ? value : 0];
+    }));
     // Modos do dia aplicados antes de reservar: redistribui/rola ordens da data
     // cuja equipe ficou desativada ou redirecionada (seção 9 das regras).
     await rebalanceDayOrders(client, state, date, modes, correctiveBusy, excludedKeys);
     let context = buildContext(state, date);
-    const reservation = await reserveMonthHygiene(client, { state, context, equipment: state.equipment, date, correctiveBusy, modes, excludedKeys });
+    const reservation = dailyMode
+      ? await scheduleDailyHygiene(client, { state, context, date, correctiveBusy, modes, limit: requested.hygienization })
+      : await reserveMonthHygiene(client, { state, context, equipment: state.equipment, date, correctiveBusy, modes, excludedKeys });
     // Contexto pós-reserva: as recém-reservadas contam como "servidas no mês"
     // para os filtros do dia e para a fase do HE.
     state.open.push(...reservation.created);
     context = buildContext(state, date);
-    const condenser = await scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId });
+    const condenser = await scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit: dailyMode ? requested.condenser_cleaning : Number.MAX_SAFE_INTEGER });
     state.open.push(...condenser.created);
     context = buildContext(state, date);
 
@@ -407,7 +515,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     const filterCandidates = dayFilterCandidates(state.equipment, state.lastCompleted, date, context.openFilterIds, skip)
       .filter((candidate) => !monthHygieneOpenByGeneralEst.has(String(candidate.establishmentId)));
     const aehuSweep = aehuOpeningSweep(date, excludedKeys);
-    if (aehuSweep.active) {
+    if (aehuSweep.active && !dailyMode) {
       const aehuEquipment = state.equipment.filter((item) => isAehu(state, item.establishmentId));
       const aehuSkip = new Set([...skip, ...context.filterCoveredThisMonth]);
       const aehuFilters = dayFilterCandidates(aehuEquipment, new Map(), date, context.openFilterIds, aehuSkip)
@@ -415,13 +523,14 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
       const aehuIds = new Set(aehuEquipment.map((item) => String(item.id)));
       filterCandidates.splice(0, filterCandidates.length, ...filterCandidates.filter((candidate) => !aehuIds.has(String(candidate.equipmentId))), ...aehuFilters);
     }
+    const selectedFilterCandidates = dailyMode ? filterCandidates.slice(0, requested.filter_cleaning) : filterCandidates;
     const byEstablishment = new Map();
-    for (const candidate of filterCandidates) {
+    for (const candidate of selectedFilterCandidates) {
       const estId = String(candidate.establishmentId);
       if (!byEstablishment.has(estId)) byEstablishment.set(estId, []);
       byEstablishment.get(estId).push(candidate);
     }
-    const unassigned = [];
+    const unassigned = [...(reservation.unassigned || [])];
     const reservedMinutes = reservedMinutesByTeam(state, date);
     for (const [estId, candidates] of byEstablishment) {
       const estTeams = state.teams.filter((team) => String(teamEstablishmentId(team)) === estId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('filter_cleaning'));
@@ -437,7 +546,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     const alert = await maybeCreateHeAlert(client, { state, context, date, companyId, overflowByEstablishment: reservation.overflowByEstablishment });
     await client.query('COMMIT');
     const rows = await listAgendaRows(client, companyId, date, establishmentId);
-    return { date, thresholdPct, teams: state.teams.filter((team) => team.active).map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(teamEstablishmentId(team))), establishmentId: teamEstablishmentId(team), baseEstablishmentId: team.establishmentId, capacityMinutes: team.capacityMinutes, dailyOperation: team.dailyOperation || null })), orders: rows, alert, unassigned, aehuOpeningSweep: establishmentId ? { active: false } : aehuOpeningSweep(date, excludedKeys) };
+    return { date, thresholdPct, quantities: dailyMode ? requested : null, teams: state.teams.filter((team) => team.active).map((team) => ({ id: team.id, name: team.name, role: team.role, establishmentCode: state.estCode.get(String(teamEstablishmentId(team))), establishmentId: teamEstablishmentId(team), baseEstablishmentId: team.establishmentId, capacityMinutes: team.capacityMinutes, dailyOperation: team.dailyOperation || null })), orders: rows, alert: dailyMode ? null : alert, unassigned, aehuOpeningSweep: dailyMode ? { active: false } : (establishmentId ? { active: false } : aehuOpeningSweep(date, excludedKeys)) };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -532,4 +641,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments };

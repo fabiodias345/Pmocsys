@@ -263,6 +263,38 @@ class ChecklistTypesPage extends StatelessWidget {
           fieldType: 'signature',
           required: true,
         ),
+        ChecklistField(
+          id: 11,
+          label: 'Limpeza externa do gabinete realizada?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 12,
+          label: 'Dreno desobstruido?',
+          fieldType: 'yes_no',
+          required: true,
+        ),
+        ChecklistField(
+          id: 13,
+          label: 'Temperatura de entrada',
+          fieldType: 'number',
+          required: true,
+          unit: '°C',
+        ),
+        ChecklistField(
+          id: 14,
+          label: 'Temperatura de insuflamento',
+          fieldType: 'number',
+          required: true,
+          unit: '°C',
+        ),
+        ChecklistField(
+          id: 15,
+          label: 'Status geral',
+          fieldType: 'status',
+          required: true,
+        ),
       ],
     );
     Navigator.of(context).push(

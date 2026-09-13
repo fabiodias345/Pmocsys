@@ -1,5 +1,9 @@
 # Regras da Agenda Operacional
 
+> **AtualizaÃ§Ã£o vigente — 13/09/2026:** a agenda operacional Ã© gerada por
+> dia, e nÃ£o por mÃªs. A seÃ§Ã£o 12 prevalece sobre regras anteriores de reserva
+> mensal quando houver conflito.
+
 Documento de referência das regras operacionais da agenda do PMOCSYS.
 
 ## 1. Equipes oficiais
@@ -27,6 +31,8 @@ Os tipos de serviço utilizados no planejamento são:
 - Controle de pressão de salas;
 - QAI — Qualidade do Ar Interior;
 - Exaustão.
+
+- Cortina de ar.
 
 ## 3. Ciclos preventivos
 
@@ -155,8 +161,117 @@ Toda nova O.S. operacional é encaminhada automaticamente pela unidade e pela fu
 
 Entre equipes compatíveis, o sistema escolhe a de menor carga e respeita a capacidade disponível. Corretivas urgentes e de alta prioridade ficam liberadas para envio ao técnico; as demais permanecem pendentes para a triagem normal. Sem equipe compatível ou capacidade, a O.S. fica sem equipe e é sinalizada para redistribuição. Serviços já iniciados não são movidos automaticamente.
 
+## 12. GeraÃ§Ã£o diÃ¡ria e operaÃ§Ã£o do administrador
+
+Esta Ã© a regra vigente para a agenda. O sistema nÃ£o deve gerar ou reservar
+automaticamente serviÃ§os para o mÃªs inteiro.
+
+### 12.1 GeraÃ§Ã£o somente da data escolhida
+
+- O administrador seleciona uma data especÃ­fica e gera somente a agenda desse dia.
+- O botÃ£o da interface deve ser identificado como **Gerar agenda do dia**.
+- A periodicidade, o histÃ³rico e a criticidade definem quais mÃ¡quinas sÃ£o elegÃ­veis e a ordem de prioridade, mas nÃ£o criam tarefas para outras datas.
+- A geraÃ§Ã£o nÃ£o deve ultrapassar a capacidade das equipes ativas na data.
+- O excedente permanece elegÃ­vel para uma geraÃ§Ã£o futura; nÃ£o Ã© criado automaticamente em outro dia.
+
+### 12.2 Quantidade informada pelo administrador
+
+Antes de confirmar a geraÃ§Ã£o, o administrador informa a quantidade desejada
+por tipo de serviÃ§o, por exemplo:
+
+- limpeza de filtros;
+- preventiva completa;
+- higienizaÃ§Ã£o;
+- demais tipos que estejam habilitados para a operaÃ§Ã£o.
+
+O sistema deve gerar no mÃ¡ximo a quantidade solicitada. Se existirem menos
+mÃ¡quinas elegÃ­veis, deve gerar somente as disponÃ­veis e informar o saldo.
+Se jÃ¡ houver serviÃ§os abertos para a mesma data, deve informar o que jÃ¡ foi
+gerado antes de adicionar novos serviÃ§os.
+
+### 12.3 Equipes disponÃ­veis no dia
+
+- O administrador pode marcar uma equipe como disponÃ­vel, limitada,
+  remanejada ou desativada para uma data especÃ­fica.
+- Equipe desativada nÃ£o recebe novas tarefas nessa data.
+- A desativaÃ§Ã£o exige motivo, como ausÃªncia de tÃ©cnico, doenÃ§a, folga,
+  treinamento ou indisponibilidade operacional.
+- A exceÃ§Ã£o vale somente para o dia escolhido e nÃ£o altera a funÃ§Ã£o oficial
+  nem o histÃ³rico da equipe.
+- Quando apenas um tÃ©cnico estiver ausente, o administrador deve poder
+  substituir o tÃ©cnico ou reduzir a capacidade sem desligar toda a equipe.
+- A distribuiÃ§Ã£o considera somente equipes ativas, capacidade, base, funÃ§Ã£o
+  e tipos de serviÃ§o permitidos.
+
+### 12.4 GeraÃ§Ã£o manual por equipe
+
+O administrador deve poder gerar uma rota manual para uma equipe especÃ­fica,
+informando data, tipo de serviÃ§o, quantidade, setor e critÃ©rio de prioridade.
+Essa operaÃ§Ã£o tambÃ©m respeita indisponibilidade, capacidade e bloqueio contra
+duplicidade.
+
+### 12.5 Limpeza da agenda
+
+- A interface deve manter **Limpar este dia**.
+- O botÃ£o **Limpar agenda inteira** deve ser removido da operaÃ§Ã£o normal para
+  impedir apagamento acidental da programaÃ§Ã£o de vÃ¡rios dias.
+- ServiÃ§os concluÃ­dos nunca sÃ£o apagados.
+- A limpeza de um dia remove somente serviÃ§os abertos daquele dia e deve
+  registrar o administrador e o motivo.
+
+### 12.6 AtualizaÃ§Ã£o do APK
+
+- Depois da geraÃ§Ã£o na web, o APK consulta a rota do dia automaticamente.
+- Enquanto o tÃ©cnico estiver na tela de filtros, a rota Ã© atualizada
+  periodicamente, sem fechar ou reabrir o aplicativo.
+- Ao voltar do segundo plano, o APK consulta a rota imediatamente.
+- O tÃ©cnico visualiza somente as mÃ¡quinas atribuÃ­das Ã  sua equipe e Ã  data
+  atual.
+- O botÃ£o **FILTROS** abre a lista de limpezas do dia, e nÃ£o diretamente o
+  checklist.
+- Antes de iniciar o checklist, o QR Code da mÃ¡quina deve ser confirmado.
+  CÃ³digo divergente bloqueia o serviÃ§o e deve ser registrado.
+- A execuÃ§Ã£o do checklist deve guardar a mÃ¡quina, o tÃ©cnico, a equipe, a
+  ordem, o serviÃ§o, a data e as evidÃªncias coletadas.
+
+### 12.7 Integridade da geraÃ§Ã£o diÃ¡ria
+
+- A mesma mÃ¡quina nÃ£o recebe duas tarefas abertas do mesmo tipo na mesma
+  data.
+- A trava financeira e a regra de uma execuÃ§Ã£o preventiva por ciclo continuam
+  vÃ¡lidas, salvo autorizaÃ§Ã£o expressa e auditÃ¡vel do administrador.
+- Regerar o mesmo dia Ã© idempotente: nÃ£o duplica serviÃ§os jÃ¡ existentes.
+- Tarefas nÃ£o executadas permanecem pendentes para decisÃ£o administrativa;
+  nÃ£o sÃ£o silenciosamente apagadas.
+- Toda geraÃ§Ã£o, ediÃ§Ã£o, desativaÃ§Ã£o, limpeza ou transferÃªncia deve registrar
+  usuÃ¡rio, data/hora, data operacional, equipe, quantidade e motivo quando
+  aplicÃ¡vel.
+
 ## Trava financeira contra duplicidade
 
 Uma máquina não pode receber duas execuções preventivas faturáveis do mesmo tipo no mesmo ciclo. A higienização realizada ou programada no mês suprime a limpeza de filtros desse mês, pois a higienização já inclui a lavagem dos filtros. A trava vale para geração automática, atendimento especial, redistribuição, reagendamento, operação offline e sincronização do APK. Nova execução somente é permitida com autorização expressa do administrador, motivo obrigatório e registro auditável.
+
+## 14. Planejamento diário vigente
+
+Esta seção substitui as regras anteriores de configuração excepcional por data.
+Não há configuração de operação do dia, nem geração mensal automática.
+
+### Automático
+
+- Equipe 1 (HU): até 30 limpezas de filtros no dia.
+- Equipe 2 (HU): até 5 higienizações no dia.
+- Equipe 3 (HU): até 5 higienizações somente quando não existir corretiva aberta no HU.
+- Ao existir corretiva para a Equipe 3, a higienização não é excluída: continua elegível para a próxima programação.
+- Equipe 4 trabalha exclusivamente no AEHU; nunca recebe equipamento do HU.
+
+### Manual
+
+O administrador define, para cada uma das quatro equipes, uma única atividade do
+dia: filtros, higienização, corretiva ou desabilitada. A escolha de corretiva
+não cria uma corretiva nova: corretivas nascem exclusivamente de O.S. abertas.
+No manual, a Equipe 4 continua limitada ao AEHU.
+
+Em ambos os modos, a geração cria somente serviços da data selecionada, respeita
+capacidade, não mistura HU e AEHU e mantém pendente o que não for alocado.
 
 O histórico oficial de execuções (`pmoc_records`) também é consultado pelo planejador. Assim, uma limpeza registrada no histórico impede nova rota para a mesma máquina no ciclo, mesmo que não exista uma linha correspondente em `agenda_services`.

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../services/api_client.dart';
 import '../checklist/checklist_page.dart';
@@ -415,53 +416,16 @@ class RealServiceDetailPage extends StatelessWidget {
       );
       return;
     }
-    final controller = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Confirmar equipamento'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Leia o QR Code da máquina e informe o código para iniciar.',
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'QR Code',
-                hintText: 'Ex.: AC-0102',
-                prefixIcon: Icon(Icons.qr_code_2_rounded),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(
-              controller.text.trim().toLowerCase() == expectedQr.toLowerCase(),
-            ),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
+    final scannedQr = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const _QrScannerPage()),
     );
-    controller.dispose();
-    if (!context.mounted || confirmed != true) {
-      if (context.mounted && confirmed == false) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('QR Code não confere com a máquina da rota.'),
-          ),
-        );
-      }
+    if (!context.mounted || scannedQr == null) return;
+    if (scannedQr.trim().toLowerCase() != expectedQr.toLowerCase()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('QR Code não confere com a máquina da rota.'),
+        ),
+      );
       return;
     }
     await Navigator.of(context).push(
@@ -481,6 +445,98 @@ class RealServiceDetailPage extends StatelessWidget {
       ),
     );
   }
+}
+
+class _QrScannerPage extends StatefulWidget {
+  const _QrScannerPage();
+
+  @override
+  State<_QrScannerPage> createState() => _QrScannerPageState();
+}
+
+class _QrScannerPageState extends State<_QrScannerPage> {
+  final MobileScannerController _controller = MobileScannerController();
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _typeCode() async {
+    final input = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Digitar QR Code'),
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Ex.: AC-0102'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, input.text),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    if (mounted && code?.trim().isNotEmpty == true)
+      Navigator.pop(context, code!.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Ler QR Code')),
+    body: Stack(
+      fit: StackFit.expand,
+      children: [
+        MobileScanner(
+          controller: _controller,
+          onDetect: (capture) {
+            final code = capture.barcodes
+                .map((barcode) => barcode.rawValue)
+                .whereType<String>()
+                .firstWhere(
+                  (value) => value.trim().isNotEmpty,
+                  orElse: () => '',
+                );
+            if (code.isNotEmpty && !_handled) {
+              _handled = true;
+              Navigator.pop(context, code.trim());
+            }
+          },
+        ),
+        Center(
+          child: Container(
+            width: 250,
+            height: 250,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.white, width: 3),
+              borderRadius: BorderRadius.circular(18),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 24,
+          right: 24,
+          bottom: 24,
+          child: FilledButton.icon(
+            onPressed: _typeCode,
+            icon: const Icon(Icons.keyboard_alt_outlined),
+            label: const Text('Digitar código manualmente'),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 ServiceRecord _toDemoRecord(RouteOrder order) => ServiceRecord(

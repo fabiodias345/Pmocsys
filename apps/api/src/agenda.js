@@ -138,6 +138,7 @@ async function saveDailyOperations(user, body) {
       const teamId = Number(item.teamId);
       const mode = nullable(item.mode) || 'auto';
       if (!Number.isInteger(teamId) || !DAILY_OPERATION_MODES.has(mode)) throw Object.assign(new Error('invalid_daily_operation'), { status: 400 });
+      if (mode === 'disabled' && !nullable(item.reason)) throw Object.assign(new Error('disabled_operation_reason_required'), { status: 400 });
       const team = await client.query('SELECT id, establishment_id FROM teams WHERE id = $1 AND company_id = $2 AND active = true', [teamId, user.companyId]);
       if (!team.rows[0]) throw Object.assign(new Error('team_not_found'), { status: 404 });
       const targetEstablishmentId = item.targetEstablishmentId ? Number(item.targetEstablishmentId) : team.rows[0].establishment_id;
@@ -328,7 +329,16 @@ async function handleAgenda(request, response, user, url) {
           if (validModes.has(mode)) modes[String(teamId)] = mode;
         }
       }
-      const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
+      const quantities = body.quantities && typeof body.quantities === 'object' && !Array.isArray(body.quantities) ? body.quantities : null;
+      if (quantities) {
+        for (const type of ['filter_cleaning', 'hygienization', 'condenser_cleaning']) {
+          if (!Number.isInteger(Number(quantities[type] ?? 0)) || Number(quantities[type] ?? 0) < 0) return invalid(response, 'invalid_daily_quantity');
+        }
+      }
+      const scheduleMode = ['automatic', 'manual'].includes(body.scheduleMode) ? body.scheduleMode : null;
+      const manualAssignments = Array.isArray(body.manualAssignments) ? body.manualAssignments : [];
+      if (scheduleMode === 'manual' && manualAssignments.some((item) => !Number.isInteger(Number(item?.teamId)) || !['filter', 'hygienization', 'corrective', 'disabled'].includes(item?.mode))) return invalid(response, 'invalid_manual_assignment');
+      const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes, quantities, scheduleMode, manualAssignments, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
       return json(response, 200, result, request);
     }
     if (request.method === 'GET' && url.pathname === '/agenda') {

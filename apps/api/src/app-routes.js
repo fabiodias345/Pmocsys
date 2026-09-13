@@ -3,7 +3,8 @@
 // Autenticação: JWT com technician_id e team_id (login do APK via /app/login).
 const { pool } = require('./db');
 const { signToken, verifyToken } = require('./security');
-const { SERVICE_DURATION_MINUTES } = require('../../../packages/shared/src/domain');
+const { SERVICE_DURATION_MINUTES, isWorkingDay, addDays } = require('../../../packages/shared/src/domain');
+const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
@@ -33,6 +34,16 @@ function sha256(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+async function operationalDate(companyId, date) {
+  const year = Number(date.slice(0, 4));
+  const excluded = nationalHolidaySet([year, year + 1]);
+  const result = await pool.query('SELECT to_char(date, \'YYYY-MM-DD\') AS date FROM non_working_days WHERE company_id = $1', [companyId]);
+  result.rows.forEach((row) => excluded.add(row.date));
+  let current = date;
+  while (!isWorkingDay(current) || excluded.has(current)) current = addDays(current, 1);
+  return current;
+}
+
 // GET /app/route?date=YYYY-MM-DD
 // Retorna a rota do dia da equipe do técnico: ordens da agenda + checklists
 // + dados das máquinas + versão dos checklists (para o app saber se precisa
@@ -58,6 +69,7 @@ async function getRoute(request, response, user, date) {
   if (!tech) {
     return json(response, 404, { error: 'technician_not_found' }, request);
   }
+  const routeDate = await operationalDate(tech.company_id, date);
 
   // 2. Ordens da agenda do dia da equipe
   const orders = (await pool.query(
@@ -72,7 +84,7 @@ async function getRoute(request, response, user, date) {
      WHERE ag.team_id = $1 AND ag.scheduled_for = $2
        AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY eq.sector, eq.tag`,
-    [tech.team_id, date],
+    [tech.team_id, routeDate],
   )).rows;
 
   // 3. Checklists ativos para os tipos de serviço encontrados no dia
@@ -124,7 +136,7 @@ async function getRoute(request, response, user, date) {
     : [];
 
   return json(response, 200, {
-    date,
+    date: routeDate,
     team: { id: tech.team_id, name: tech.team_name, establishmentCode: tech.establishment_code },
     technician: { id: tech.id, name: tech.full_name },
     orders,
@@ -223,7 +235,7 @@ async function syncServices(request, response, user, body) {
     await client.query('BEGIN');
 
     for (const record of body.records) {
-      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, checklistAnswers, photos, signature } = record;
+      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature } = record;
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
@@ -237,7 +249,8 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
-      if (!Array.isArray(checklistAnswers) || !checklistAnswers.length || !Array.isArray(photos) || !photos.length || !signature) {
+      const responsibleException = ['refused', 'absent'].includes(responsible?.status) && Boolean(responsible?.reason?.trim());
+      if (!Array.isArray(checklistAnswers) || !checklistAnswers.length || !Array.isArray(photos) || !photos.length || (!signature && !responsibleException)) {
         results.push({ orderId, status: 'rejected', reason: 'required_evidence_missing' });
         continue;
       }
@@ -274,6 +287,8 @@ async function syncServices(request, response, user, body) {
           checklistAnswers: checklistAnswers || [],
           photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
           gps,
+          ppe: ppe || null,
+          responsible: responsible || null,
           signature,
           notes: record.notes || null,
           startedAt,

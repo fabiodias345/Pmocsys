@@ -1,11 +1,32 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const planner = require('../src/planner');
-const { allowedServiceTypes, TEAM_ROLE_LABELS } = require('../src/scheduler');
+const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments } = require('../src/scheduler');
 
 // Helper: máquina base. O histórico é passado via map "last" no formato do
 // banco: `${id}:${serviceType}` → data da última conclusão.
 const equipment = (id, establishmentId = 1, criticality = 'ALTA', sector = 'UTI', tag = `TAG-${id}`) => ({ id, unitId: 10, establishmentId, sector, criticality, tag, location: null });
+
+test('automaticDailyAssignments: HU mantém 30 filtros, 5 higienizações e libera a equipe 3 só sem corretiva', () => {
+  const teams = [
+    { id: 1, establishmentId: 10, role: 'filter' },
+    { id: 2, establishmentId: 10, role: 'hygienization' },
+    { id: 3, establishmentId: 10, role: 'corrective' },
+    { id: 4, establishmentId: 20, role: 'general' },
+  ];
+  const free = automaticDailyAssignments(teams, new Set(), 10);
+  assert.deepEqual(free, [
+    { teamId: 1, serviceType: 'filter_cleaning', quantity: 30 },
+    { teamId: 2, serviceType: 'hygienization', quantity: 5 },
+    { teamId: 3, serviceType: 'hygienization', quantity: 5 },
+  ]);
+
+  const busy = automaticDailyAssignments(teams, new Set(['10']), 10);
+  assert.deepEqual(busy, [
+    { teamId: 1, serviceType: 'filter_cleaning', quantity: 30 },
+    { teamId: 2, serviceType: 'hygienization', quantity: 5 },
+  ]);
+});
 
 test('workingDaysFrom: só dias úteis até o fim do mês', () => {
   // Setembro/2026: dia 04 é sexta; 05/06 fim de semana.
@@ -147,9 +168,9 @@ test('dailyServiceCapacity: número de serviços por dia conforme duração', ()
 
 test('papéis: allowedServiceTypes respeita a regra de cada equipe', () => {
   assert.deepEqual(allowedServiceTypes('filter'), ['filter_cleaning']);
-  assert.deepEqual(allowedServiceTypes('hygienization'), ['hygienization']);
+  assert.deepEqual(allowedServiceTypes('hygienization'), ['hygienization', 'condenser_cleaning']);
   assert.deepEqual(allowedServiceTypes('corrective'), ['hygienization']);
-  assert.deepEqual(allowedServiceTypes('general'), ['filter_cleaning', 'hygienization']);
+  assert.deepEqual(allowedServiceTypes('general'), ['filter_cleaning', 'hygienization', 'condenser_cleaning']);
   assert.ok(TEAM_ROLE_LABELS.general);
 });
 
@@ -159,10 +180,10 @@ test('dayServiceTypes: automático segue o papel; override restringe ou desativa
   const hygieneTeam = { id: 3, role: 'hygienization', establishmentId: 1 };
   const correctiveTeam = { id: 4, role: 'corrective', establishmentId: 1 };
   assert.deepEqual(planner.dayServiceTypes(general, 'auto', new Set()), ['filter_cleaning', 'hygienization']);
-  assert.deepEqual(planner.dayServiceTypes(filterTeam, 'auto', new Set()), ['filter_cleaning']);
-  assert.deepEqual(planner.dayServiceTypes(hygieneTeam, 'auto', new Set()), ['hygienization']);
+  assert.deepEqual(planner.dayServiceTypes(filterTeam, 'auto', new Set()), ['filter_cleaning', 'hygienization']);
+  assert.deepEqual(planner.dayServiceTypes(hygieneTeam, 'auto', new Set()), ['hygienization', 'condenser_cleaning']);
   assert.deepEqual(planner.dayServiceTypes(correctiveTeam, 'auto', new Set(['1'])), [], 'corretiva aberta no hospital → nada');
-  assert.deepEqual(planner.dayServiceTypes(correctiveTeam, 'auto', new Set()), ['hygienization'], 'sem corretiva → higienização');
+  assert.deepEqual(planner.dayServiceTypes(correctiveTeam, 'auto', new Set()), ['hygienization', 'condenser_cleaning'], 'sem corretiva → higienização e condensadora');
   assert.deepEqual(planner.dayServiceTypes(filterTeam, 'hygienization', new Set()), ['hygienization'], 'override: equipe de filtro higieniza no dia');
   assert.deepEqual(planner.dayServiceTypes(hygieneTeam, 'filter', new Set()), ['filter_cleaning'], 'override: equipe de higienização filtra no dia');
   assert.deepEqual(planner.dayServiceTypes(general, 'disabled', new Set()), [], 'desativada → nada no dia');

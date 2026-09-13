@@ -11,6 +11,13 @@ const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
 const text = (value) => String(value ?? '').trim() || null;
 const iso = (value, fallback) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : fallback;
 const today = () => new Date().toISOString().slice(0, 10);
+function temperatureSummary(details) {
+  const answers = Array.isArray(details?.checklistAnswers) ? details.checklistAnswers : [];
+  return answers
+    .filter((answer) => answer?.unit === '\u00b0C' && answer.value !== '' && answer.value != null)
+    .map((answer) => `${answer.label || 'Temperatura'}: ${String(answer.value).replace('.', ',')} \u00b0C`)
+    .join(' | ');
+}
 
 function json(response, status, body, request) {
   response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': ['http://localhost:4173', 'http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request.headers.origin : 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, OPTIONS' });
@@ -72,7 +79,7 @@ async function queryReport(user, url) {
   FROM x LEFT JOIN establishments e ON e.id=x.establishment_id LEFT JOIN teams t ON t.id=x.team_id
     LEFT JOIN equipment eq ON eq.id=x.equipment_id LEFT JOIN units u ON u.id=eq.unit_id
   WHERE ${f.where} ORDER BY x.performed_at DESC, x.equipment_id NULLS LAST`, f.params);
-  return { filters: f, rows: result.rows };
+  return { filters: f, rows: result.rows.map((row) => ({ ...row, temperature_summary: temperatureSummary(row.details) })) };
 }
 
 function reportRows(reportType, rows) {
