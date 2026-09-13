@@ -226,11 +226,13 @@ class ApiClient {
     required String login,
     required String password,
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/app/login'),
-      headers: const {'content-type': 'application/json'},
-      body: jsonEncode({'login': login.trim(), 'password': password}),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/app/login'),
+          headers: const {'content-type': 'application/json'},
+          body: jsonEncode({'login': login.trim(), 'password': password}),
+        )
+        .timeout(const Duration(seconds: 12));
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return ApiSession.fromJson(payload);

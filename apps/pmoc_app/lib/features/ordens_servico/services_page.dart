@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
@@ -87,21 +89,43 @@ class ServicesPage extends StatefulWidget {
   State<ServicesPage> createState() => _ServicesPageState();
 }
 
-class _ServicesPageState extends State<ServicesPage> {
+class _ServicesPageState extends State<ServicesPage>
+    with WidgetsBindingObserver {
   bool _demo = false;
   bool _loading = true;
+  bool _requestInFlight = false;
   String? _error;
   DayRoute? _route;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Sessão de demonstração não fala com a API.
     _demo = widget.session.token == 'demo';
     _load();
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _load(showLoading: false),
+    );
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _load(showLoading: false);
+    }
+  }
+
+  Future<void> _load({bool showLoading = true}) async {
     if (_demo) {
       setState(() {
         _loading = false;
@@ -109,10 +133,14 @@ class _ServicesPageState extends State<ServicesPage> {
       });
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (_requestInFlight) return;
+    _requestInFlight = true;
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final route = await widget.api.fetchRoute(
         date: todayKey(),
@@ -121,14 +149,19 @@ class _ServicesPageState extends State<ServicesPage> {
       if (!mounted) return;
       setState(() {
         _route = route;
+        _error = null;
         _loading = false;
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() {
-        _error = error.toString();
-        _loading = false;
-      });
+      if (showLoading || _route == null) {
+        setState(() {
+          _error = error.toString();
+          _loading = false;
+        });
+      }
+    } finally {
+      _requestInFlight = false;
     }
   }
 
@@ -165,7 +198,16 @@ class _ServicesPageState extends State<ServicesPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Serviços')),
+      appBar: AppBar(
+        title: const Text('Serviços'),
+        actions: [
+          IconButton(
+            onPressed: () => _load(showLoading: false),
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Atualizar rota',
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
