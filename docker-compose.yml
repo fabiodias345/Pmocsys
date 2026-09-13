@@ -24,6 +24,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3003
+      NODE_ENV: ${NODE_ENV:-development}
+      API_JWT_SECRET: ${API_JWT_SECRET:-}
       DATABASE_URL: postgres://${POSTGRES_USER:-pmocsys}:${POSTGRES_PASSWORD:-pmocsys_local_only}@postgres:5432/${POSTGRES_DB:-pmocsys}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_VISION_MODEL: ${DEEPSEEK_VISION_MODEL:-deepseek-v4-flash-vision-exp}
@@ -34,6 +36,11 @@ services:
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:4173}
     ports:
       - "3003:3003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,7 +56,8 @@ services:
     ports:
       - "4173:4173"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   pmocsys_postgres:

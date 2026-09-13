@@ -1,6 +1,10 @@
 const crypto = require('node:crypto');
 
-const secret = () => process.env.API_JWT_SECRET || 'pmocsys-local-secret-change-me';
+const secret = () => {
+  if (process.env.API_JWT_SECRET) return process.env.API_JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') throw new Error('API_JWT_SECRET is required in production');
+  return 'pmocsys-local-secret-change-me';
+};
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');

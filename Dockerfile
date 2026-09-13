@@ -9,3 +9,4 @@ COPY database ./database
 COPY scripts ./scripts
 
 ENV NODE_ENV=production
+USER node
