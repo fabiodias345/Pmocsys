@@ -71,13 +71,27 @@ class _ChecklistPageState extends State<ChecklistPage> {
   List<ChecklistField> get _fields => widget.checklist?.fields ?? const [];
 
   bool get _hasChecklist => widget.checklist != null;
-  bool get _isFilterChecklist =>
+  bool get _isFilterService =>
       widget.checklist?.serviceType == 'filter_cleaning';
+
+  // Todos os servicos usam o mesmo fluxo de evidencias; somente os campos do
+  // checklist mudam conforme o tipo de servico.
+  bool get _usesStandardEvidence => true;
+
+  String get _serviceTitle {
+    if (_isFilterService) return 'Limpeza de filtros';
+    return switch (widget.checklist?.serviceType) {
+      'hygienization' => 'Higienização',
+      'condenser_cleaning' => 'Limpeza de condensadora',
+      'corrective' => 'Manutenção corretiva',
+      _ => 'Checklist PMOC',
+    };
+  }
 
   @override
   void initState() {
     super.initState();
-    if (_isFilterChecklist) _captureStartGps();
+    if (_usesStandardEvidence) _captureStartGps();
   }
 
   @override
@@ -86,15 +100,13 @@ class _ChecklistPageState extends State<ChecklistPage> {
     final answered = _fields.where(_isAnswered).length;
     final nonConformities = _nonConformityDescriptions.length;
     return Scaffold(
-      backgroundColor: _isFilterChecklist ? Colors.white : null,
+      backgroundColor: _usesStandardEvidence ? Colors.white : null,
       appBar: AppBar(
-        backgroundColor: _isFilterChecklist ? Colors.white : null,
-        foregroundColor: _isFilterChecklist ? Colors.black : null,
-        title: Text(
-          _isFilterChecklist ? 'Limpeza de filtros' : 'Checklist PMOC',
-        ),
+        backgroundColor: _usesStandardEvidence ? Colors.white : null,
+        foregroundColor: _usesStandardEvidence ? Colors.black : null,
+        title: Text(_serviceTitle),
         actions: [
-          if (_isFilterChecklist)
+          if (_usesStandardEvidence)
             const Padding(
               padding: EdgeInsets.only(right: 16),
               child: Icon(Icons.filter_alt_outlined),
@@ -118,23 +130,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              if (_isFilterChecklist) _filterHeader(answered),
-              if (_isFilterChecklist) _filterStartEvidenceBlock(),
-              if (_isFilterChecklist) _filterSafetyBlock(),
-              if (!_isFilterChecklist) ...[
-                Text(
-                  widget.service.id,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  widget.service.equipment,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 20),
-              ],
+              if (_usesStandardEvidence) _filterHeader(answered),
+              if (_usesStandardEvidence) _filterStartEvidenceBlock(),
+              if (_usesStandardEvidence) _filterSafetyBlock(),
               Text(
                 'Itens do checklist',
                 style: Theme.of(
@@ -185,26 +183,6 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 },
               ),
               const SizedBox(height: 20),
-              if (!_isFilterChecklist)
-                FilledButton.icon(
-                  onPressed: (completed && !_submitting)
-                      ? _completeChecklist
-                      : null,
-                  icon: _submitting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check_circle_outline),
-                  label: Text(
-                    _submitting
-                        ? 'Enviando...'
-                        : widget.submission == null
-                        ? 'Concluir checklist'
-                        : 'Concluir e sincronizar',
-                  ),
-                ),
               if (!completed && _fields.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Text(
@@ -217,7 +195,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
           ),
         ),
       ),
-      bottomNavigationBar: _isFilterChecklist
+      bottomNavigationBar: _usesStandardEvidence
           ? _filterBottomBar(completed, answered, nonConformities)
           : null,
     );
@@ -235,7 +213,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'LIMPEZA DE FILTROS',
+            'EXECUCAO DO SERVICO',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
               color: Colors.white,
               fontWeight: FontWeight.w900,
@@ -380,7 +358,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 4),
-            const Text('Registre as evidencias antes de iniciar a limpeza.'),
+            const Text('Registre as evidencias antes de iniciar o servico.'),
             const SizedBox(height: 12),
             if (_initialPhoto != null) ...[
               ClipRRect(
@@ -403,15 +381,17 @@ class _ChecklistPageState extends State<ChecklistPage> {
               ),
               label: Text(
                 _initialPhoto == null
-                    ? 'Tirar foto do filtro sujo'
-                    : 'Tirar novamente a foto do filtro sujo',
+                    ? _initialPhotoLabel
+                    : 'Tirar novamente $_initialPhotoLabel',
               ),
             ),
             if (_initialPhoto == null)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
-                  'Foto do filtro sujo obrigatoria.',
+                  _isFilterService
+                      ? 'Foto do filtro sujo obrigatoria.'
+                      : 'Foto inicial do equipamento obrigatoria.',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
@@ -464,6 +444,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
     String pad(int number) => number.toString().padLeft(2, '0');
     return '${pad(value.day)}/${pad(value.month)}/${value.year} ${pad(value.hour)}:${pad(value.minute)}';
   }
+
+  String get _initialPhotoLabel => _isFilterService
+      ? 'Tirar foto do filtro sujo'
+      : 'Tirar foto inicial do equipamento';
 
   Future<void> _captureInitialPhoto() async {
     final picked = await _picker.pickImage(
@@ -518,7 +502,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   List<Widget> _buildFields() {
-    if (!_isFilterChecklist) {
+    if (!_usesStandardEvidence) {
       return [
         for (final field in _fields) ...[
           _fieldCard(field),
@@ -533,7 +517,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       'REINSTALAÇÃO E FUNCIONAMENTO',
     ];
     for (var index = 0; index < _fields.length; index++) {
-      if (index == 0 || index == 2 || index == 6) {
+      if (index == -1) {
         output.add(
           Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 8),
@@ -593,7 +577,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check),
-                label: Text(_submitting ? 'Enviando...' : 'Finalizar limpeza'),
+                label: Text(_submitting ? 'Enviando...' : 'Finalizar servico'),
               ),
             ],
           ),
@@ -634,7 +618,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
               ],
             ),
             if (helpText case final String text
-                when text.isNotEmpty && !_isFilterChecklist)
+                when text.isNotEmpty && !_usesStandardEvidence)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(text, style: Theme.of(context).textTheme.bodySmall),
@@ -759,7 +743,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   Widget _numberInput(ChecklistField field) {
-    final unit = field.unit == null ? '' : ' ${field.unit}';
+    final displayUnit = _unitFor(field);
+    final unit = displayUnit == null ? '' : ' $displayUnit';
     return TextFormField(
       key: ValueKey('field_${field.id}'),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -774,7 +759,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
             : field.maxValue != null
             ? 'Máximo ${field.maxValue}$unit'
             : null,
-        suffixText: field.unit,
+        suffixText: displayUnit,
       ),
       validator: (value) {
         final raw = value?.trim() ?? '';
@@ -794,6 +779,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
       },
       onChanged: (value) => _textAnswers[field.id] = value,
     );
+  }
+
+  String? _unitFor(ChecklistField field) {
+    if (field.fieldType == 'number' &&
+        field.label.toLowerCase().contains('temperatura')) {
+      return '\u00B0C';
+    }
+    return field.unit;
   }
 
   Widget _statusSelector(ChecklistField field) {
@@ -886,14 +879,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   bool _allRequiredAnswered() {
-    if (_isFilterChecklist &&
+    if (_usesStandardEvidence &&
         !hasRequiredFilterStartEvidence(
           hasInitialPhoto: _initialPhoto != null,
           hasGps: _startPosition != null,
         )) {
       return false;
     }
-    if (_isFilterChecklist &&
+    if (_usesStandardEvidence &&
         !allRequiredPpeConfirmed(
           workAtHeight: _workAtHeight,
           confirmed: _confirmedEpis,
@@ -940,7 +933,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     _formKey.currentState?.save();
 
-    if (_isFilterChecklist && !await _confirmFilterSummary()) return;
+    if (_usesStandardEvidence && !await _confirmFilterSummary()) return;
     if (!mounted) return;
 
     if (widget.submission == null) {
@@ -990,8 +983,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 'value': field.fieldType == 'number'
                     ? (double.tryParse(raw.replaceAll(',', '.')) ?? raw)
                     : raw,
-                if (field.fieldType == 'number' && field.unit != null)
-                  'unit': field.unit,
+                if (field.fieldType == 'number' && _unitFor(field) != null)
+                  'unit': _unitFor(field),
               });
             }
           case 'photo':

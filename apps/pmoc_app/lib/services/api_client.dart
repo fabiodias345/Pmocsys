@@ -228,7 +228,7 @@ class ApiClient {
   static String _defaultApiUrl() {
     // No Android emulator, localhost aponta para o próprio aparelho.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:3003';
+      return 'http://localhost:3003';
     }
     return 'http://localhost:3003';
   }

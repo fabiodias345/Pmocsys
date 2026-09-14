@@ -1,4 +1,6 @@
 const apiUrl = 'http://localhost:3003';
+const agendaMessage = () => document.querySelector('#agenda-message');
+function announce(message) { const node = agendaMessage(); if (node) node.textContent = message; }
 const token = localStorage.getItem('pmocsys_token');
 const user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');
 const canConfigureOperations = ['admin', 'admin_technical'].includes(user?.role);
@@ -62,7 +64,7 @@ function criticalityClass(value) { const level = String(value || '').toLocaleLow
 let allTeams = [];
 let dailyOperations = [];
 let agendaEquipment = [];
-let scheduleMode = 'automatic';
+let scheduleMode = 'manual';
 
 function specialWindowEstablishments() {
   return [...new Map(allTeams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
@@ -73,7 +75,7 @@ function addSpecialItemRow() {
   if (!container) return;
   const row = document.createElement('div');
   row.className = 'special-item-row';
-  row.innerHTML = `<label>Máquina<select data-special-equipment required>${agendaEquipment.map((item) => `<option value="${item.id}">${escapeHtml(item.fuel || `#${item.id}`)} · ${escapeHtml(item.sector || item.location || '')}</option>`).join('')}</select></label><label>Equipe<select data-special-team required>${allTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select></label><button class="remove" type="button" data-remove-special-item>✕</button>`;
+  row.innerHTML = `<label>Máquina<select data-special-equipment required>${agendaEquipment.map((item) => `<option value="${item.id}">${escapeHtml(item.fuel || `#${item.id}`)} · ${escapeHtml(item.sector || item.location || '')}</option>`).join('')}</select></label><label>Equipe<select data-special-team required>${allTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select></label><button class="remove" type="button" aria-label="Remover máquina da janela" data-remove-special-item>✕</button>`;
   const equipmentSelect = row.querySelector('[data-special-equipment]');
   equipmentSelect.multiple = true;
   equipmentSelect.insertAdjacentHTML('afterend', '<label>Serviço<select data-special-service required><option value="hygienization">Higienização</option><option value="filter_cleaning">Limpeza de filtros</option></select></label>');
@@ -98,7 +100,7 @@ async function saveSpecialWindow(event) {
   event.preventDefault();
   const items = [...document.querySelectorAll('.special-item-row')].flatMap((row) => [...row.querySelector('[data-special-equipment]').selectedOptions].map((option) => ({ equipmentId: Number(option.value), teamId: Number(row.querySelector('[data-special-team]').value), serviceType: row.querySelector('[data-special-service]').value })));
   await request('/agenda/special-windows', { method: 'POST', body: JSON.stringify({ date: selectedDate(), establishmentId: Number(document.querySelector('#special-establishment').value), startTime: document.querySelector('#special-start').value, endTime: document.querySelector('#special-end').value, reason: document.querySelector('#special-reason').value.trim(), items }) });
-  alert('Atendimento especial reservado. As máquinas foram retiradas da agenda normal.');
+ announce('Atendimento especial reservado. As máquinas foram retiradas da agenda normal.');
   await loadAgenda();
   await openSpecialWindowPanel();
 }
@@ -166,7 +168,7 @@ function renderOrder(order) {
   const label = `${serviceLabels[order.serviceType] || order.serviceType} · ${serviceDurationMinutes[order.serviceType] || ''} min`;
   const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
   const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
-  const removeButton = user.role === 'admin' ? `<button class="remove" type="button" data-remove="${order.id}" title="Remover deste dia">✕</button>` : '';
+  const removeButton = user.role === 'admin' ? `<button class="remove" type="button" aria-label="Remover serviço da agenda" data-remove="${order.id}" title="Remover deste dia">✕</button>` : '';
   const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
   return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''} · ${escapeHtml(statusLabel)}${order.weatherReason ? ` · ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
 }
@@ -295,6 +297,7 @@ function defaultManualMode(team) {
   if (team.role === 'filter') return 'filter';
   if (team.role === 'hygienization') return 'hygienization';
   if (team.role === 'corrective') return 'corrective';
+  if (team.role === 'general') return 'hygienization';
   return 'disabled';
 }
 
@@ -318,7 +321,7 @@ async function generateAgenda() {
   const button = document.querySelector('#generate-agenda');
   const blocked = blockedDayFor(selectedDate());
   if (blocked) {
-    alert(`${selectedDate()} é dia não útil (${blocked.reason || (blocked.source === 'holiday' ? 'Feriado nacional' : 'Bloqueio manual')}). Nenhuma agenda é gerada para esta data.`);
+ announce(`${selectedDate()} é dia não útil (${blocked.reason || (blocked.source === 'holiday' ? 'Feriado nacional' : 'Bloqueio manual')}). Nenhuma agenda é gerada para esta data.`);
     return;
   }
   try {
@@ -329,7 +332,7 @@ async function generateAgenda() {
     const result = await request('/agenda/generate', { method: 'POST', body: JSON.stringify(body) });
     const createdForDay = Number(result.created ?? 0);
     const unassigned = (result.orders || []).filter((order) => order.scheduledFor === selectedDate() && !order.teamId).length;
-    alert(`Agenda do dia gerada: ${createdForDay} serviço(s) criado(s).${unassigned ? ` ${unassigned} ficou(aram) sem equipe por falta de capacidade.` : ''}`);
+ announce(`Agenda do dia gerada: ${createdForDay} serviço(s) criado(s).${unassigned ? ` ${unassigned} ficou(aram) sem equipe por falta de capacidade.` : ''}`);
     await loadAgenda();
   } catch (error) {
     document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(error.message)}</strong></div>`;
@@ -443,7 +446,7 @@ async function renderBlockedPanel() {
     list.innerHTML = days.map((day) => {
       const isManual = day.source === 'manual';
       const reason = day.reason || (isManual ? 'Bloqueio manual' : 'Feriado nacional');
-      const remove = isManual && day.id ? `<button class="remove" type="button" data-unblock="${day.id}" title="Remover bloqueio">✕</button>` : '';
+      const remove = isManual && day.id ? `<button class="remove" type="button" aria-label="Remover bloqueio da data" data-unblock="${day.id}" title="Remover bloqueio">✕</button>` : '';
       return `<li class="${isManual ? '' : 'holiday'}"><b>${escapeHtml(formatDateBR(day.date))}</b><span>${escapeHtml(reason)}</span><small>${isManual ? 'Bloqueio manual' : 'Feriado nacional'}</small>${remove}</li>`;
     }).join('');
   }

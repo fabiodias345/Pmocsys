@@ -763,9 +763,17 @@ class _RealOrderCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      order.fuel ?? 'Máquina #${order.equipmentId}',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final identifier in routeEquipmentIdentifiers(
+                          order,
+                        ))
+                          Text(
+                            identifier,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                      ],
                     ),
                   ),
                   _StatusBadge(label: _orderStatusLabel(order.status)),

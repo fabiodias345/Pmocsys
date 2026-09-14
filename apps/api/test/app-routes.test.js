@@ -163,6 +163,8 @@ test('app sync: sincroniza registros concluídos e cria pmoc_records', async (t)
   assert.equal(records.rows.length, 1);
   assert.ok(records.rows[0].record_hash);
   assert.ok(records.rows[0].details);
+  assert.equal(records.rows[0].details.team_id, String(fixture.teamFilterId));
+  assert.equal(records.rows[0].details.technician_id, String(login.technician.id));
 });
 
 test('app profile-status: retorna campos faltantes e necessidade de rechecagem', async (t) => {

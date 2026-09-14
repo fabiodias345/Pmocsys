@@ -78,7 +78,7 @@ button, select, a { -webkit-tap-highlight-color: transparent; touch-action: mani
 .refresh-btn:disabled { cursor: wait; opacity: .6; }
 .menu-toggle { display: none; }
 
-@media (max-width: 1280px) { .nav { gap: 14px; } .nav a { font-size: 13px; } .grid { grid-template-columns: 1fr; } }
+@media (max-width: 1280px) { .nav { gap: 14px; } .nav a { font-size: 15px; } .grid { grid-template-columns: 1fr; } }
 @media (max-width: 900px) {
   .top { gap: 16px; padding-inline: 20px; }
   .brand { min-width: 0; font-size: 18px; }

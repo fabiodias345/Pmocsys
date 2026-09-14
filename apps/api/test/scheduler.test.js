@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const planner = require('../src/planner');
-const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments } = require('../src/scheduler');
+const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments, manualDailyAssignments } = require('../src/scheduler');
 
 // Helper: máquina base. O histórico é passado via map "last" no formato do
 // banco: `${id}:${serviceType}` → data da última conclusão.
@@ -19,13 +19,40 @@ test('automaticDailyAssignments: HU mantém 30 filtros, 5 higienizações e libe
     { teamId: 1, serviceType: 'filter_cleaning', quantity: 30 },
     { teamId: 2, serviceType: 'hygienization', quantity: 5 },
     { teamId: 3, serviceType: 'hygienization', quantity: 5 },
+    { teamId: 4, serviceType: 'hygienization', quantity: 5 },
   ]);
 
   const busy = automaticDailyAssignments(teams, new Set(['10']), 10);
   assert.deepEqual(busy, [
     { teamId: 1, serviceType: 'filter_cleaning', quantity: 30 },
     { teamId: 2, serviceType: 'hygienization', quantity: 5 },
+    { teamId: 4, serviceType: 'hygienization', quantity: 5 },
   ]);
+});
+
+test('manualDailyAssignments: corretiva sem O.S. aberta vira higienização para a Equipe HU 3', () => {
+  const teams = [
+    { id: 1, active: true, role: 'filter', establishmentId: 10 },
+    { id: 2, active: true, role: 'hygienization', establishmentId: 10 },
+    { id: 3, active: true, role: 'corrective', establishmentId: 10 },
+    { id: 4, active: true, role: 'general', establishmentId: 20 },
+  ];
+  const assignments = manualDailyAssignments(teams, [
+    { teamId: 1, mode: 'filter' },
+    { teamId: 2, mode: 'hygienization' },
+    { teamId: 3, mode: 'corrective' },
+    { teamId: 4, mode: 'hygienization' },
+  ], new Set(), 10);
+  assert.deepEqual(assignments, [
+    { teamId: 1, serviceType: 'filter_cleaning', quantity: 30 },
+    { teamId: 2, serviceType: 'hygienization', quantity: 5 },
+    { teamId: 3, serviceType: 'hygienization', quantity: 5 },
+    { teamId: 4, serviceType: 'hygienization', quantity: 5 },
+  ]);
+
+  assert.deepEqual(manualDailyAssignments(teams, [
+    { teamId: 3, mode: 'corrective' },
+  ], new Set(['10']), 10), []);
 });
 
 test('workingDaysFrom: só dias úteis até o fim do mês', () => {

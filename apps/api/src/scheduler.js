@@ -55,14 +55,22 @@ function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstabl
   if (filter) assignments.push({ teamId: filter.id, serviceType: 'filter_cleaning', quantity: 30 });
   if (hygiene) assignments.push({ teamId: hygiene.id, serviceType: 'hygienization', quantity: 5 });
   if (corrective && !correctiveBusyEstablishments.has(String(huEstablishmentId))) assignments.push({ teamId: corrective.id, serviceType: 'hygienization', quantity: 5 });
+  teams
+    .filter((team) => team.active !== false && team.role === 'general' && String(teamEstablishmentId(team)) !== String(huEstablishmentId))
+    .forEach((team) => assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: 5 }));
   return assignments;
 }
 
-function manualDailyAssignments(teams, entries) {
+function manualDailyAssignments(teams, entries, correctiveBusyEstablishments = new Set()) {
   const modes = new Map((Array.isArray(entries) ? entries : []).map((entry) => [String(entry.teamId), entry.mode]));
   return teams.flatMap((team) => {
     const mode = modes.get(String(team.id));
-    if (!team.active || mode === 'disabled' || mode === 'corrective') return [];
+    if (!team.active || mode === 'disabled') return [];
+    if (mode === 'corrective') {
+      return team.role === 'corrective' && !correctiveBusyEstablishments.has(String(teamEstablishmentId(team)))
+        ? [{ teamId: team.id, serviceType: 'hygienization', quantity: 5 }]
+        : [];
+    }
     if (mode === 'filter') return [{ teamId: team.id, serviceType: 'filter_cleaning', quantity: 30 }];
     if (mode === 'hygienization') return [{ teamId: team.id, serviceType: 'hygienization', quantity: 5 }];
     return [];
@@ -459,7 +467,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
       const huEstablishmentId = [...state.estCode.entries()].find(([, code]) => String(code).toUpperCase() === 'HU')?.[0];
       const assignments = scheduleMode === 'automatic'
         ? automaticDailyAssignments(state.teams, correctiveBusy, huEstablishmentId)
-        : manualDailyAssignments(state.teams, manualAssignments);
+        : manualDailyAssignments(state.teams, manualAssignments, correctiveBusy);
       const scheduled = await scheduleTeamAssignments(client, { state, date, assignments });
       await client.query('COMMIT');
       const rows = await listAgendaRows(client, companyId, date, establishmentId);
@@ -641,4 +649,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments };

@@ -71,7 +71,7 @@ async function getRoute(request, response, user, date) {
   }
   const routeDate = await operationalDate(tech.company_id, date);
 
-  // 2. Ordens da agenda do dia da equipe
+  // 2. Ordens da agenda e corretivas atribuídas à equipe
   const orders = (await pool.query(
     `SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
             ag.status, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
@@ -83,7 +83,19 @@ async function getRoute(request, response, user, date) {
      JOIN units u ON u.id = eq.unit_id
      WHERE ag.team_id = $1 AND ag.scheduled_for = $2
        AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed')
-     ORDER BY eq.sector, eq.tag`,
+     UNION ALL
+     SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
+            o.status, to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
+            eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
+            eq.qr_code AS "qrCode",
+            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
+     FROM service_orders o
+     JOIN equipment eq ON eq.id = o.equipment_id
+     JOIN units u ON u.id = eq.unit_id
+     WHERE o.team_id = $1 AND o.service_type = 'corrective'
+       AND COALESCE(o.scheduled_for, o.request_date) <= $2
+       AND o.status IN ('planned', 'scheduled', 'in_progress')
+     ORDER BY 8, 6`,
     [tech.team_id, routeDate],
   )).rows;
 
@@ -217,9 +229,10 @@ async function syncServices(request, response, user, body) {
   }
 
   const tech = (await pool.query(
-    `SELECT t.id, t.company_id, tc.team_id
+    `SELECT t.id, t.company_id, t.full_name, tc.team_id, tm.name AS team_name
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
+     JOIN teams tm ON tm.id = tc.team_id
      WHERE t.id = $1 AND t.active = true`,
     [user.technicianId],
   )).rows[0];
@@ -239,8 +252,13 @@ async function syncServices(request, response, user, body) {
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
-        `SELECT id, equipment_id, service_type, status FROM agenda_services
-         WHERE id = $1 AND team_id = $2 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')`,
+        `SELECT id, equipment_id, service_type, status, 'agenda' AS order_source FROM agenda_services
+         WHERE id = $1 AND team_id = $2 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
+         UNION ALL
+         SELECT id, equipment_id, service_type, status, 'service_order' AS order_source FROM service_orders
+         WHERE id = $1 AND team_id = $2 AND service_type = 'corrective'
+           AND status IN ('planned', 'scheduled', 'in_progress')
+         LIMIT 1`,
         [orderId, tech.team_id],
       )).rows[0];
 
@@ -262,16 +280,24 @@ async function syncServices(request, response, user, body) {
       )).rows[0] || null;
 
       // Marca como concluída
-      await client.query(
-        `UPDATE agenda_services SET status = 'completed',
+      const updateQuery = order.order_source === 'service_order'
+        ? `UPDATE service_orders SET status = 'completed',
+                started_at = COALESCE($2::timestamptz, started_at),
+                completed_at = $3::timestamptz
+         WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress')`
+        : `UPDATE agenda_services SET status = 'completed',
                 started_at = COALESCE($2::timestamptz, started_at),
                 completed_at = $3::timestamptz,
                 billing_unit_price = COALESCE(billing_unit_price, $4::numeric),
                 billing_price_id = COALESCE(billing_price_id, $5::bigint),
                 billing_price_source = COALESCE(billing_price_source, CASE WHEN $4::numeric IS NULL THEN NULL ELSE 'execution' END),
                 billing_priced_at = COALESCE(billing_priced_at, CASE WHEN $4::numeric IS NULL THEN NULL ELSE now() END)
-         WHERE id = $1 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')`,
-        [orderId, startedAt, completedAt, billingPrice?.unit_price ?? null, billingPrice?.id ?? null],
+         WHERE id = $1 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')`;
+      await client.query(
+        updateQuery,
+        order.order_source === 'service_order'
+          ? [orderId, startedAt, completedAt]
+          : [orderId, startedAt, completedAt, billingPrice?.unit_price ?? null, billingPrice?.id ?? null],
       );
 
       // Cria registro no ledger PMOC (se o equipment_id existir)
@@ -284,6 +310,9 @@ async function syncServices(request, response, user, body) {
         )).rows[0];
 
         const details = JSON.stringify({
+          team_id: String(tech.team_id),
+          team_name: tech.team_name,
+          technician_id: String(tech.id),
           checklistAnswers: checklistAnswers || [],
           photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
           gps,

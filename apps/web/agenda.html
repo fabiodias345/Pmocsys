@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agenda operacional | PMOCSYS</title><link rel="stylesheet" href="./equipamentos.css"><link rel="stylesheet" href="./shared.css?v=3"><link rel="stylesheet" href="./agenda.css"><link rel="stylesheet" href="./shared.css?v=3"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agenda operacional | PMOCSYS</title><link rel="stylesheet" href="./equipamentos.css"><link rel="stylesheet" href="./shared.css?v=6"><link rel="stylesheet" href="./agenda.css"><link rel="stylesheet" href="./shared.css?v=6"></head>
 <body>
 <header class="topbar"><a class="brand" href="./dashboard.html">+ PMOCSYS</a><nav class="topnav" aria-label="Navegação principal"><a href="./dashboard.html">Visão geral</a><a href="./equipamentos.html">Equipamentos</a><a href="./ordens-servico-mockup.html">Ordens de serviço</a><a class="active" href="./agenda.html">Agenda operacional</a><a href="./empresas.html">Documentação</a><a href="./equipes.html">Equipes</a><a href="./usuarios.html" data-admin-only>Administradores</a><a href="#relatorios">Relatórios</a><a href="./pagamentos.html">Financeiro</a><a href="#documentacao">PMOC</a></nav><div class="user"><span id="user-initial">U</span><span id="user-name">Usuário</span></div></header>
 <main class="page">
+<p id="agenda-message" class="form-message" role="status" aria-live="polite"></p>
 <section class="page-head"><div class="page-title-group"><div><p>PLANEJAMENTO DIÁRIO DE LIMPEZA</p><h1>Agenda operacional</h1><span>Gere o roteiro do dia, acompanhe as equipes e marque os serviços concluídos.</span></div><div id="weather-mini" class="weather-mini" hidden><span id="weather-icon" class="weather-icon"></span><span id="weather-text" class="weather-text"></span></div></div><div class="head-actions"><button class="primary" id="generate-agenda" type="button">Gerar agenda do dia</button><button class="secondary" id="manage-blocked" type="button" hidden>Dias não úteis</button><button class="secondary danger-button" id="clear-day" type="button" hidden>Limpar este dia</button></div></section>
 <section class="agenda-toolbar">
   <label>Data<select id="agenda-date"><option value="today">Hoje</option><option value="tomorrow">Amanhã</option></select></label>
@@ -12,7 +13,7 @@
 </section>
 <section id="generation-panel" class="team-modes generation-panel">
   <div class="team-modes-title">Planejamento do dia<small>A agenda é criada apenas para a data selecionada.</small></div>
-  <div class="schedule-mode-switch" role="group" aria-label="Modo de geração"><button class="primary" id="automatic-mode" type="button">Automático</button><button class="secondary" id="manual-mode" type="button">Manual</button></div>
+  <div class="schedule-mode-switch" role="group" aria-label="Modo de geração"><button class="secondary" id="automatic-mode" type="button">Automático</button><button class="primary" id="manual-mode" type="button">Manual</button></div>
   <div id="automatic-plan" class="automatic-plan"><span><b>Equipe 1 — HU:</b> 30 limpezas de filtros</span><span><b>Equipe 2 — HU:</b> 5 higienizações</span><span><b>Equipe 3 — HU:</b> 5 higienizações se não houver corretiva</span><span><b>Equipe 4 — AEHU:</b> somente serviços do AEHU</span></div>
   <div id="manual-plan" class="manual-plan" hidden></div>
 </section>

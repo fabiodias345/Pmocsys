@@ -62,11 +62,11 @@ async function queryReport(user, url) {
     FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
     WHERE r.company_id=$1
     UNION ALL
-    SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, NULL::bigint AS equipment_id, o.team_id, o.assigned_to,
+    SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.equipment_id, o.team_id, o.assigned_to,
       o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz, o.request_date::timestamptz, o.created_at),
-      o.status, NULL, NULL, NULL, NULL, o.execution_location, o.request_number, o.technician_name, o.team_name,
+      o.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, COALESCE(eq.location, o.execution_location), o.request_number, o.technician_name, o.team_name,
       jsonb_build_object('notes', o.notes), 'service_order', o.id
-    FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id
+    FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id LEFT JOIN equipment eq ON eq.id=o.equipment_id
     WHERE o.status <> 'cancelled' AND (o.establishment_id IS NOT NULL OR o.unit_id IS NOT NULL)
   )
   SELECT x.*, e.code AS establishment_code,

@@ -5,6 +5,7 @@
 // Acesso: qualquer usuário autenticado, sempre no escopo da própria empresa.
 const { pool } = require('./db');
 const { fullAdmin } = require('./access');
+const { nextAvailableWorkingDay } = require('./scheduler');
 
 function json(response, status, body, request) {
   response.writeHead(status, {
@@ -35,9 +36,18 @@ async function handleDashboardSummary(request, response, user, url) {
     const period = url.searchParams.get('period') === 'month' ? 'month' : 'week';
     const bounds = periodBounds(period);
     const companyId = user.companyId;
+    // A agenda usa o próximo dia útil quando hoje é domingo/feriado. Incluí-lo
+    // no resumo evita que uma agenda recém-gerada apareça como meta 0/0.
+    const operationalDate = await nextAvailableWorkingDay(companyId);
     const establishmentId = fullAdmin(user) ? null : user.establishmentId;
-    const teamScope = establishmentId ? ' AND e.id = $2' : '';
-    const scopeParams = establishmentId ? [companyId, establishmentId] : [companyId];
+    const teamScope = establishmentId ? ' AND e.id = $3' : '';
+    const teamParams = establishmentId
+      ? [companyId, operationalDate, establishmentId]
+      : [companyId, operationalDate];
+    const osScope = establishmentId
+      ? 'AND COALESCE(o.establishment_id, u.establishment_id) = $2'
+      : '';
+    const osParams = establishmentId ? [companyId, establishmentId] : [companyId];
 
     // Máquinas realizadas por equipe: meta = serviços preventivos agendados no
     // período; realizadas = os que a equipe concluiu no período.
@@ -47,16 +57,17 @@ async function handleDashboardSummary(request, response, user, url) {
               COUNT(ag.id)::int AS meta
        FROM teams t
        JOIN establishments e ON e.id = t.establishment_id
-       LEFT JOIN agenda_services ag
+        LEFT JOIN agenda_services ag
          ON ag.team_id = t.id
-        AND ag.scheduled_for >= ${bounds.start}
-        AND ag.scheduled_for <= ${bounds.end}
+        AND ((ag.scheduled_for >= ${bounds.start}
+          AND ag.scheduled_for <= ${bounds.end})
+          OR ag.scheduled_for = $2::date)
        WHERE t.company_id = $1 AND t.active = true
          AND t.sort BETWEEN 1 AND 4
          AND t.name !~* '(^|[^0-9])equipe\\s*5($|[^0-9])'${teamScope}
        GROUP BY t.id
        ORDER BY t.sort, t.name`,
-      scopeParams,
+      teamParams,
     );
 
     // Situação das O.S. (ordens corretivas/faturamento) sem contar canceladas.
@@ -74,9 +85,9 @@ async function handleDashboardSummary(request, response, user, url) {
        LEFT JOIN clients c ON c.id = u.client_id
        LEFT JOIN establishments oe ON oe.id = o.establishment_id
        WHERE (c.company_id = $1 OR oe.company_id = $1)
-         ${establishmentId ? 'AND COALESCE(o.establishment_id, u.establishment_id) = $2' : ''}
+         ${osScope}
          AND o.status <> 'cancelled'`,
-      scopeParams,
+      osParams,
     );
 
     const teams = teamsResult.rows.map((team) => {

@@ -56,9 +56,36 @@ function applyAccess() {
     const reportsLink = nav.querySelector('a[href*="relatorios.html"], a[href="#relatorios"]');
     nav.insertBefore(adminLink, reportsLink || null);
   });
+  document.querySelectorAll('.topnav, .nav').forEach((nav) => {
+    const header = nav.closest('header');
+    if (!header || header.querySelector('[data-menu-toggle]')) return;
+    if (!nav.id) nav.id = 'main-navigation';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'menu-toggle';
+    toggle.dataset.menuToggle = 'true';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', nav.id);
+    toggle.setAttribute('aria-label', 'Abrir menu de navegação');
+    toggle.innerHTML = '<span></span><span></span><span></span>';
+    header.insertBefore(toggle, nav);
+    toggle.addEventListener('click', () => {
+      const open = header.classList.toggle('menu-open');
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Fechar menu de navegação' : 'Abrir menu de navegação');
+    });
+    nav.addEventListener('click', (event) => {
+      if (!event.target.closest('a')) return;
+      header.classList.remove('menu-open');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.setAttribute('aria-label', 'Abrir menu de navegação');
+    });
+  });
   document.querySelectorAll('.topnav a, .nav a').forEach((link) => {
     const href = link.getAttribute('href') || '';
     if (href === '#relatorios') link.setAttribute('href', './relatorios.html');
+    if (href === '#documentacao') link.setAttribute('href', './empresas.html#pmoc');
+    if (link.pathname.endsWith(accessPage)) link.setAttribute('aria-current', 'page');
     const restrictedToGeneralAdmin = href.includes('empresas.html') || href.includes('usuarios.html') || href.includes('pagamentos.html') || href.includes('#documentacao');
     if ((link.dataset.adminOnly && !isGeneralAdmin) || (!isGeneralAdmin && restrictedToGeneralAdmin)) link.remove();
   });
