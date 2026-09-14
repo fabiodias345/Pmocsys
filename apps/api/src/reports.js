@@ -79,7 +79,26 @@ async function queryReport(user, url) {
   FROM x LEFT JOIN establishments e ON e.id=x.establishment_id LEFT JOIN teams t ON t.id=x.team_id
     LEFT JOIN equipment eq ON eq.id=x.equipment_id LEFT JOIN units u ON u.id=eq.unit_id
   WHERE ${f.where} ORDER BY x.performed_at DESC, x.equipment_id NULLS LAST`, f.params);
-  return { filters: f, rows: result.rows.map((row) => ({ ...row, temperature_summary: temperatureSummary(row.details) })) };
+  const serviceTypes = [...new Set(result.rows.map((row) => row.service_type).filter(Boolean))];
+  const fields = serviceTypes.length
+    ? await pool.query(`SELECT f.id, f.label, f.field_type AS "fieldType"
+       FROM service_checklist_fields f
+       JOIN service_checklist_defs d ON d.id = f.checklist_id
+       WHERE d.company_id = $1 AND d.service_type = ANY($2::text[]) AND d.active = true`, [user.companyId, serviceTypes])
+    : { rows: [] };
+  const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field]));
+  return { filters: f, rows: result.rows.map((row) => ({ ...row, details: row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details, temperature_summary: temperatureSummary(row.details) })) };
+}
+
+function enrichChecklistAnswers(answers, fieldMap) {
+  if (!Array.isArray(answers)) return [];
+  return answers.map((answer) => {
+    const field = fieldMap.get(Number(answer?.fieldId));
+    const value = (field?.fieldType === 'photo' || typeof answer?.value === 'string' && answer.value.length > 180)
+      ? 'Foto ou evidência anexada'
+      : answer?.value;
+    return { ...answer, ...(field?.label && !answer.label ? { label: field.label } : {}), ...(field?.fieldType ? { fieldType: field.fieldType } : {}), value };
+  });
 }
 
 function reportRows(reportType, rows) {
@@ -124,4 +143,4 @@ async function handleReports(request, response, user, url) {
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports };
+module.exports = { handleReports, enrichChecklistAnswers };
