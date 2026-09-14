@@ -71,7 +71,7 @@ async function handleServiceOrders(request, response, user, url) {
     const item = input(await readBody(request));
     if (!item.requestNumber || !item.serviceDescription || !item.executionLocation) return json(response, 400, { error: 'request_number_description_location_required' }, request);
     if (!item.equipmentIdentifier) return json(response, 400, { error: 'equipment_identifier_required' }, request);
-    const equipment = await pool.query(`SELECT eq.id, eq.establishment_id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND (eq.tag = $2 OR eq.qr_code = $2) AND eq.active = true LIMIT 1`, [user.companyId, item.equipmentIdentifier]);
+    const equipment = await pool.query(`SELECT eq.id, eq.establishment_id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ((eq.tag = $2 OR eq.qr_code = $2) OR (eq.tag ~ '^[0-9]+$' AND $2 ~ '^[0-9]+$' AND ltrim(eq.tag, '0') = ltrim($2, '0'))) AND eq.active = true LIMIT 1`, [user.companyId, item.equipmentIdentifier]);
     if (!equipment.rows[0]) return json(response, 404, { error: 'equipment_not_found' }, request);
     if (!admin(user) && equipment.rows[0].establishment_id !== user.establishmentId) return json(response, 404, { error: 'equipment_not_found' }, request);
     if (!['low', 'normal', 'high', 'urgent'].includes(item.priority)) return json(response, 400, { error: 'invalid_priority' }, request);
