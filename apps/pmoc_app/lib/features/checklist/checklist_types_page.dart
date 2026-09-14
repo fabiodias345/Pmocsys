@@ -88,6 +88,12 @@ final checklistTypesInDisplayOrder = <ChecklistType>[
   checklistTypes[8],
 ];
 
+String? checklistRouteFilter(String label) => switch (label) {
+  'FILTROS' => 'filter_cleaning',
+  'CORRETIVA' => 'corrective',
+  _ => null,
+};
+
 class ChecklistTypesPage extends StatelessWidget {
   const ChecklistTypesPage({
     super.key,
@@ -122,8 +128,16 @@ class ChecklistTypesPage extends StatelessWidget {
                   itemBuilder: (_, index) => _ChecklistTypeCard(
                     type: checklistTypesInDisplayOrder[index],
                     onTap:
-                        checklistTypesInDisplayOrder[index].label == 'FILTROS'
+                        checklistRouteFilter(
+                              checklistTypesInDisplayOrder[index].label,
+                            ) ==
+                            'filter_cleaning'
                         ? () => _openFilterRoute(context)
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'corrective'
+                        ? () => _openCorrectiveRoute(context)
                         : () => _showPreviewMessage(
                             context,
                             checklistTypesInDisplayOrder[index],
@@ -184,6 +198,18 @@ class ChecklistTypesPage extends StatelessWidget {
           api: api,
           session: session,
           serviceTypeFilter: 'filter_cleaning',
+        ),
+      ),
+    );
+  }
+
+  void _openCorrectiveRoute(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServicesPage(
+          api: api,
+          session: session,
+          serviceTypeFilter: 'corrective',
         ),
       ),
     );
