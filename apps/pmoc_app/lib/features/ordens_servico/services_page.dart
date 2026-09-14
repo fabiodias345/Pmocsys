@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../services/api_client.dart';
 import '../checklist/checklist_page.dart';
+import 'route_planning.dart';
 
 /// Rótulo em português para cada tipo de serviço da agenda.
 String serviceTypeLabel(String type) {
@@ -213,6 +214,12 @@ class _ServicesPageState extends State<ServicesPage>
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           if (_demo) ...[const _DemoNotice(), const SizedBox(height: 20)],
+          FilledButton.icon(
+            onPressed: _demo ? null : () => _scanAndOpenChecklist(context),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Ler QR Code da máquina'),
+          ),
+          const SizedBox(height: 16),
           Text(
             widget.serviceTypeFilter == 'filter_cleaning'
                 ? 'Limpezas de filtros — hoje'
@@ -229,13 +236,15 @@ class _ServicesPageState extends State<ServicesPage>
   }
 
   List<Widget> _realOrders(BuildContext context) {
-    final orders = (_route?.orders ?? const <RouteOrder>[])
-        .where(
-          (order) =>
-              widget.serviceTypeFilter == null ||
-              order.serviceType == widget.serviceTypeFilter,
-        )
-        .toList();
+    final orders = sortRouteOrders(
+      (_route?.orders ?? const <RouteOrder>[])
+          .where(
+            (order) =>
+                widget.serviceTypeFilter == null ||
+                order.serviceType == widget.serviceTypeFilter,
+          )
+          .toList(),
+    );
     if (orders.isEmpty) {
       return [
         Card(
@@ -255,8 +264,25 @@ class _ServicesPageState extends State<ServicesPage>
         ),
       ];
     }
-    return [
-      for (final order in orders)
+    final result = <Widget>[];
+    String? previousGroup;
+    for (final order in orders) {
+      final group = routeGroupLabel(order);
+      if (group != previousGroup) {
+        result.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 8),
+            child: Text(
+              group,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+        );
+        previousGroup = group;
+      }
+      result.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: _RealOrderCard(
@@ -276,7 +302,53 @@ class _ServicesPageState extends State<ServicesPage>
             },
           ),
         ),
-    ];
+      );
+    }
+    return result;
+  }
+
+  Future<void> _scanAndOpenChecklist(BuildContext context) async {
+    final scannedQr = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const _QrScannerPage()),
+    );
+    if (!context.mounted || scannedQr == null) return;
+    final order = findRouteOrderByQr(
+      _route?.orders ?? const <RouteOrder>[],
+      scannedQr,
+    );
+    if (order == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Máquina fora da rota'),
+          content: const Text('Esta máquina não está na lista de hoje.'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Entendi'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChecklistPage(
+          service: _toDemoRecord(order),
+          checklist: _route?.checklistFor(order.serviceType),
+          submission: ChecklistSubmission(
+            api: widget.api,
+            session: widget.session,
+            orderId: order.id,
+            equipmentId: order.equipmentId,
+            serviceType: order.serviceType,
+          ),
+          onComplete: () {},
+        ),
+      ),
+    );
+    if (context.mounted) _load(showLoading: false);
   }
 }
 
@@ -465,31 +537,19 @@ class _QrScannerPageState extends State<_QrScannerPage> {
   }
 
   Future<void> _typeCode() async {
-    final input = TextEditingController();
+    await _controller.stop();
+    if (!mounted) return;
     final code = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Digitar QR Code'),
-        content: TextField(
-          controller: input,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Ex.: AC-0102'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, input.text),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
+      builder: (_) => const _ManualCodeDialog(),
     );
-    input.dispose();
-    if (mounted && code?.trim().isNotEmpty == true)
+    if (mounted && code?.trim().isNotEmpty == true) {
       Navigator.pop(context, code!.trim());
+      return;
+    }
+    if (mounted) {
+      await _controller.start();
+    }
   }
 
   @override
@@ -536,6 +596,45 @@ class _QrScannerPageState extends State<_QrScannerPage> {
         ),
       ],
     ),
+  );
+}
+
+class _ManualCodeDialog extends StatefulWidget {
+  const _ManualCodeDialog();
+
+  @override
+  State<_ManualCodeDialog> createState() => _ManualCodeDialogState();
+}
+
+class _ManualCodeDialogState extends State<_ManualCodeDialog> {
+  final _input = TextEditingController();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Digitar QR Code'),
+    content: TextField(
+      controller: _input,
+      autofocus: true,
+      textInputAction: TextInputAction.done,
+      decoration: const InputDecoration(hintText: 'Ex.: AC-0102'),
+      onSubmitted: (_) => Navigator.pop(context, _input.text),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _input.text),
+        child: const Text('Confirmar'),
+      ),
+    ],
   );
 }
 
