@@ -39,3 +39,15 @@ Os campos da seção **Itens do checklist** são carregados da definição ativa
 API conforme o tipo do serviço. Assim, filtros, preventivas e corretivas
 compartilham a identificação e as evidências, mas mantêm suas próprias
 perguntas técnicas.
+## Regra vigente para ordens de serviÃ§o
+
+O Admin deve escolher a equipe responsÃ¡vel antes de salvar qualquer O.S., sem
+equipe prÃ©-selecionada. A regra vale para corretivas, dutos e demais tipos.
+
+- A equipe escolhida Ã© gravada na O.S. e enviada ao APK.
+- O tipo do serviÃ§o permanece separado da equipe e define o checklist aberto.
+- Corretiva nÃ£o Ã© mais enviada automaticamente para a Equipe 3.
+- O.S. concluÃ­da sai da fila operacional, mas permanece no histÃ³rico para
+  RelatÃ³rios e PMOC.
+- O patrimÃ´nio/FUEL Ã© lido somente como identificador numÃ©rico da linha
+  PatrimÃ´nio ou FUEL, preservando zeros Ã  esquerda.

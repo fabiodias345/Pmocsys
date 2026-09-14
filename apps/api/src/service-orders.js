@@ -1,8 +1,6 @@
 const { pool } = require('./db');
 const { technicalAdmin, fullAdmin } = require('./access');
 const { TYPES } = require('./payments');
-const { onCorrectiveOrderCreated, onCorrectiveOrderClosed } = require('./corrective-trigger');
-const { routeOperationalOrder } = require('./service-order-routing');
 
 function json(response, status, body, request) { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); }
 const nullable = (value) => String(value ?? '').trim() || null;
@@ -17,7 +15,7 @@ function establishmentHint(body) {
 }
 
 function input(body) {
-  return { requestNumber: nullable(body.requestNumber), equipmentIdentifier: nullable(body.equipmentIdentifier), requestDate: nullable(body.requestDate), priority: nullable(body.priority) || 'normal', requestingOrg: nullable(body.requestingOrg), requesterName: nullable(body.requesterName), requesterContact: nullable(body.requesterContact), requesterEmail: nullable(body.requesterEmail), executionLocation: nullable(body.executionLocation), serviceCode: nullable(body.serviceCode), serviceDescription: nullable(body.serviceDescription), situation: nullable(body.situation), paymentMode: nullable(body.paymentMode), budgetClassification: nullable(body.budgetClassification), standardUnit: nullable(body.standardUnit), quantity: numberOrNull(body.quantity), estimatedValue: numberOrNull(body.estimatedValue), sourceDocumentName: nullable(body.sourceDocumentName), establishmentId: numberOrNull(body.establishmentId), unitId: numberOrNull(body.unitId), teamName: nullable(body.teamName), technicianName: nullable(body.technicianName), technicianPhone: nullable(body.technicianPhone), assignedTo: numberOrNull(body.assignedTo), dispatchStatus: nullable(body.dispatchStatus) || 'pending', status: nullable(body.status) || 'planned', serviceType: nullable(body.serviceType), quantity: numberOrNull(body.quantity) || 1 };
+  return { requestNumber: nullable(body.requestNumber), equipmentIdentifier: nullable(body.equipmentIdentifier), requestDate: nullable(body.requestDate), priority: nullable(body.priority) || 'normal', requestingOrg: nullable(body.requestingOrg), requesterName: nullable(body.requesterName), requesterContact: nullable(body.requesterContact), requesterEmail: nullable(body.requesterEmail), executionLocation: nullable(body.executionLocation), serviceCode: nullable(body.serviceCode), serviceDescription: nullable(body.serviceDescription), situation: nullable(body.situation), paymentMode: nullable(body.paymentMode), budgetClassification: nullable(body.budgetClassification), standardUnit: nullable(body.standardUnit), quantity: numberOrNull(body.quantity), estimatedValue: numberOrNull(body.estimatedValue), sourceDocumentName: nullable(body.sourceDocumentName), establishmentId: numberOrNull(body.establishmentId), unitId: numberOrNull(body.unitId), teamId: numberOrNull(body.teamId), teamName: nullable(body.teamName), technicianName: nullable(body.technicianName), technicianPhone: nullable(body.technicianPhone), assignedTo: numberOrNull(body.assignedTo), dispatchStatus: nullable(body.dispatchStatus) || 'pending', status: nullable(body.status) || 'planned', serviceType: nullable(body.serviceType), quantity: numberOrNull(body.quantity) || 1 };
 }
 
 async function scope(user, establishmentId) {
@@ -35,7 +33,7 @@ const select = `SELECT o.id, o.request_number, o.request_date, o.priority, o.sta
 
 async function handleServiceOrders(request, response, user, url) {
   if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-  if (request.method === 'GET' && url.pathname === '/service-orders') { const scoped = await scope(user, url.searchParams.get('establishmentId') ? Number(url.searchParams.get('establishmentId')) : null); const result = await pool.query(`${select} WHERE ${scoped.where} ORDER BY o.request_date DESC, o.id DESC`, scoped.params); return json(response, 200, { serviceOrders: result.rows }, request); }
+  if (request.method === 'GET' && url.pathname === '/service-orders') { const scoped = await scope(user, url.searchParams.get('establishmentId') ? Number(url.searchParams.get('establishmentId')) : null); const result = await pool.query(`${select} WHERE ${scoped.where} AND o.status NOT IN ('completed', 'cancelled') ORDER BY o.request_date DESC, o.id DESC`, scoped.params); const completed = await pool.query(`SELECT COUNT(*)::int AS total FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN establishments oe ON oe.id = o.establishment_id WHERE ${scoped.where} AND o.status = 'completed' AND o.completed_at >= date_trunc('month', CURRENT_DATE)`, scoped.params); return json(response, 200, { serviceOrders: result.rows, completedThisMonth: completed.rows[0].total }, request); }
   if (request.method === 'PUT' && (url.pathname === '/service-orders' || /^\/service-orders\/\d+$/.test(url.pathname))) {
     const body = await readBody(request);
     const orderId = Number(url.pathname === '/service-orders' ? body.id : url.pathname.split('/').pop());
@@ -88,19 +86,13 @@ async function handleServiceOrders(request, response, user, url) {
     const establishmentId = item.establishmentId || unit.rows[0]?.establishment_id || hinted.rows[0]?.id || (admin(user) ? (await pool.query("SELECT id FROM establishments WHERE company_id = $1 AND active = true ORDER BY CASE WHEN code = 'HU' THEN 0 ELSE 1 END, code LIMIT 1", [user.companyId])).rows[0]?.id : user.establishmentId);
     if (!establishmentId) return json(response, 400, { error: 'establishment_required' }, request);
     if (!admin(user) && establishmentId !== user.establishmentId) return json(response, 404, { error: 'establishment_not_found' }, request);
-    const values = [item.unitId, establishmentId, equipment.rows[0].id, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, item.teamName, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id];
-    const result = await pool.query(`INSERT INTO service_orders (unit_id, establishment_id, equipment_id, request_number, request_date, priority, status, requesting_org, requester_name, requester_contact, requester_email, execution_location, service_code, service_description, situation, payment_mode, budget_classification, standard_unit, quantity, estimated_value, source_document_name, team_name, technician_name, technician_phone, assigned_to, dispatch_status, service_type, unit_price, price_id) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id, request_number`, values);
-    // Gatilho de prioridade corretiva: O.S. corretiva nova vai para a equipe
-    // corrective do estabelecimento e cancela as higienizações abertas dela na
-    // hora (sem esperar regenerar a agenda).
-    let correctiveTrigger = null;
-    let automaticRouting = null;
-    if (item.serviceType === 'corrective') {
-      try { correctiveTrigger = await onCorrectiveOrderCreated({ companyId: user.companyId, serviceOrderId: result.rows[0].id, establishmentId }); } catch (error) { console.error('corrective_assignment_failed', error); correctiveTrigger = { assigned: false, error: 'corrective_assignment_failed' }; }
-    } else {
-      try { automaticRouting = await routeOperationalOrder({ companyId: user.companyId, serviceOrderId: result.rows[0].id, establishmentId, serviceType: item.serviceType, priority: item.priority }); } catch (error) { console.error('operational_routing_failed', error); automaticRouting = { assigned: false, error: 'operational_routing_failed' }; }
-    }
-    return json(response, 201, { serviceOrder: result.rows[0], correctiveTrigger, automaticRouting }, request);
+    let team = null;
+    if (!item.teamId) return json(response, 400, { error: 'team_required' }, request);
+    team = (await pool.query('SELECT id, name FROM teams WHERE id = $1 AND company_id = $2 AND establishment_id = $3 AND active = true', [item.teamId, user.companyId, establishmentId])).rows[0];
+    if (!team) return json(response, 404, { error: 'team_not_found' }, request);
+    const values = [item.unitId, establishmentId, equipment.rows[0].id, team?.id || null, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || item.teamName, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id];
+    const result = await pool.query(`INSERT INTO service_orders (unit_id, establishment_id, equipment_id, team_id, request_number, request_date, priority, status, requesting_org, requester_name, requester_contact, requester_email, execution_location, service_code, service_description, situation, payment_mode, budget_classification, standard_unit, quantity, estimated_value, source_document_name, team_name, technician_name, technician_phone, assigned_to, dispatch_status, service_type, unit_price, price_id) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id, request_number`, values);
+    return json(response, 201, { serviceOrder: result.rows[0], assignedTeam: { id: team.id, name: team.name } }, request);
   }
   return false;
 }

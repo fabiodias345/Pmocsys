@@ -512,7 +512,9 @@ class RealServiceDetailPage extends StatelessWidget {
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
           ),
-          onComplete: () {},
+          // Ao concluir pelo detalhe, remova também o detalhe da pilha para
+          // voltar à lista já filtrada (filtros, corretivas ou outro serviço).
+          onComplete: () => Navigator.of(context).pop(),
         ),
       ),
     );

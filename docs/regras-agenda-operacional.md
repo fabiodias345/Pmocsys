@@ -275,3 +275,13 @@ Em ambos os modos, a geração cria somente serviços da data selecionada, respe
 capacidade, não mistura HU e AEHU e mantém pendente o que não for alocado.
 
 O histórico oficial de execuções (`pmoc_records`) também é consultado pelo planejador. Assim, uma limpeza registrada no histórico impede nova rota para a mesma máquina no ciclo, mesmo que não exista uma linha correspondente em `agenda_services`.
+## 15. Regra vigente para O.S. manuais
+
+Esta seÃ§Ã£o substitui o roteamento automÃ¡tico de O.S. descrito anteriormente.
+
+- O Admin escolhe manualmente a equipe responsÃ¡vel para toda nova O.S.
+- Nenhuma equipe Ã© prÃ©-selecionada e o salvamento Ã© bloqueado sem escolha.
+- Corretiva nÃ£o Ã© direcionada automaticamente para a Equipe 3.
+- Duto continua sendo do tipo `duct` e abre o checklist de dutos; nÃ£o deve ser
+  convertido em `corrective` apenas por causa da equipe escolhida.
+- A equipe escolhida deve ser ativa e pertencer ao mesmo estabelecimento.

@@ -92,7 +92,7 @@ async function getRoute(request, response, user, date) {
      FROM service_orders o
      JOIN equipment eq ON eq.id = o.equipment_id
      JOIN units u ON u.id = eq.unit_id
-     WHERE o.team_id = $1 AND o.service_type = 'corrective'
+     WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct')
        AND COALESCE(o.scheduled_for, o.request_date) <= $2
        AND o.status IN ('planned', 'scheduled', 'in_progress')
      ORDER BY 8, 6`,
@@ -256,7 +256,7 @@ async function syncServices(request, response, user, body) {
          WHERE id = $1 AND team_id = $2 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
          UNION ALL
          SELECT id, equipment_id, service_type, status, 'service_order' AS order_source FROM service_orders
-         WHERE id = $1 AND team_id = $2 AND service_type = 'corrective'
+         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct')
            AND status IN ('planned', 'scheduled', 'in_progress')
          LIMIT 1`,
         [orderId, tech.team_id],

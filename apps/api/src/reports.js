@@ -67,7 +67,13 @@ async function queryReport(user, url) {
       o.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, COALESCE(eq.location, o.execution_location), o.request_number, o.technician_name, o.team_name,
       jsonb_build_object('notes', o.notes), 'service_order', o.id
     FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id LEFT JOIN equipment eq ON eq.id=o.equipment_id
-    WHERE o.status <> 'cancelled' AND (o.establishment_id IS NOT NULL OR o.unit_id IS NOT NULL)
+    WHERE o.status <> 'cancelled'
+      AND (o.establishment_id IS NOT NULL OR o.unit_id IS NOT NULL)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM pmoc_records p
+        WHERE p.source_type = 'app' AND p.source_id = o.id
+      )
   )
   SELECT x.*, e.code AS establishment_code,
     COALESCE(t.name, x.team_name) AS resolved_team_name, u.name AS unit_name,

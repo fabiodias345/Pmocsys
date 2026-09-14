@@ -90,6 +90,7 @@ final checklistTypesInDisplayOrder = <ChecklistType>[
 
 String? checklistRouteFilter(String label) => switch (label) {
   'FILTROS' => 'filter_cleaning',
+  'DUTOS' => 'duct',
   'CORRETIVA' => 'corrective',
   _ => null,
 };
@@ -138,6 +139,11 @@ class ChecklistTypesPage extends StatelessWidget {
                               ) ==
                               'corrective'
                         ? () => _openCorrectiveRoute(context)
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'duct'
+                        ? () => _openDuctRoute(context)
                         : () => _showPreviewMessage(
                             context,
                             checklistTypesInDisplayOrder[index],
@@ -211,6 +217,15 @@ class ChecklistTypesPage extends StatelessWidget {
           session: session,
           serviceTypeFilter: 'corrective',
         ),
+      ),
+    );
+  }
+
+  void _openDuctRoute(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ServicesPage(api: api, session: session, serviceTypeFilter: 'duct'),
       ),
     );
   }

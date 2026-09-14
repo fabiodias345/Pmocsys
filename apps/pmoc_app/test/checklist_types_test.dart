@@ -5,4 +5,8 @@ void main() {
   test('botao CORRETIVA abre a rota de corretivas', () {
     expect(checklistRouteFilter('CORRETIVA'), 'corrective');
   });
+
+  test('botao DUTOS abre a rota de dutos', () {
+    expect(checklistRouteFilter('DUTOS'), 'duct');
+  });
 }

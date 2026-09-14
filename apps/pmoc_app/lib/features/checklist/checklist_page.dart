@@ -55,6 +55,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
   final _textAnswers = <int, String>{};
   final _yesNoAnswers = <int, bool>{};
   final _photos = <int, Uint8List>{};
+  final _textControllers = <int, TextEditingController>{};
+  final _fieldFocusNodes = <int, FocusNode>{};
   final _nonConformityDescriptions = <int, String>{};
   final _confirmedEpis = <String>{};
   Uint8List? _signature;
@@ -95,9 +97,20 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   @override
+  void dispose() {
+    for (final controller in _textControllers.values) {
+      controller.dispose();
+    }
+    for (final node in _fieldFocusNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final completed = _allRequiredAnswered();
-    final answered = _fields.where(_isAnswered).length;
+    final answered = _visibleFields.where(_isAnswered).length;
     final nonConformities = _nonConformityDescriptions.length;
     return Scaffold(
       backgroundColor: _usesStandardEvidence ? Colors.white : null,
@@ -516,7 +529,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       'LIMPEZA E CONSERVAÇÃO',
       'REINSTALAÇÃO E FUNCIONAMENTO',
     ];
-    for (var index = 0; index < _fields.length; index++) {
+    for (var index = 0; index < _visibleFields.length; index++) {
       if (index == -1) {
         output.add(
           Padding(
@@ -536,10 +549,62 @@ class _ChecklistPageState extends State<ChecklistPage> {
           ),
         );
       }
-      output.add(_fieldCard(_fields[index]));
+      output.add(_fieldCard(_visibleFields[index]));
       output.add(const SizedBox(height: 10));
     }
     return output;
+  }
+
+  List<ChecklistField> get _visibleFields =>
+      _fields.where(_isFieldVisible).toList();
+
+  bool _isFieldVisible(ChecklistField field) {
+    final label = field.label.toLowerCase();
+    if (label.contains('quais') &&
+        label.contains('pe') &&
+        label.contains('troc')) {
+      return _yesNoAnswerFor('trocadas') == true;
+    }
+    if (label.contains('metros de isolamento')) {
+      return _yesNoAnswerFor('isolamento da linha') == false;
+    }
+    return true;
+  }
+
+  bool? _yesNoAnswerFor(String text) {
+    for (final field in _fields) {
+      if (field.label.toLowerCase().contains(text)) {
+        return _yesNoAnswers[field.id];
+      }
+    }
+    return null;
+  }
+
+  bool _isFieldRequired(ChecklistField field) {
+    final label = field.label.toLowerCase();
+    if (label.contains('quais') &&
+        label.contains('pe') &&
+        label.contains('troc')) {
+      return _yesNoAnswerFor('trocadas') == true;
+    }
+    if (label.contains('metros de isolamento')) {
+      return _yesNoAnswerFor('isolamento da linha') == false;
+    }
+    return field.required;
+  }
+
+  FocusNode _focusNodeFor(ChecklistField field) =>
+      _fieldFocusNodes.putIfAbsent(field.id, FocusNode.new);
+
+  void _focusNextField(int fieldId) {
+    final index = _visibleFields.indexWhere((field) => field.id == fieldId);
+    if (index >= 0 && index + 1 < _visibleFields.length) {
+      FocusScope.of(
+        context,
+      ).requestFocus(_focusNodeFor(_visibleFields[index + 1]));
+    } else {
+      FocusScope.of(context).unfocus();
+    }
   }
 
   Widget _filterBottomBar(bool completed, int answered, int nonConformities) =>
@@ -610,7 +675,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                if (!field.required)
+                if (!_isFieldRequired(field))
                   Text(
                     'opcional',
                     style: Theme.of(context).textTheme.bodySmall,
@@ -725,20 +790,29 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   Widget _textInput(ChecklistField field) {
+    final controller = _textControllers.putIfAbsent(
+      field.id,
+      () => TextEditingController(text: _textAnswers[field.id]),
+    );
     return TextFormField(
       key: ValueKey('field_${field.id}'),
+      controller: controller,
+      focusNode: _focusNodeFor(field),
       textCapitalization: TextCapitalization.sentences,
+      textInputAction: TextInputAction.next,
       decoration: const InputDecoration(
         border: OutlineInputBorder(),
         isDense: true,
       ),
       validator: (value) {
-        if (field.required && (value == null || value.trim().isEmpty)) {
+        if (_isFieldRequired(field) &&
+            (value == null || value.trim().isEmpty)) {
           return 'Campo obrigatório.';
         }
         return null;
       },
       onChanged: (value) => _textAnswers[field.id] = value,
+      onFieldSubmitted: (_) => _focusNextField(field.id),
     );
   }
 
@@ -747,7 +821,13 @@ class _ChecklistPageState extends State<ChecklistPage> {
     final unit = displayUnit == null ? '' : ' $displayUnit';
     return TextFormField(
       key: ValueKey('field_${field.id}'),
+      controller: _textControllers.putIfAbsent(
+        field.id,
+        () => TextEditingController(text: _textAnswers[field.id]),
+      ),
+      focusNode: _focusNodeFor(field),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: TextInputAction.next,
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
       decoration: InputDecoration(
         border: const OutlineInputBorder(),
@@ -764,7 +844,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       validator: (value) {
         final raw = value?.trim() ?? '';
         if (raw.isEmpty) {
-          return field.required ? 'Campo obrigatório.' : null;
+          return _isFieldRequired(field) ? 'Campo obrigatório.' : null;
         }
         if (!isNumericMeasurement(raw)) return 'Informe apenas números.';
         final parsed = double.tryParse(raw.replaceAll(',', '.'));
@@ -778,6 +858,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
         return null;
       },
       onChanged: (value) => _textAnswers[field.id] = value,
+      onFieldSubmitted: (_) => _focusNextField(field.id),
     );
   }
 
@@ -841,25 +922,27 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   Future<void> _capturePhoto(ChecklistField field) async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('Usar câmera'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
+    final source = _cameraOnlyPhoto(field)
+        ? ImageSource.camera
+        : await showModalBottomSheet<ImageSource>(
+            context: context,
+            builder: (context) => SafeArea(
+              child: Wrap(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.camera_alt_outlined),
+                    title: const Text('Usar câmera'),
+                    onTap: () => Navigator.pop(context, ImageSource.camera),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: const Text('Escolher da galeria'),
+                    onTap: () => Navigator.pop(context, ImageSource.gallery),
+                  ),
+                ],
+              ),
             ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Escolher da galeria'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
+          );
     if (source == null) return;
     final picked = await _picker.pickImage(
       source: source,
@@ -878,6 +961,11 @@ class _ChecklistPageState extends State<ChecklistPage> {
     setState(() => _photos[field.id] = bytes);
   }
 
+  bool _cameraOnlyPhoto(ChecklistField field) {
+    final label = field.label.toLowerCase();
+    return label.contains('após o reparo') || label.contains('apos o reparo');
+  }
+
   bool _allRequiredAnswered() {
     if (_usesStandardEvidence &&
         !hasRequiredFilterStartEvidence(
@@ -893,8 +981,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
         )) {
       return false;
     }
-    for (final field in _fields) {
-      if (!field.required) continue;
+    for (final field in _visibleFields) {
+      if (!_isFieldRequired(field)) continue;
       switch (field.fieldType) {
         case 'yes_no':
           if (!_yesNoAnswers.containsKey(field.id) ||
@@ -1009,7 +1097,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       }).toList();
       if (_initialPhoto != null) {
         photos.insert(0, {
-          'kind': 'dirty_filter',
+          'kind': _isFilterService ? 'dirty_filter' : 'initial_equipment',
           'data': base64Encode(_initialPhoto!),
           'mimeType': 'image/jpeg',
         });
@@ -1084,14 +1172,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
 
   Future<bool> _confirmFilterSummary() async {
     final conformes = _yesNoAnswers.values.where((value) => value).length;
-    final pending = _fields.where((field) => !_isAnswered(field)).length;
-    final signaturePending = _fields.any(
+    final pending = _visibleFields.where((field) => !_isAnswered(field)).length;
+    final signaturePending = _visibleFields.any(
       (field) => field.fieldType == 'signature' && _signature == null,
     );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Resumo da limpeza'),
+        title: Text('Resumo do ${_serviceTitle.toLowerCase()}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
