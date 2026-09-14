@@ -41,7 +41,7 @@
     } finally { URL.revokeObjectURL(url); }
   };
   const clearForm = () => fields.forEach(name => { const control = form.elements[name]; if (control && control.tagName !== 'SELECT') control.value = ''; });
-  const fillForm = data => fields.forEach(name => { const control = form.elements[name]; if (control && data[name] !== null && data[name] !== undefined && data[name] !== '') control.value = data[name]; });
+  const fillForm = data => { fields.forEach(name => { const control = form.elements[name]; if (control && data[name] !== null && data[name] !== undefined && data[name] !== '') { control.value = data[name]; control.dispatchEvent(new Event('input', { bubbles: true })); } }); const equipment = form.elements.equipmentIdentifier; const source = String(data.serviceDescription || form.elements.serviceDescription?.value || ''); const match = source.match(/(?:FUEL|PATRIM[^:\d]*):?\s*(\d+)/i); if (equipment && !equipment.value.trim() && match) equipment.value = match[1]; };
 
   const processFile = async file => {
     if (!file || !file.type.startsWith('image/')) { message('Copie uma imagem ou um print para colar aqui.', true); return; }
