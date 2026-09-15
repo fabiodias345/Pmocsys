@@ -23,3 +23,11 @@ Comandos e resultados:
 
 Preocupacoes:
 - O reenvio idempotente exige correspondencia de empresa, equipe e ordem; reutilizacao da chave para outra ordem retorna `execution_order_mismatch`.
+
+## Fix round 2
+
+Status: concluida
+
+Comandos e resultados:
+- `node --test apps/api/test/app-sync.test.js` - 1 aprovado, 0 falhas; cobre novo `executionId` para ordem concluida com rejeicao.
+- `git diff --check` - sem erros de espacos.

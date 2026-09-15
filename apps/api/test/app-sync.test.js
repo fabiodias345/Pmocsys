@@ -109,12 +109,18 @@ test('reenvio do mesmo executionId retorna sucesso sem duplicar PMOC', async (t)
   const reusedForAnotherOrder = await appApi(base, token, {
     records: [{ ...record, orderId: fixture.secondOrderId }],
   });
+  const newExecutionForCompletedOrder = await appApi(base, token, {
+    records: [{ ...record, executionId: `${executionId}-new` }],
+  });
 
   assert.equal(first.synced, 1);
   assert.equal(second.synced, 1);
   assert.equal(reusedForAnotherOrder.synced, 0);
   assert.equal(reusedForAnotherOrder.rejected, 1);
   assert.equal(reusedForAnotherOrder.results[0].reason, 'execution_order_mismatch');
+  assert.equal(newExecutionForCompletedOrder.synced, 0);
+  assert.equal(newExecutionForCompletedOrder.rejected, 1);
+  assert.equal(newExecutionForCompletedOrder.results[0].reason, 'order_not_found_or_not_yours');
   const records = await pool.query(
     "SELECT id FROM pmoc_records WHERE source_type = 'app' AND source_id = $1",
     [fixture.orderId],
