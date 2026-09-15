@@ -6,17 +6,14 @@ import 'package:uuid/uuid.dart';
 import 'api_client.dart';
 import 'offline_queue_storage.dart';
 
-typedef SyncRecords = Future<SyncResult> Function(
-  List<Map<String, dynamic>> records,
-  String token,
-);
+typedef SyncRecords =
+    Future<SyncResult> Function(
+      List<Map<String, dynamic>> records,
+      String token,
+    );
 
 class QueueSyncResult {
-  const QueueSyncResult({
-    this.synced = 0,
-    this.pending = 0,
-    this.failed = 0,
-  });
+  const QueueSyncResult({this.synced = 0, this.pending = 0, this.failed = 0});
 
   final int synced;
   final int pending;
@@ -37,7 +34,8 @@ class OfflineSyncService {
     Uuid? uuid,
   }) : _storage = storage ?? OfflineQueueStorage(),
        _uuid = uuid ?? const Uuid(),
-       _syncRecords = syncRecords ??
+       _syncRecords =
+           syncRecords ??
            ((records, token) => (apiClient ?? ApiClient()).syncServices(
              records: records,
              token: token,
@@ -73,10 +71,10 @@ class OfflineSyncService {
           result = result.add(const QueueSyncResult(synced: 1));
         }
       } on SocketException {
-        await _storage.markFailed(item.id, 'Sem conexao com a rede.');
+        await _storage.markPending(item.id, 'Sem conexao com a rede.');
         result = result.add(const QueueSyncResult(pending: 1));
       } on TimeoutException {
-        await _storage.markFailed(item.id, 'Tempo de conexao esgotado.');
+        await _storage.markPending(item.id, 'Tempo de conexao esgotado.');
         result = result.add(const QueueSyncResult(pending: 1));
       } on ApiException catch (error) {
         await _storage.markFailed(item.id, error.message);

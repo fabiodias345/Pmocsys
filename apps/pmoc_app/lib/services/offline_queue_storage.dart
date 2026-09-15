@@ -39,10 +39,7 @@ class OfflineQueueStorage {
     );
   }
 
-  OfflineQueueStorage._({
-    this._databasePath,
-    required this._isTestDatabase,
-  });
+  OfflineQueueStorage._({this._databasePath, required this._isTestDatabase});
 
   static int _nextId = 0;
 
@@ -87,6 +84,18 @@ class OfflineQueueStorage {
         'SET state = ?, last_error = ?, attempts = attempts + 1 '
         'WHERE id = ?',
         ['failed', error, id],
+      );
+    });
+  }
+
+  Future<void> markPending(String id, String error) async {
+    final database = await _openDatabase();
+    await database.transaction((transaction) async {
+      await transaction.rawUpdate(
+        'UPDATE offline_queue '
+        'SET state = ?, last_error = ?, attempts = attempts + 1 '
+        'WHERE id = ?',
+        ['pending', error, id],
       );
     });
   }

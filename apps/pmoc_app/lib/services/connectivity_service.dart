@@ -2,22 +2,37 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 
+typedef ConnectivityCheck = Future<List<ConnectivityResult>> Function();
+
 class ConnectivityService {
-  ConnectivityService({Connectivity? connectivity})
-    : _connectivity = connectivity ?? Connectivity();
+  ConnectivityService({
+    Connectivity? connectivity,
+    this.connectivityChanges,
+    this.checkConnectivity,
+  }) : _connectivity = connectivity ?? Connectivity();
 
   final Connectivity _connectivity;
+  final Stream<List<ConnectivityResult>>? connectivityChanges;
+  final ConnectivityCheck? checkConnectivity;
   StreamSubscription<List<ConnectivityResult>>? _subscription;
+  var _generation = 0;
 
   Future<void> listen(FutureOr<void> Function() onOnline) async {
     await cancel();
-    _subscription = _connectivity.onConnectivityChanged.listen((results) {
-      if (_isOnline(results)) onOnline();
-    });
-    if (_isOnline(await _connectivity.checkConnectivity())) onOnline();
+    final generation = _generation;
+    _subscription = (connectivityChanges ?? _connectivity.onConnectivityChanged)
+        .listen((results) {
+          if (_generation == generation && _isOnline(results)) onOnline();
+        });
+    final results =
+        await (checkConnectivity ?? _connectivity.checkConnectivity)();
+    if (_generation == generation && _isOnline(results)) {
+      await onOnline();
+    }
   }
 
   Future<void> cancel() async {
+    _generation += 1;
     await _subscription?.cancel();
     _subscription = null;
   }
