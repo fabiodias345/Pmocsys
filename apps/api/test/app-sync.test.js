@@ -45,17 +45,17 @@ async function seed() {
     [companyId, 'Auxiliar sync', '(43) 98888-0000'],
   );
   await pool.query('INSERT INTO team_compositions (team_id, technician_id, assistant_id) VALUES ($1, $2, $3)', [team.rows[0].id, technician.rows[0].id, assistant.rows[0].id]);
-  const order = await pool.query(
-    "INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for) VALUES ($1, $2, 'filter_cleaning', 'scheduled', '2026-09-15') RETURNING id",
+  const orders = await pool.query(
+    "INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for) VALUES ($1, $2, 'filter_cleaning', 'scheduled', '2026-09-15'), ($1, $2, 'filter_cleaning', 'scheduled', '2026-09-15') RETURNING id",
     [equipment.rows[0].id, team.rows[0].id],
   );
-  return { companyId, clientId: client.rows[0].id, establishmentId: establishment.rows[0].id, unitId: unit.rows[0].id, equipmentId: equipment.rows[0].id, teamId: team.rows[0].id, technicianId: technician.rows[0].id, assistantId: assistant.rows[0].id, login: `sync-${suffix}`, orderId: order.rows[0].id };
+  return { companyId, clientId: client.rows[0].id, establishmentId: establishment.rows[0].id, unitId: unit.rows[0].id, equipmentId: equipment.rows[0].id, teamId: team.rows[0].id, technicianId: technician.rows[0].id, assistantId: assistant.rows[0].id, login: `sync-${suffix}`, orderId: orders.rows[0].id, secondOrderId: orders.rows[1].id };
 }
 
 async function cleanup(fixture) {
   await pool.query('DELETE FROM app_sync_executions WHERE company_id = $1', [fixture.companyId]);
   await pool.query('DELETE FROM pmoc_records WHERE company_id = $1', [fixture.companyId]);
-  await pool.query('DELETE FROM agenda_services WHERE id = $1', [fixture.orderId]);
+  await pool.query('DELETE FROM agenda_services WHERE id IN ($1, $2)', [fixture.orderId, fixture.secondOrderId]);
   await pool.query('DELETE FROM team_compositions WHERE team_id = $1', [fixture.teamId]);
   await pool.query('DELETE FROM technicians WHERE id = $1', [fixture.technicianId]);
   await pool.query('DELETE FROM assistants WHERE id = $1', [fixture.assistantId]);
@@ -106,9 +106,15 @@ test('reenvio do mesmo executionId retorna sucesso sem duplicar PMOC', async (t)
 
   const first = await appApi(base, token, { records: [record] });
   const second = await appApi(base, token, { records: [record] });
+  const reusedForAnotherOrder = await appApi(base, token, {
+    records: [{ ...record, orderId: fixture.secondOrderId }],
+  });
 
   assert.equal(first.synced, 1);
   assert.equal(second.synced, 1);
+  assert.equal(reusedForAnotherOrder.synced, 0);
+  assert.equal(reusedForAnotherOrder.rejected, 1);
+  assert.equal(reusedForAnotherOrder.results[0].reason, 'execution_order_mismatch');
   const records = await pool.query(
     "SELECT id FROM pmoc_records WHERE source_type = 'app' AND source_id = $1",
     [fixture.orderId],

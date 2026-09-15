@@ -269,12 +269,14 @@ async function syncServices(request, response, user, body) {
       }
 
       const previousExecution = (await client.query(
-        'SELECT company_id, team_id FROM app_sync_executions WHERE execution_id = $1',
+        'SELECT company_id, team_id, order_id FROM app_sync_executions WHERE execution_id = $1',
         [executionId],
       )).rows[0];
       if (previousExecution) {
         if (Number(previousExecution.company_id) !== Number(tech.company_id) || Number(previousExecution.team_id) !== Number(tech.team_id)) {
           results.push({ orderId, status: 'rejected', reason: 'execution_not_yours' });
+        } else if (Number(previousExecution.order_id) !== Number(orderId)) {
+          results.push({ orderId, status: 'rejected', reason: 'execution_order_mismatch' });
         } else {
           results.push({ orderId, status: 'synced' });
         }
@@ -304,11 +306,13 @@ async function syncServices(request, response, user, body) {
       )).rows[0];
       if (!insertedExecution) {
         const confirmedExecution = (await client.query(
-          'SELECT company_id, team_id FROM app_sync_executions WHERE execution_id = $1',
+          'SELECT company_id, team_id, order_id FROM app_sync_executions WHERE execution_id = $1',
           [executionId],
         )).rows[0];
-        if (confirmedExecution && Number(confirmedExecution.company_id) === Number(tech.company_id) && Number(confirmedExecution.team_id) === Number(tech.team_id)) {
+        if (confirmedExecution && Number(confirmedExecution.company_id) === Number(tech.company_id) && Number(confirmedExecution.team_id) === Number(tech.team_id) && Number(confirmedExecution.order_id) === Number(orderId)) {
           results.push({ orderId, status: 'synced' });
+        } else if (confirmedExecution && Number(confirmedExecution.company_id) === Number(tech.company_id) && Number(confirmedExecution.team_id) === Number(tech.team_id)) {
+          results.push({ orderId, status: 'rejected', reason: 'execution_order_mismatch' });
         } else {
           results.push({ orderId, status: 'rejected', reason: 'execution_not_yours' });
         }
