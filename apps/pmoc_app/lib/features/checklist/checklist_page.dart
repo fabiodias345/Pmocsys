@@ -9,8 +9,36 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/api_client.dart';
+import '../../services/offline_sync_service.dart';
 import '../ordens_servico/services_page.dart';
 import 'checklist_support.dart';
+
+class OfflineSyncScope extends InheritedWidget {
+  const OfflineSyncScope({
+    super.key,
+    required this.service,
+    required super.child,
+  });
+
+  final OfflineSyncService service;
+
+  static OfflineSyncService of(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<OfflineSyncScope>();
+    assert(scope != null, 'OfflineSyncScope nao encontrado.');
+    return scope!.service;
+  }
+
+  @override
+  bool updateShouldNotify(OfflineSyncScope oldWidget) =>
+      !identical(service, oldWidget.service);
+}
+
+Future<QueueSyncResult> completeChecklistSubmission({
+  required OfflineSyncService offlineSyncService,
+  required Map<String, dynamic> payload,
+  required String token,
+}) => offlineSyncService.enqueueAndTry(payload, token);
 
 /// Dados para enviar a conclusão ao servidor (POST /app/sync).
 class ChecklistSubmission {
@@ -836,24 +864,46 @@ class _ChecklistPageState extends State<ChecklistPage> {
     color: const Color(0xFFF7FAF8),
     child: Padding(
       padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('FINALIZAÇÃO DO SERVIÇO', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 4),
-        const Text('Depois de responder a temperatura, registre a foto final da limpeza.'),
-        const SizedBox(height: 12),
-        if (_finalPhoto != null)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.memory(_finalPhoto!, height: 150, width: double.infinity, fit: BoxFit.cover),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'FINALIZAÇÃO DO SERVIÇO',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
           ),
-        OutlinedButton.icon(
-          onPressed: _captureFinalPhoto,
-          icon: Icon(_finalPhoto == null ? Icons.camera_alt_outlined : Icons.refresh),
-          label: Text(_finalPhoto == null ? 'Tirar foto final após a limpeza' : 'Tirar novamente foto final'),
-        ),
-        if (_finalPhoto == null)
-          const Text('Foto final após a limpeza obrigatória.', style: TextStyle(fontWeight: FontWeight.w700)),
-      ]),
+          const SizedBox(height: 4),
+          const Text(
+            'Depois de responder a temperatura, registre a foto final da limpeza.',
+          ),
+          const SizedBox(height: 12),
+          if (_finalPhoto != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                _finalPhoto!,
+                height: 150,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          OutlinedButton.icon(
+            onPressed: _captureFinalPhoto,
+            icon: Icon(
+              _finalPhoto == null ? Icons.camera_alt_outlined : Icons.refresh,
+            ),
+            label: Text(
+              _finalPhoto == null
+                  ? 'Tirar foto final após a limpeza'
+                  : 'Tirar novamente foto final',
+            ),
+          ),
+          if (_finalPhoto == null)
+            const Text(
+              'Foto final após a limpeza obrigatória.',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+        ],
+      ),
     ),
   );
 
@@ -863,28 +913,43 @@ class _ChecklistPageState extends State<ChecklistPage> {
       color: const Color(0xFFF1F8F4),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Evidências do robô', style: TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          if (session == null) const Text('Gerando uma sessão vinculada a esta ordem...') else ...[
-            Text('Sessão: ${session.code}'),
-            const SizedBox(height: 4),
-            SelectableText(session.uploadUrl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Evidências do robô',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: session.uploadUrl));
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copiado.')));
-              },
-              icon: const Icon(Icons.copy), label: const Text('Copiar link'),
-            ),
-            FilledButton.icon(
-              onPressed: () => _showRobotEvidenceStatus(session),
-              icon: const Icon(Icons.link), label: const Text('GERAR LINK PARA FOTOS E VÍDEO DO ROBÔ'),
-            ),
-            Text('Status: ${session.status}'),
+            if (session == null)
+              const Text('Gerando uma sessão vinculada a esta ordem...')
+            else ...[
+              Text('Sessão: ${session.code}'),
+              const SizedBox(height: 4),
+              SelectableText(session.uploadUrl),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: session.uploadUrl),
+                  );
+                  if (mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Link copiado.')),
+                    );
+                },
+                icon: const Icon(Icons.copy),
+                label: const Text('Copiar link'),
+              ),
+              FilledButton.icon(
+                onPressed: () => _showRobotEvidenceStatus(session),
+                icon: const Icon(Icons.link),
+                label: const Text('GERAR LINK PARA FOTOS E VÍDEO DO ROBÔ'),
+              ),
+              Text('Status: ${session.status}'),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -901,7 +966,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
       );
       if (mounted) setState(() => _robotEvidence = session);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não foi possível gerar o link: $error')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível gerar o link: $error')),
+        );
     }
   }
 
@@ -909,7 +977,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
     final submission = widget.submission;
     if (submission == null) return;
     try {
-      final response = await submission.api.fetchRobotEvidenceSession(token: submission.session.token, code: session.code);
+      final response = await submission.api.fetchRobotEvidenceSession(
+        token: submission.session.token,
+        code: session.code,
+      );
       if (mounted) setState(() => _robotEvidence = response);
     } catch (_) {}
   }
@@ -1233,55 +1304,74 @@ class _ChecklistPageState extends State<ChecklistPage> {
       if (_finalPhoto != null) {
         photos.add({'kind': 'final_duct', 'data': base64Encode(_finalPhoto!), 'mimeType': 'image/jpeg'});
       }
-      final result = await submission.api.syncServices(
-        records: [
-          {
-            'orderId': submission.orderId,
-            'equipmentId': submission.equipmentId,
-            'serviceType': submission.serviceType,
-            'startedAt': _startedAt.toUtc().toIso8601String(),
-            'completedAt': completedAt,
-            'gps': _startPosition == null
-                ? null
-                : {
-                    'latitude': _startPosition!.latitude,
-                    'longitude': _startPosition!.longitude,
-                    'accuracyMeters': _startPosition!.accuracy,
-                    'capturedAt': _startPosition!.timestamp
-                        .toUtc()
-                        .toIso8601String(),
-                  },
-            'ppe': {
-              'workAtHeight': _workAtHeight,
-              'confirmed': _confirmedEpis.toList(),
-              'confirmedAt': DateTime.now().toUtc().toIso8601String(),
-            },
-            'checklistAnswers': checklistAnswers,
-            'photos': photos,
-            'notes': _notes.isEmpty ? null : _notes,
-            'signature': _signature == null ? null : base64Encode(_signature!),
-            'robotEvidenceSessionCode': _robotEvidence?.code,
-            'responsible': _responsibleRecord == null
-                ? null
-                : {
-                    'name': _responsibleRecord!.name,
-                    'badge': _responsibleRecord!.badge,
-                    'status': _responsibleRecord!.statusValue,
-                    'reason': _responsibleRecord!.reason,
-                    'recordedAt': DateTime.now().toUtc().toIso8601String(),
-                  },
-          },
-        ],
+      final payload = <String, dynamic>{
+        'orderId': submission.orderId,
+        'equipmentId': submission.equipmentId,
+        'serviceType': submission.serviceType,
+        'startedAt': _startedAt.toUtc().toIso8601String(),
+        'completedAt': completedAt,
+        'gps': _startPosition == null
+            ? null
+            : {
+                'latitude': _startPosition!.latitude,
+                'longitude': _startPosition!.longitude,
+                'accuracyMeters': _startPosition!.accuracy,
+                'capturedAt': _startPosition!.timestamp
+                    .toUtc()
+                    .toIso8601String(),
+              },
+        'ppe': {
+          'workAtHeight': _workAtHeight,
+          'confirmed': _confirmedEpis.toList(),
+          'confirmedAt': DateTime.now().toUtc().toIso8601String(),
+        },
+        'checklistAnswers': checklistAnswers,
+        'photos': photos,
+        'notes': _notes.isEmpty ? null : _notes,
+        'signature': _signature == null ? null : base64Encode(_signature!),
+        'robotEvidenceSessionCode': _robotEvidence?.code,
+        'responsible': _responsibleRecord == null
+            ? null
+            : {
+                'name': _responsibleRecord!.name,
+                'badge': _responsibleRecord!.badge,
+                'status': _responsibleRecord!.statusValue,
+                'reason': _responsibleRecord!.reason,
+                'recordedAt': DateTime.now().toUtc().toIso8601String(),
+              },
+      };
+      final result = await completeChecklistSubmission(
+        offlineSyncService: OfflineSyncScope.of(context),
+        payload: payload,
         token: submission.session.token,
       );
 
       if (!mounted) return;
+      if (result.pending > 0) {
+        widget.onComplete();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salvo no aparelho — aguardando sincronização'),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      if (result.failed > 0) {
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Falha ao sincronizar. Tente novamente.'),
+          ),
+        );
+        return;
+      }
       widget.onComplete();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            result.rejected > 0
-                ? 'Sincronizado: ${result.synced} · Rejeitados: ${result.rejected}'
+            result.failed > 0
+                ? 'Sincronizado: ${result.synced} · Rejeitados: ${result.failed}'
                 : 'Serviço sincronizado com sucesso.',
           ),
         ),

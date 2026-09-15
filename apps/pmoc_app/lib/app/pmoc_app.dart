@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../features/auth/login_page.dart';
 import '../features/checklist/checklist_types_page.dart';
+import '../features/checklist/checklist_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
@@ -9,10 +10,11 @@ import '../features/maquinas/machines_page.dart';
 import '../services/api_client.dart';
 import '../services/biometric_auth_service.dart';
 import '../services/session_storage.dart';
+import '../services/offline_sync_service.dart';
 import '../shared/widgets/feature_placeholder_page.dart';
 import 'pmoc_theme.dart';
 
-class PmocApp extends StatelessWidget {
+class PmocApp extends StatefulWidget {
   const PmocApp({
     super.key,
     this.remoteAuth = const bool.fromEnvironment(
@@ -24,12 +26,22 @@ class PmocApp extends StatelessWidget {
   final bool remoteAuth;
 
   @override
+  State<PmocApp> createState() => _PmocAppState();
+}
+
+class _PmocAppState extends State<PmocApp> {
+  late final OfflineSyncService _offlineSyncService = OfflineSyncService();
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'PMOC',
-      theme: PmocTheme.light,
-      home: AuthGate(remoteAuth: remoteAuth),
+    return OfflineSyncScope(
+      service: _offlineSyncService,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'PMOC',
+        theme: PmocTheme.light,
+        home: AuthGate(remoteAuth: widget.remoteAuth),
+      ),
     );
   }
 }
