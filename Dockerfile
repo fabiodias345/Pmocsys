@@ -7,6 +7,7 @@ COPY apps ./apps
 COPY packages ./packages
 COPY database ./database
 COPY scripts ./scripts
+RUN mkdir -p /data/robot-evidence && chown -R node:node /data
 
 ENV NODE_ENV=production
 USER node

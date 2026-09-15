@@ -29,8 +29,10 @@ A migração `database/migrations/043_evidencias_robo_dutos.sql` cria:
 - `robot_evidence_files`: nome, tipo, tamanho, hash SHA-256 e data de cada
   arquivo.
 
-Os arquivos originais ficam no diretório persistente da API definido por
-`PMOC_EVIDENCE_DIR`; sem essa variável, o padrão é `var/robot-evidence`.
+No Docker Compose, os arquivos originais ficam no volume
+`pmocsys_robot_evidence`, montado em `/data/robot-evidence` pela variável
+`PMOC_EVIDENCE_DIR`. Fora do Compose, sem essa variável, o padrão é
+`var/robot-evidence`.
 O PDF do relatório mostra o status da sessão e links clicáveis para os arquivos
 recebidos.
 

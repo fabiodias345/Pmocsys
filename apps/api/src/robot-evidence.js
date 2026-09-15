@@ -65,7 +65,11 @@ async function uploadFiles(request, response, code) {
   if (request.method === 'OPTIONS') return json(response, 204, {}, request);
   const contentType = String(request.headers['content-type'] || '');
   if (!contentType.startsWith('multipart/form-data')) return json(response, 415, { error: 'multipart_required' }, request);
-  await fsp.mkdir(path.join(storageRoot(), session.session_code), { recursive: true });
+  try {
+    await fsp.mkdir(path.join(storageRoot(), session.session_code), { recursive: true });
+  } catch (error) {
+    return json(response, 500, { error: 'robot_evidence_storage_unavailable' }, request);
+  }
   const files = [];
   const rejected = [];
   const busboy = Busboy({ headers: request.headers, limits: { files: 100, fileSize: MAX_FILE_BYTES } });
