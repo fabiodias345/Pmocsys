@@ -2,11 +2,13 @@
 
 ## Status
 
-Concluida.
+Concluida - Fix round 1 finalizado.
 
 ## Commit
 
 `feat: sincroniza fila offline quando a rede retorna`
+
+`2c4a4ae fix: mantem pendencias de rede na fila`
 
 ## Testes
 
@@ -20,6 +22,7 @@ Concluida.
 
 ## Fix round 1
 
+- Status: finalizado; testes nao bloqueados.
 - `flutter test test/offline_sync_service_test.dart` - 8 testes aprovados.
 - `flutter analyze lib/services/offline_sync_service.dart lib/services/connectivity_service.dart` - sem issues.
 - `git diff --check` - sem erros de whitespace.
