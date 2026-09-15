@@ -58,14 +58,17 @@ async function queryReport(user, url) {
     SELECT r.company_id, r.establishment_id, r.equipment_id, NULLIF(r.details->>'team_id', '')::bigint AS team_id, NULLIF(r.details->>'technician_id', '')::bigint AS technician_id,
       r.record_type AS service_type, r.performed_at, 'completed' AS status, eq.qr_code, eq.tag AS fuel, eq.serial_number,
       eq.sector, eq.location, NULL::text AS request_number, r.performed_by AS technician_name, NULL::text AS team_name,
-      r.details, r.source_type, r.source_id
+      r.details, r.source_type, r.source_id,
+      rs.session_code AS robot_evidence_code, rs.status AS robot_evidence_status,
+      rs.duct_section AS robot_duct_section, rs.robot_id AS robot_id, rs.id AS robot_evidence_session_id
     FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
+    LEFT JOIN robot_evidence_sessions rs ON rs.session_code = r.details->>'robotEvidenceSessionCode'
     WHERE r.company_id=$1
     UNION ALL
     SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.equipment_id, o.team_id, o.assigned_to,
       o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz, o.request_date::timestamptz, o.created_at),
       o.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, COALESCE(eq.location, o.execution_location), o.request_number, o.technician_name, o.team_name,
-      jsonb_build_object('notes', o.notes), 'service_order', o.id
+      jsonb_build_object('notes', o.notes), 'service_order', o.id, NULL, NULL, NULL, NULL, NULL
     FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id LEFT JOIN equipment eq ON eq.id=o.equipment_id
     WHERE o.status <> 'cancelled'
       AND (o.establishment_id IS NOT NULL OR o.unit_id IS NOT NULL)
@@ -93,7 +96,11 @@ async function queryReport(user, url) {
        WHERE d.company_id = $1 AND d.service_type = ANY($2::text[]) AND d.active = true`, [user.companyId, serviceTypes])
     : { rows: [] };
   const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field]));
-  return { filters: f, rows: result.rows.map((row) => ({ ...row, details: row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details, temperature_summary: temperatureSummary(row.details) })) };
+  const sessionIds = result.rows.map((row) => row.robot_evidence_session_id).filter(Boolean);
+  const evidenceFiles = sessionIds.length ? await pool.query('SELECT session_id, id, original_name AS name, mime_type AS "mimeType", size_bytes AS size FROM robot_evidence_files WHERE session_id = ANY($1::bigint[]) ORDER BY id', [sessionIds]) : { rows: [] };
+  const filesBySession = new Map();
+  evidenceFiles.rows.forEach((file) => filesBySession.set(file.session_id, [...(filesBySession.get(file.session_id) || []), file]));
+  return { filters: f, rows: result.rows.map((row) => ({ ...row, details: row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details, robotEvidence: row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null, temperature_summary: temperatureSummary(row.details) })) };
 }
 
 function enrichChecklistAnswers(answers, fieldMap) {
@@ -144,9 +151,62 @@ async function handleReports(request, response, user, url) {
   const type = match[1] || text(url.searchParams.get('reportType')) || 'monthly'; if (!REPORTS.has(type)) return json(response, 400, { error: 'invalid_report_type' }, request);
   try {
     const queried = await queryReport(user, url); const rows = reportRows(type, queried.rows); const data = { reportType: type, filters: { from: queried.filters.from, to: queried.filters.to }, summary: summary(rows), rows, totals: summary(rows), warnings: rows.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps).length, generatedAt: new Date().toISOString() };
-    if (match[1]) { const pdf = await pdfBuffer(type, data, user); const filename = `PMOCSYS_relatorio_${type}_${queried.filters.from}.pdf`; response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${filename}"`, 'content-length': pdf.length }); return response.end(pdf); }
+    if (match[1]) { const pdf = await pdfBufferWithRobotEvidence(type, data, user); const filename = `PMOCSYS_relatorio_${type}_${queried.filters.from}.pdf`; response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${filename}"`, 'content-length': pdf.length }); return response.end(pdf); }
     return json(response, 200, data, request);
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports, enrichChecklistAnswers };
+module.exports = { handleReports, enrichChecklistAnswers, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+function robotEvidencePdfData(evidence) {
+  if (!evidence) return null;
+  const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
+  return {
+    label: 'Evidências internas produzidas pelo robô',
+    status: evidence.status || 'AGUARDANDO ARQUIVOS',
+    code: evidence.code || '-',
+    files: (evidence.files || []).map((file) => ({ ...file, url: `${base}/evidence-files/${encodeURIComponent(evidence.code)}/${file.id}` })),
+  };
+}
+function pdfBufferWithRobotEvidence(type, data, user) {
+  return new Promise((resolve) => {
+    const doc = new PDFDocument({ margin: 36, size: 'A4', bufferPages: true });
+    const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.fontSize(18).fillColor('#145f4b').text('PMOCSYS');
+    doc.fontSize(14).fillColor('#162b25').text(reportTitle(type));
+    doc.fontSize(9).fillColor('#555').text(`Periodo: ${data.filters.from} a ${data.filters.to} | Emitido por: ${user.fullName || user.email || 'Usuario'} | ${new Date().toLocaleString('pt-BR')}`);
+    doc.moveDown();
+    doc.fontSize(10).fillColor('#222').text(`Total: ${data.summary.total} | Concluidos: ${data.summary.completed} | Pendentes: ${data.summary.pending} | Sem evidencias: ${data.summary.missingEvidence}`);
+    doc.moveDown();
+    doc.fontSize(8).fillColor('#145f4b').text('Data | Servico | FUEL/QR | Local | Equipe | Status | Evidencias');
+    doc.moveDown(0.5);
+    data.rows.forEach((row) => {
+      const evidence = [row.has_checklist && 'check', row.has_photos && 'foto', row.has_signature && 'assin', row.has_gps && 'gps'].filter(Boolean).join(',') || 'incompleta';
+      const values = [new Date(row.performed_at).toLocaleDateString('pt-BR'), SERVICE_LABELS[row.service_type] || row.service_type || '-', `${row.fuel || '-'}${row.qr_code ? `/${row.qr_code}` : ''}`, row.location || row.unit_name || '-', row.resolved_team_name || row.team_name || 'Sem equipe', row.status, evidence];
+      doc.fillColor('#222').fontSize(7).text(values.map((value) => String(value).slice(0, 30)).join(' | '));
+      const robot = robotEvidencePdfData(row.robotEvidence);
+      if (robot) {
+        doc.fontSize(7).fillColor('#145f4b').text(`${robot.label} | Sessao ${robot.code} | Status: ${robot.status}`);
+        if (robot.files.length) robot.files.forEach((file) => doc.fontSize(7).fillColor('#145f4b').text(file.name, { link: file.url, underline: true }));
+        else doc.fontSize(7).fillColor('#8a5a00').text('Arquivos ainda nao enviados.');
+      }
+    });
+    const range = doc.bufferedPageRange();
+    for (let index = range.start; index < range.start + range.count; index += 1) {
+      doc.switchToPage(index);
+      doc.fontSize(8).fillColor('#666').text(`PMOCSYS | Pagina ${index + 1} de ${range.count}`, 36, 790, { align: 'center', width: 523, lineBreak: false });
+    }
+    doc.end();
+  });
+}
+function robotEvidencePdfData(evidence) {
+  if (!evidence) return null;
+  const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
+  return {
+    label: '\u0045vid\u00eancias internas produzidas pelo rob\u00f4',
+    status: evidence.status || 'AGUARDANDO ARQUIVOS',
+    code: evidence.code || '-',
+    files: (evidence.files || []).map((file) => ({ ...file, url: `${base}/evidence-files/${encodeURIComponent(evidence.code)}/${file.id}` })),
+  };
+}

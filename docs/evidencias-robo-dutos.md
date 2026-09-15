@@ -1,0 +1,59 @@
+# Evidências do robô — serviços de dutos
+
+## Objetivo
+
+Quando a limpeza mecânica com robô for registrada como realizada no checklist
+de dutos, o APK cria uma sessão de evidências vinculada à ordem de serviço, ao
+equipamento, à equipe e ao técnico autenticado. O técnico recebe um link para
+enviar os arquivos originais gerados pelo robô.
+
+## Fluxo no APK
+
+1. O técnico abre uma ordem de dutos atribuída à sua equipe.
+2. Preenche a foto inicial e os itens da checklist.
+3. Ao marcar **Limpeza mecânica com robô realizada?** como **Sim**, o APK pede
+   à API a criação da sessão de evidências.
+4. O link abre a página de envio dos arquivos do robô.
+5. A foto final é solicitada após a temperatura de saída, no fim da checklist,
+   para que o técnico não precise voltar ao início do formulário.
+
+A API só cria a sessão quando a ordem pertence à equipe do técnico autenticado.
+Isso evita que um link seja criado para uma ordem de outra equipe.
+
+## Persistência e relatório
+
+A migração `database/migrations/043_evidencias_robo_dutos.sql` cria:
+
+- `robot_evidence_sessions`: vínculo, código público controlado e status da
+  sessão;
+- `robot_evidence_files`: nome, tipo, tamanho, hash SHA-256 e data de cada
+  arquivo.
+
+Os arquivos originais ficam no diretório persistente da API definido por
+`PMOC_EVIDENCE_DIR`; sem essa variável, o padrão é `var/robot-evidence`.
+O PDF do relatório mostra o status da sessão e links clicáveis para os arquivos
+recebidos.
+
+## Execução local com Android por USB
+
+Antes de abrir o APK, mantenha o PostgreSQL, a API e o servidor web em
+execução. No aparelho físico, `localhost` precisa ser encaminhado pelo ADB:
+
+```powershell
+adb reverse tcp:3003 tcp:3003
+adb reverse tcp:4173 tcp:4173
+flutter run -d <ID_DO_APARELHO> --dart-define=PMOC_REMOTE_AUTH=true --dart-define=PMOC_API_URL=http://localhost:3003
+```
+
+Para aplicar a migração local:
+
+```powershell
+Get-Content -Raw .\database\migrations\043_evidencias_robo_dutos.sql |
+  docker exec -i ar_condicionado-postgres-1 psql -U pmocsys -d pmocsys
+```
+
+## Validação realizada em 15/09/2026
+
+A criação da sessão foi testada com a ordem `4168`, equipamento `2859`, equipe
+`1909` e token do técnico dessa equipe. A API respondeu `HTTP 201`, confirmando
+o vínculo correto após a reconstrução da imagem Docker da API.

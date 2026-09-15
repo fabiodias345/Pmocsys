@@ -14,6 +14,7 @@ const { handleReports } = require('./reports');
 const { handleFinancialReports } = require('./financial-reports');
 const { handleGmailEmail } = require('./gmail-email');
 const { fullAdmin, technicalAdmin } = require('./access');
+const { uploadFiles, serveFile } = require('./robot-evidence');
 
 const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173'];
 function corsOrigin(request) { return ALLOWED_ORIGINS.includes(request.headers.origin) ? request.headers.origin : 'http://localhost:4173'; }
@@ -38,6 +39,8 @@ function createServer() {
     if ((url.pathname === '/financial/monthly-summary' || url.pathname === '/financial/monthly-summary/pdf') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleFinancialReports(request, response, user, url); }
     if ((url.pathname === '/reports' || url.pathname.match(/^\/reports\/[^/]+\/pdf$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); response.setHeader('access-control-allow-origin', corsOrigin(request)); return handleReports(request, response, user, url); }
     if (url.pathname.startsWith('/app')) { const user = appUser(request); return handleAppRoutes(request, response, user, url); }
+    if (url.pathname.match(/^\/evidence-upload\/[A-Z2-9]{8}$/)) return uploadFiles(request, response, url.pathname.split('/').pop());
+    if (url.pathname.match(/^\/evidence-files\/[A-Z2-9]{8}\/\d+$/)) return serveFile(request, response, url.pathname.split('/')[2], url.pathname.split('/')[3]);
     return handle(request, response);
   });
 }

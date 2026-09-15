@@ -61,7 +61,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
   final _confirmedEpis = <String>{};
   Uint8List? _signature;
   ResponsibleRecord? _responsibleRecord;
+  RobotEvidenceSession? _robotEvidence;
   Uint8List? _initialPhoto;
+  Uint8List? _finalPhoto;
   Position? _startPosition;
   String? _gpsError;
   bool _submitting = false;
@@ -75,6 +77,12 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool get _hasChecklist => widget.checklist != null;
   bool get _isFilterService =>
       widget.checklist?.serviceType == 'filter_cleaning';
+  bool get _isDuctService => widget.checklist?.serviceType == 'duct';
+  ChecklistField? get _robotField => _fields.cast<ChecklistField?>().firstWhere(
+    (field) => field != null && field.label.toLowerCase().contains('limpeza') && field.label.toLowerCase().contains('rob'),
+    orElse: () => null,
+  );
+  bool get _robotWasUsed => _robotField != null && _yesNoAnswers[_robotField!.id] == true;
 
   // Todos os servicos usam o mesmo fluxo de evidencias; somente os campos do
   // checklist mudam conforme o tipo de servico.
@@ -173,6 +181,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 )
               else
                 ..._buildFields(),
+              if (_isDuctService) _ductFinalEvidenceBlock(),
+              if (_isDuctService && _robotWasUsed) _robotEvidenceBlock(),
               const SizedBox(height: 16),
               Text(
                 'Observações',
@@ -398,6 +408,21 @@ class _ChecklistPageState extends State<ChecklistPage> {
                     : 'Tirar novamente $_initialPhotoLabel',
               ),
             ),
+            if (_isDuctService && _finalPhoto != null && _finalPhoto == null) ...[
+              const SizedBox(height: 12),
+              if (_finalPhoto != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(_finalPhoto!, height: 150, width: double.infinity, fit: BoxFit.cover),
+                ),
+              OutlinedButton.icon(
+                onPressed: _captureFinalPhoto,
+                icon: Icon(_finalPhoto == null ? Icons.camera_alt_outlined : Icons.refresh),
+                label: Text(_finalPhoto == null ? 'Tirar foto final após a limpeza' : 'Tirar novamente foto final'),
+              ),
+              if (_finalPhoto == null)
+                const Text('Foto final após a limpeza obrigatória.', style: TextStyle(fontWeight: FontWeight.w700)),
+            ],
             if (_initialPhoto == null)
               Padding(
                 padding: EdgeInsets.only(top: 4),
@@ -460,6 +485,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
 
   String get _initialPhotoLabel => _isFilterService
       ? 'Tirar foto do filtro sujo'
+      : _isDuctService
+      ? 'Tirar foto inicial do duto, acesso ou grelha'
       : 'Tirar foto inicial do equipamento';
 
   Future<void> _captureInitialPhoto() async {
@@ -478,6 +505,18 @@ class _ChecklistPageState extends State<ChecklistPage> {
       return;
     }
     setState(() => _initialPhoto = bytes);
+  }
+
+  Future<void> _captureFinalPhoto() async {
+    final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 80, maxWidth: 1600);
+    if (!mounted || picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    if (bytes.length > 5 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A foto deve ter no maximo 5 MB.')));
+      return;
+    }
+    setState(() => _finalPhoto = bytes);
   }
 
   Future<void> _captureStartGps() async {
@@ -779,14 +818,100 @@ class _ChecklistPageState extends State<ChecklistPage> {
             _yesNoAnswers[field.id] = true;
             _nonConformityDescriptions.remove(field.id);
           });
+          if (_isDuctService && field == _robotField && _robotEvidence == null) {
+            _createRobotEvidenceSession();
+          }
           return;
         }
         setState(() {
           _yesNoAnswers[field.id] = false;
           _nonConformityDescriptions.putIfAbsent(field.id, () => '');
         });
+        if (_isDuctService && field == _robotField) setState(() => _robotEvidence = null);
       },
     );
+  }
+
+  Widget _ductFinalEvidenceBlock() => Card(
+    color: const Color(0xFFF7FAF8),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('FINALIZAÇÃO DO SERVIÇO', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 4),
+        const Text('Depois de responder a temperatura, registre a foto final da limpeza.'),
+        const SizedBox(height: 12),
+        if (_finalPhoto != null)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.memory(_finalPhoto!, height: 150, width: double.infinity, fit: BoxFit.cover),
+          ),
+        OutlinedButton.icon(
+          onPressed: _captureFinalPhoto,
+          icon: Icon(_finalPhoto == null ? Icons.camera_alt_outlined : Icons.refresh),
+          label: Text(_finalPhoto == null ? 'Tirar foto final após a limpeza' : 'Tirar novamente foto final'),
+        ),
+        if (_finalPhoto == null)
+          const Text('Foto final após a limpeza obrigatória.', style: TextStyle(fontWeight: FontWeight.w700)),
+      ]),
+    ),
+  );
+
+  Widget _robotEvidenceBlock() {
+    final session = _robotEvidence;
+    return Card(
+      color: const Color(0xFFF1F8F4),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Evidências do robô', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          if (session == null) const Text('Gerando uma sessão vinculada a esta ordem...') else ...[
+            Text('Sessão: ${session.code}'),
+            const SizedBox(height: 4),
+            SelectableText(session.uploadUrl),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: session.uploadUrl));
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copiado.')));
+              },
+              icon: const Icon(Icons.copy), label: const Text('Copiar link'),
+            ),
+            FilledButton.icon(
+              onPressed: () => _showRobotEvidenceStatus(session),
+              icon: const Icon(Icons.link), label: const Text('GERAR LINK PARA FOTOS E VÍDEO DO ROBÔ'),
+            ),
+            Text('Status: ${session.status}'),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _createRobotEvidenceSession() async {
+    final submission = widget.submission;
+    if (submission == null || submission.equipmentId == null) return;
+    try {
+      final session = await submission.api.createRobotEvidenceSession(
+        token: submission.session.token,
+        orderId: submission.orderId,
+        equipmentId: submission.equipmentId!,
+        ductSection: widget.service.location,
+      );
+      if (mounted) setState(() => _robotEvidence = session);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não foi possível gerar o link: $error')));
+    }
+  }
+
+  Future<void> _showRobotEvidenceStatus(RobotEvidenceSession session) async {
+    final submission = widget.submission;
+    if (submission == null) return;
+    try {
+      final response = await submission.api.fetchRobotEvidenceSession(token: submission.session.token, code: session.code);
+      if (mounted) setState(() => _robotEvidence = response);
+    } catch (_) {}
   }
 
   Widget _textInput(ChecklistField field) {
@@ -974,6 +1099,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
         )) {
       return false;
     }
+    if (_isDuctService && (_initialPhoto == null || _finalPhoto == null)) {
+      return false;
+    }
     if (_usesStandardEvidence &&
         !allRequiredPpeConfirmed(
           workAtHeight: _workAtHeight,
@@ -1102,6 +1230,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
           'mimeType': 'image/jpeg',
         });
       }
+      if (_finalPhoto != null) {
+        photos.add({'kind': 'final_duct', 'data': base64Encode(_finalPhoto!), 'mimeType': 'image/jpeg'});
+      }
       final result = await submission.api.syncServices(
         records: [
           {
@@ -1129,6 +1260,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
             'photos': photos,
             'notes': _notes.isEmpty ? null : _notes,
             'signature': _signature == null ? null : base64Encode(_signature!),
+            'robotEvidenceSessionCode': _robotEvidence?.code,
             'responsible': _responsibleRecord == null
                 ? null
                 : {

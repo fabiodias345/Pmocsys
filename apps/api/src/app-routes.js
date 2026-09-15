@@ -6,6 +6,7 @@ const { signToken, verifyToken } = require('./security');
 const { SERVICE_DURATION_MINUTES, isWorkingDay, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
+const { createSession, getSession, ROBOT_EVIDENCE_STATUS } = require('./robot-evidence');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
@@ -248,7 +249,7 @@ async function syncServices(request, response, user, body) {
     await client.query('BEGIN');
 
     for (const record of body.records) {
-      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature } = record;
+      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode } = record;
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
@@ -319,6 +320,7 @@ async function syncServices(request, response, user, body) {
           ppe: ppe || null,
           responsible: responsible || null,
           signature,
+          robotEvidenceSessionCode: robotEvidenceSessionCode || null,
           notes: record.notes || null,
           startedAt,
           completedAt,
@@ -474,8 +476,16 @@ async function handleAppRoutes(request, response, user, url) {
       return appLogin(request, response, body);
     }
 
+    if (request.method === 'GET' && url.pathname.match(/^\/app\/robot-evidence\/[A-Z2-9]{8}$/)) {
+      return getSession(request, response, url.pathname.split('/').pop());
+    }
+
     // Todas as outras rotas exigem autenticação
     if (!user) return json(response, 401, { error: 'unauthorized' }, request);
+    if (request.method === 'POST' && url.pathname === '/app/robot-evidence/session') {
+      const body = await readBody(request);
+      return createSession(request, response, user, body);
+    }
 
     if (request.method === 'GET' && url.pathname === '/app/route') {
       return getRoute(request, response, user, url.searchParams.get('date'));

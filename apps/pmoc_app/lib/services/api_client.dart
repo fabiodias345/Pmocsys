@@ -215,6 +215,18 @@ class SyncResult {
   );
 }
 
+class RobotEvidenceSession {
+  const RobotEvidenceSession({required this.code, required this.uploadUrl, required this.status});
+  final String code;
+  final String uploadUrl;
+  final String status;
+  factory RobotEvidenceSession.fromJson(Map<String, dynamic> json) => RobotEvidenceSession(
+    code: json['code'] as String? ?? '',
+    uploadUrl: json['uploadUrl'] as String? ?? '',
+    status: json['status'] as String? ?? 'AGUARDANDO ARQUIVOS',
+  );
+}
+
 class ApiClient {
   ApiClient({String? baseUrl}) : baseUrl = baseUrl ?? _configuredApiUrl();
 
@@ -290,6 +302,35 @@ class ApiClient {
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return SyncResult.fromJson(payload);
+  }
+
+  Future<RobotEvidenceSession> createRobotEvidenceSession({
+    required String token,
+    required int orderId,
+    required int equipmentId,
+    String? ductSection,
+    String? robotId,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/robot-evidence/session'),
+      headers: _headers(token, json: true),
+      body: jsonEncode({
+        'orderId': orderId,
+        'equipmentId': equipmentId,
+        if (ductSection != null && ductSection.trim().isNotEmpty) 'ductSection': ductSection.trim(),
+        if (robotId != null && robotId.trim().isNotEmpty) 'robotId': robotId.trim(),
+      }),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 201) throw ApiException(_messageFor(payload));
+    return RobotEvidenceSession.fromJson(payload);
+  }
+
+  Future<RobotEvidenceSession> fetchRobotEvidenceSession({required String token, required String code}) async {
+    final response = await http.get(Uri.parse('$baseUrl/app/robot-evidence/$code'), headers: _headers(token));
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return RobotEvidenceSession.fromJson(payload);
   }
 
   /// Estado do cadastro de identificação (GET /app/profile-status).
