@@ -250,15 +250,15 @@ async function syncServices(request, response, user, body) {
 
     for (const record of body.records) {
       const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode } = record;
+      const executionId = String(record.executionId || `legacy-order-${orderId}`);
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
         `SELECT id, equipment_id, service_type, status, 'agenda' AS order_source FROM agenda_services
-         WHERE id = $1 AND team_id = $2 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
+         WHERE id = $1 AND team_id = $2
          UNION ALL
          SELECT id, equipment_id, service_type, status, 'service_order' AS order_source FROM service_orders
          WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct')
-           AND status IN ('planned', 'scheduled', 'in_progress')
          LIMIT 1`,
         [orderId, tech.team_id],
       )).rows[0];
@@ -268,9 +268,50 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
+      const previousExecution = (await client.query(
+        'SELECT company_id, team_id FROM app_sync_executions WHERE execution_id = $1',
+        [executionId],
+      )).rows[0];
+      if (previousExecution) {
+        if (Number(previousExecution.company_id) !== Number(tech.company_id) || Number(previousExecution.team_id) !== Number(tech.team_id)) {
+          results.push({ orderId, status: 'rejected', reason: 'execution_not_yours' });
+        } else {
+          results.push({ orderId, status: 'synced' });
+        }
+        continue;
+      }
+
       const responsibleException = ['refused', 'absent'].includes(responsible?.status) && Boolean(responsible?.reason?.trim());
       if (!Array.isArray(checklistAnswers) || !checklistAnswers.length || !Array.isArray(photos) || !photos.length || (!signature && !responsibleException)) {
         results.push({ orderId, status: 'rejected', reason: 'required_evidence_missing' });
+        continue;
+      }
+
+      const allowedStatuses = order.order_source === 'service_order'
+        ? ['planned', 'scheduled', 'in_progress']
+        : ['released', 'planned', 'scheduled', 'in_progress', 'partially_completed'];
+      if (!allowedStatuses.includes(order.status)) {
+        results.push({ orderId, status: 'rejected', reason: 'order_not_found_or_not_yours' });
+        continue;
+      }
+
+      const insertedExecution = (await client.query(
+        `INSERT INTO app_sync_executions (execution_id, company_id, team_id, order_id)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (execution_id) DO NOTHING
+         RETURNING execution_id`,
+        [executionId, tech.company_id, tech.team_id, orderId],
+      )).rows[0];
+      if (!insertedExecution) {
+        const confirmedExecution = (await client.query(
+          'SELECT company_id, team_id FROM app_sync_executions WHERE execution_id = $1',
+          [executionId],
+        )).rows[0];
+        if (confirmedExecution && Number(confirmedExecution.company_id) === Number(tech.company_id) && Number(confirmedExecution.team_id) === Number(tech.team_id)) {
+          results.push({ orderId, status: 'synced' });
+        } else {
+          results.push({ orderId, status: 'rejected', reason: 'execution_not_yours' });
+        }
         continue;
       }
 
