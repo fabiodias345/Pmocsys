@@ -67,8 +67,11 @@ class OfflineQueueStorage {
   Future<List<OfflineQueueItem>> pendingItems() async {
     final rows = await (await _openDatabase()).query(
       'offline_queue',
-      where: 'state IN (?, ?)',
-      whereArgs: ['pending', 'failed'],
+      // A record in flight is still queued until the API confirms success.
+      // Keeping it visible prevents the UI from reporting an empty queue while
+      // a network attempt is waiting for a response.
+      where: 'state IN (?, ?, ?)',
+      whereArgs: ['pending', 'syncing', 'failed'],
       orderBy: 'created_at ASC',
     );
     return rows.map(_itemFromRow).toList();
@@ -111,8 +114,8 @@ class OfflineQueueStorage {
   Future<int> pendingCount() async {
     final result = await (await _openDatabase()).rawQuery(
       'SELECT COUNT(*) AS count FROM offline_queue '
-      'WHERE state IN (?, ?)',
-      ['pending', 'failed'],
+      'WHERE state IN (?, ?, ?)',
+      ['pending', 'syncing', 'failed'],
     );
     return Sqflite.firstIntValue(result) ?? 0;
   }
