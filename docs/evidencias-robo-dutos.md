@@ -36,6 +36,21 @@ No Docker Compose, os arquivos originais ficam no volume
 O PDF do relatório mostra o status da sessão e links clicáveis para os arquivos
 recebidos.
 
+## Conclusão condicionada aos arquivos do robô
+
+As fotos e o vídeo do robô não são enviados junto com o checklist. Eles são
+enviados posteriormente pela URL da sessão. Por isso, quando o checklist é
+sincronizado antes do recebimento desses arquivos, a ordem fica como
+`partially_completed` e permanece pendente.
+
+O técnico recebe a mensagem **Checklist salvo. Envie as fotos ou o vídeo do
+robô pelo link e finalize novamente.**. Depois do envio de pelo menos um
+arquivo, deve sincronizar novamente o checklist para concluir a ordem.
+
+No módulo **Relatórios**, a ficha do serviço de duto exibe a URL de envio,
+permite copiá-la e lista os arquivos recebidos. Assim, o link continua
+disponível mesmo que o técnico tenha perdido a URL original.
+
 ## Execução local com Android por USB
 
 Antes de abrir o APK, mantenha o PostgreSQL, a API e o servidor web em
@@ -50,8 +65,8 @@ flutter run -d <ID_DO_APARELHO> --dart-define=PMOC_REMOTE_AUTH=true --dart-defin
 Para aplicar a migração local:
 
 ```powershell
-Get-Content -Raw .\database\migrations\043_evidencias_robo_dutos.sql |
-  docker exec -i ar_condicionado-postgres-1 psql -U pmocsys -d pmocsys
+Get-Content -Raw .\database\migrations\044_execucao_pendente_robo.sql |
+  docker compose exec -T postgres psql -U pmocsys -d pmocsys -f -
 ```
 
 ## Validação realizada em 15/09/2026

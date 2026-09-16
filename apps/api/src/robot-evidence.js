@@ -26,6 +26,29 @@ function validateUploadFile(file) {
   return { ok: true };
 }
 
+function requiredEvidenceReason({ checklistAnswers, photos, signature, responsible }) {
+  if (!Array.isArray(checklistAnswers) || !checklistAnswers.length) return 'checklist_required';
+  if (!Array.isArray(photos) || !photos.length) return 'photos_required';
+  const responsibleException = ['refused', 'absent'].includes(responsible?.status)
+    && Boolean(responsible?.reason?.trim());
+  if (!signature && !responsibleException) return 'signature_required';
+  return null;
+}
+
+function robotEvidenceValidationReason({ serviceType, checklistAnswers, sessionCode, session }) {
+  if (serviceType !== 'duct') return null;
+  const robotWasUsed = (checklistAnswers || []).some((answer) => {
+    const label = String(answer?.label || '').toLowerCase();
+    return answer?.value === true && label.includes('limpeza') && label.includes('rob');
+  });
+  if (!robotWasUsed) return null;
+  if (!sessionCode || !session) return 'robot_evidence_session_required';
+  if (session.status !== ROBOT_EVIDENCE_STATUS.RECEIVED || Number(session.fileCount) < 1) {
+    return 'robot_evidence_files_required';
+  }
+  return null;
+}
+
 function uploadPageUrl(code) {
   const configured = process.env.PMOC_WEB_PUBLIC_URL || 'http://localhost:4173';
   return `${configured.replace(/\/$/, '')}/evidencias-robo.html?code=${encodeURIComponent(code)}`;
@@ -43,7 +66,7 @@ function json(response, status, body, request) {
 async function createSession(request, response, user, body) {
   const orderId = Number(body.orderId);
   if (!Number.isInteger(orderId) || !Number.isInteger(Number(body.equipmentId))) return json(response, 400, { error: 'invalid_robot_evidence_context' }, request);
-  const order = (await pool.query(`SELECT id, equipment_id, service_type, team_id FROM agenda_services WHERE id=$1 AND team_id=$2 AND service_type='duct' AND status IN ('released','planned','scheduled','in_progress','partially_completed') UNION ALL SELECT id, equipment_id, service_type, team_id FROM service_orders WHERE id=$1 AND team_id=$2 AND service_type='duct' AND status IN ('planned','scheduled','in_progress') LIMIT 1`, [orderId, user.teamId])).rows[0];
+  const order = (await pool.query(`SELECT id, equipment_id, service_type, team_id FROM agenda_services WHERE id=$1 AND team_id=$2 AND service_type='duct' AND status IN ('released','planned','scheduled','in_progress','partially_completed') UNION ALL SELECT id, equipment_id, service_type, team_id FROM service_orders WHERE id=$1 AND team_id=$2 AND service_type='duct' AND status IN ('planned','scheduled','in_progress','partially_completed') LIMIT 1`, [orderId, user.teamId])).rows[0];
   if (!order || Number(order.equipment_id) !== Number(body.equipmentId)) return json(response, 404, { error: 'order_not_found_or_not_yours' }, request);
   const code = createSessionCode();
   const result = await pool.query(`INSERT INTO robot_evidence_sessions (company_id, source_id, source_type, equipment_id, technician_id, team_id, duct_section, robot_id, session_code, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()) RETURNING id, session_code AS code, status, created_at AS "createdAt"`, [user.companyId, order.id, order.service_type === 'duct' && order.id ? 'app_order' : 'agenda', order.equipment_id, user.technicianId, user.teamId, String(body.ductSection || '').trim() || null, String(body.robotId || '').trim() || null, code, ROBOT_EVIDENCE_STATUS.WAITING]);
@@ -115,4 +138,4 @@ async function serveFile(request, response, code, fileId) {
   return fs.createReadStream(target).pipe(response);
 }
 
-module.exports = { ROBOT_EVIDENCE_STATUS, MAX_FILE_BYTES, MAX_VIDEO_SECONDS, createSessionCode, validateUploadFile, createSession, uploadFiles, getSession, serveFile };
+module.exports = { ROBOT_EVIDENCE_STATUS, MAX_FILE_BYTES, MAX_VIDEO_SECONDS, createSessionCode, uploadPageUrl, validateUploadFile, requiredEvidenceReason, robotEvidenceValidationReason, createSession, uploadFiles, getSession, serveFile };

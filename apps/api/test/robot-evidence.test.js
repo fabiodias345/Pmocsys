@@ -4,13 +4,49 @@ const assert = require('node:assert/strict');
 const {
   ROBOT_EVIDENCE_STATUS,
   createSessionCode,
+  uploadPageUrl,
+  requiredEvidenceReason,
   validateUploadFile,
+  robotEvidenceValidationReason,
 } = require('../src/robot-evidence');
 
 test('gera código curto não vazio para uma sessão de evidências', () => {
   const code = createSessionCode();
 
   assert.match(code, /^[A-Z2-9]{8}$/);
+});
+
+test('monta link recuperavel para envio das evidencias do robo', () => {
+  assert.equal(
+    uploadPageUrl('ABCD2345'),
+    'http://localhost:4173/evidencias-robo.html?code=ABCD2345',
+  );
+});
+
+test('identifica assinatura ausente antes de avaliar as evidencias do robo', () => {
+  assert.equal(
+    requiredEvidenceReason({
+      checklistAnswers: [{ fieldId: 1, value: true }],
+      photos: [{ data: 'foto' }],
+      signature: null,
+      responsible: null,
+    }),
+    'signature_required',
+  );
+});
+
+test('impede concluir duto com robo usado enquanto a sessao nao recebeu arquivos', () => {
+  const answers = [{ label: 'Limpeza mecanica com robo realizada?', value: true }];
+
+  assert.equal(
+    robotEvidenceValidationReason({
+      serviceType: 'duct',
+      checklistAnswers: answers,
+      sessionCode: 'ABCD2345',
+      session: { status: ROBOT_EVIDENCE_STATUS.WAITING, fileCount: 0 },
+    }),
+    'robot_evidence_files_required',
+  );
 });
 
 test('aceita fotos e vídeo dentro dos limites', () => {

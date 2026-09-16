@@ -1,3 +1,23 @@
+setTimeout(() => {
+  const reportOpenAudit = openAudit;
+  openAudit = (index) => {
+    reportOpenAudit(index);
+    const row = currentData?.rows?.[index];
+    const content = document.querySelector('#audit-content');
+    if (!row || !content || row.service_type !== 'duct') return;
+    const oldHeading = [...content.querySelectorAll('h3')].find((heading) => heading.textContent.toLowerCase().includes('rob'));
+    if (oldHeading) { oldHeading.nextElementSibling?.remove(); oldHeading.remove(); }
+    const evidence = row.robotEvidence;
+    if (!evidence) { content.insertAdjacentHTML('beforeend', '<h3>Evidencias do robo</h3><p>Sem sessao de envio vinculada a esta SS.</p>'); return; }
+    const uploadUrl = evidence.uploadUrl || '';
+    const files = evidence.files || [];
+    const fileLinks = files.map((file) => `<a href="${reportApi}/evidence-files/${encodeURIComponent(evidence.code)}/${file.id}" target="_blank" rel="noopener">${esc(file.name)}</a>`).join(' · ') || 'Aguardando arquivos';
+    const uploadAction = uploadUrl ? `<a href="${esc(uploadUrl)}" target="_blank" rel="noopener">Abrir envio</a> <button class="row-action" type="button" id="copy-robot-upload-url">Copiar link</button>` : '-';
+    content.insertAdjacentHTML('beforeend', `<h3>Evidencias do robo</h3><div class="audit-grid audit-evidence"><div><b>Status</b><span>${detailValue(evidence.status)}</span></div><div><b>Sessao</b><span>${detailValue(evidence.code)}</span></div><div><b>Enviar arquivos</b><span>${uploadAction}</span></div><div><b>Arquivos</b><span>${files.length}</span></div><div><b>Links</b><span>${fileLinks}</span></div></div>`);
+    document.querySelector('#copy-robot-upload-url')?.addEventListener('click', async (event) => { await navigator.clipboard.writeText(uploadUrl); event.currentTarget.textContent = 'Link copiado'; });
+  };
+}, 10);
+
 const reportApi = 'http://localhost:3003';
 const reportToken = localStorage.getItem('pmocsys_token');
 const reportNames = { daily: ['Relatorio diario', 'Execucao por data'], monthly: ['Relatorio mensal', 'Medicao e pagamento'], equipment: ['Por maquina', 'Historico completo'], team: ['Por equipe', 'Producao e pendencias'], corrective: ['Corretivas', 'O.S. e diagnosticos'], audit: ['Auditoria', 'Evidencias e inconsistencias'] };

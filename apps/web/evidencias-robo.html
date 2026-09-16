@@ -1,1 +1,43 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Evidências do robô | PMOCSYS</title><link rel="stylesheet" href="./shared.css?v=6"><link rel="stylesheet" href="./evidencias-robo.css"></head><body><main class="upload-page"><div class="upload-card"><p class="eyebrow">PMOCSYS · EVIDÊNCIAS</p><h1>Enviar fotos e vídeo do robô</h1><p id="context">Carregando sessão...</p><label class="dropzone" for="files"><strong>Selecionar todos os arquivos</strong><span>Fotos internas e vídeo da limpeza</span><input id="files" type="file" multiple accept="image/*,video/*"></label><ul id="selected"></ul><button id="send" class="primary" type="button" disabled>Enviar evidências</button><progress id="progress" value="0" max="100" hidden></progress><p id="status" role="status"></p></div></main><script src="./evidencias-robo.js"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Evidências do robô | PMOCSYS</title>
+  <link rel="stylesheet" href="./shared.css?v=6">
+  <link rel="stylesheet" href="./evidencias-robo.css">
+</head>
+<body>
+  <main class="upload-page">
+    <section class="upload-card" aria-labelledby="page-title">
+      <header class="upload-header">
+        <p class="eyebrow">PMOCSYS · EVIDÊNCIAS</p>
+        <h1 id="page-title">Evidências da limpeza com robô</h1>
+        <p class="intro">Envie as fotos internas e o vídeo da execução antes de finalizar o serviço.</p>
+        <p id="context" class="session-status" aria-live="polite">Carregando sessão...</p>
+      </header>
+      <section class="step" aria-labelledby="select-title">
+        <div class="step-heading"><span>1</span><div><h2 id="select-title">Selecione os arquivos</h2><p>Fotos e vídeo em MP4, até 50 MB por arquivo.</p></div></div>
+        <label class="dropzone" for="files">
+          <span class="dropzone-icon" aria-hidden="true">↑</span>
+          <strong>Escolher fotos e vídeo</strong>
+          <span>ou arraste os arquivos para esta área</span>
+          <input id="files" type="file" multiple accept="image/*,video/mp4,video/*">
+        </label>
+        <p id="file-help" class="file-help">Vídeos MP4 podem ter até 45 segundos. A duração será conferida antes do envio.</p>
+      </section>
+      <section class="step review-step" aria-labelledby="review-title">
+        <div class="review-heading"><div class="step-heading"><span>2</span><div><h2 id="review-title">Revise antes de enviar</h2><p id="file-summary">Nenhum arquivo selecionado.</p></div></div><button id="clear-files" class="text-button" type="button" hidden>Limpar seleção</button></div>
+        <ul id="selected" class="file-list" aria-live="polite"></ul>
+      </section>
+      <section class="step submit-step" aria-labelledby="submit-title">
+        <div class="step-heading"><span>3</span><div><h2 id="submit-title">Enviar evidências</h2><p>Os arquivos serão vinculados a esta ordem de serviço.</p></div></div>
+        <button id="send" class="primary" type="button" disabled>Enviar evidências</button>
+        <progress id="progress" value="0" max="100" hidden aria-label="Progresso do envio"></progress>
+        <p id="status" class="form-status" role="status" aria-live="polite"></p>
+      </section>
+    </section>
+  </main>
+  <script src="./evidencias-robo.js"></script>
+</body>
+</html>

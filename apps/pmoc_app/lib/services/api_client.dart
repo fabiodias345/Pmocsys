@@ -204,27 +204,44 @@ class ProfileStatus {
 
 /// Resultado da sincronização (POST /app/sync).
 class SyncResult {
-  const SyncResult({required this.synced, required this.rejected});
+  const SyncResult({
+    required this.synced,
+    required this.pending,
+    required this.rejected,
+    required this.results,
+  });
 
   final int synced;
+  final int pending;
   final int rejected;
+  final List<Map<String, dynamic>> results;
 
   factory SyncResult.fromJson(Map<String, dynamic> json) => SyncResult(
     synced: _asInt(json['synced']) ?? 0,
+    pending: _asInt(json['pending']) ?? 0,
     rejected: _asInt(json['rejected']) ?? 0,
+    results: (json['results'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(),
   );
 }
 
 class RobotEvidenceSession {
-  const RobotEvidenceSession({required this.code, required this.uploadUrl, required this.status});
+  const RobotEvidenceSession({
+    required this.code,
+    required this.uploadUrl,
+    required this.status,
+  });
   final String code;
   final String uploadUrl;
   final String status;
-  factory RobotEvidenceSession.fromJson(Map<String, dynamic> json) => RobotEvidenceSession(
-    code: json['code'] as String? ?? '',
-    uploadUrl: json['uploadUrl'] as String? ?? '',
-    status: json['status'] as String? ?? 'AGUARDANDO ARQUIVOS',
-  );
+  factory RobotEvidenceSession.fromJson(Map<String, dynamic> json) =>
+      RobotEvidenceSession(
+        code: json['code'] as String? ?? '',
+        uploadUrl: json['uploadUrl'] as String? ?? '',
+        status: json['status'] as String? ?? 'AGUARDANDO ARQUIVOS',
+      );
 }
 
 class ApiClient {
@@ -317,8 +334,10 @@ class ApiClient {
       body: jsonEncode({
         'orderId': orderId,
         'equipmentId': equipmentId,
-        if (ductSection != null && ductSection.trim().isNotEmpty) 'ductSection': ductSection.trim(),
-        if (robotId != null && robotId.trim().isNotEmpty) 'robotId': robotId.trim(),
+        if (ductSection != null && ductSection.trim().isNotEmpty)
+          'ductSection': ductSection.trim(),
+        if (robotId != null && robotId.trim().isNotEmpty)
+          'robotId': robotId.trim(),
       }),
     );
     final payload = _decode(response);
@@ -326,8 +345,14 @@ class ApiClient {
     return RobotEvidenceSession.fromJson(payload);
   }
 
-  Future<RobotEvidenceSession> fetchRobotEvidenceSession({required String token, required String code}) async {
-    final response = await http.get(Uri.parse('$baseUrl/app/robot-evidence/$code'), headers: _headers(token));
+  Future<RobotEvidenceSession> fetchRobotEvidenceSession({
+    required String token,
+    required String code,
+  }) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/robot-evidence/$code'),
+      headers: _headers(token),
+    );
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return RobotEvidenceSession.fromJson(payload);

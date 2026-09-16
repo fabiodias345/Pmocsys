@@ -1,6 +1,7 @@
 const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
 const { fullAdmin, webAdmin } = require('./access');
+const { uploadPageUrl } = require('./robot-evidence');
 
 const SERVICE_LABELS = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
@@ -63,13 +64,16 @@ async function queryReport(user, url) {
       rs.duct_section AS robot_duct_section, rs.robot_id AS robot_id, rs.id AS robot_evidence_session_id
     FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
     LEFT JOIN robot_evidence_sessions rs ON rs.session_code = r.details->>'robotEvidenceSessionCode'
+      OR (r.source_type='app' AND r.record_type='duct' AND rs.source_id=r.source_id AND rs.equipment_id=r.equipment_id)
     WHERE r.company_id=$1
     UNION ALL
     SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.equipment_id, o.team_id, o.assigned_to,
       o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz, o.request_date::timestamptz, o.created_at),
       o.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, COALESCE(eq.location, o.execution_location), o.request_number, o.technician_name, o.team_name,
-      jsonb_build_object('notes', o.notes), 'service_order', o.id, NULL, NULL, NULL, NULL, NULL
+      COALESCE(pe.details, jsonb_build_object('notes', o.notes, 'robotEvidenceSessionCode', rs.session_code)), 'service_order', o.id, rs.session_code, rs.status, rs.duct_section, rs.robot_id, rs.id
     FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id LEFT JOIN equipment eq ON eq.id=o.equipment_id
+    LEFT JOIN robot_evidence_sessions rs ON o.service_type='duct' AND rs.source_id=o.id AND rs.equipment_id=o.equipment_id AND rs.company_id=COALESCE(e.company_id, c.company_id)
+    LEFT JOIN app_pending_executions pe ON pe.source_type='service_order' AND pe.source_id=o.id
     WHERE o.status <> 'cancelled'
       AND (o.establishment_id IS NOT NULL OR o.unit_id IS NOT NULL)
       AND NOT EXISTS (
@@ -100,7 +104,7 @@ async function queryReport(user, url) {
   const evidenceFiles = sessionIds.length ? await pool.query('SELECT session_id, id, original_name AS name, mime_type AS "mimeType", size_bytes AS size FROM robot_evidence_files WHERE session_id = ANY($1::bigint[]) ORDER BY id', [sessionIds]) : { rows: [] };
   const filesBySession = new Map();
   evidenceFiles.rows.forEach((file) => filesBySession.set(file.session_id, [...(filesBySession.get(file.session_id) || []), file]));
-  return { filters: f, rows: result.rows.map((row) => ({ ...row, details: row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details, robotEvidence: row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null, temperature_summary: temperatureSummary(row.details) })) };
+  return { filters: f, rows: result.rows.map((row) => ({ ...row, details: row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details, robotEvidence: row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null, temperature_summary: temperatureSummary(row.details) })) };
 }
 
 function enrichChecklistAnswers(answers, fieldMap) {

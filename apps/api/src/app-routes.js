@@ -6,7 +6,7 @@ const { signToken, verifyToken } = require('./security');
 const { SERVICE_DURATION_MINUTES, isWorkingDay, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
-const { createSession, getSession, ROBOT_EVIDENCE_STATUS } = require('./robot-evidence');
+const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason, robotEvidenceValidationReason } = require('./robot-evidence');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
@@ -95,7 +95,7 @@ async function getRoute(request, response, user, date) {
      JOIN units u ON u.id = eq.unit_id
      WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct')
        AND COALESCE(o.scheduled_for, o.request_date) <= $2
-       AND o.status IN ('planned', 'scheduled', 'in_progress')
+       AND o.status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY 8, 6`,
     [tech.team_id, routeDate],
   )).rows;
@@ -258,7 +258,7 @@ async function syncServices(request, response, user, body) {
          UNION ALL
          SELECT id, equipment_id, service_type, status, 'service_order' AS order_source FROM service_orders
          WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct')
-           AND status IN ('planned', 'scheduled', 'in_progress')
+           AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
         [orderId, tech.team_id],
       )).rows[0];
@@ -268,9 +268,71 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
-      const responsibleException = ['refused', 'absent'].includes(responsible?.status) && Boolean(responsible?.reason?.trim());
-      if (!Array.isArray(checklistAnswers) || !checklistAnswers.length || !Array.isArray(photos) || !photos.length || (!signature && !responsibleException)) {
-        results.push({ orderId, status: 'rejected', reason: 'required_evidence_missing' });
+      const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature, responsible });
+      if (evidenceReason) {
+        results.push({ orderId, status: 'rejected', reason: evidenceReason });
+        continue;
+      }
+
+      let robotEvidenceSession = null;
+      if (order.service_type === 'duct') {
+        robotEvidenceSession = robotEvidenceSessionCode
+          ? (await client.query(
+              `SELECT rs.status, COUNT(rf.id)::int AS "fileCount"
+               FROM robot_evidence_sessions rs
+               LEFT JOIN robot_evidence_files rf ON rf.session_id = rs.id
+               WHERE rs.session_code = $1 AND rs.company_id = $2
+                 AND rs.source_id = $3 AND rs.equipment_id = $4
+                 AND rs.team_id = $5 AND rs.technician_id = $6
+               GROUP BY rs.id`,
+              [robotEvidenceSessionCode, tech.company_id, order.id, order.equipment_id, tech.team_id, tech.id],
+            )).rows[0]
+          : null;
+        const robotEvidenceReason = robotEvidenceValidationReason({
+          serviceType: order.service_type,
+          checklistAnswers,
+          sessionCode: robotEvidenceSessionCode,
+          session: robotEvidenceSession,
+        });
+        if (robotEvidenceReason) {
+          if (robotEvidenceReason !== 'robot_evidence_files_required') {
+            results.push({ orderId, status: 'rejected', reason: robotEvidenceReason });
+            continue;
+          }
+        }
+      }
+
+      const details = JSON.stringify({
+        team_id: String(tech.team_id),
+        team_name: tech.team_name,
+        technician_id: String(tech.id),
+        checklistAnswers: checklistAnswers || [],
+        photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
+        gps,
+        ppe: ppe || null,
+        responsible: responsible || null,
+        signature,
+        robotEvidenceSessionCode: robotEvidenceSessionCode || null,
+        notes: record.notes || null,
+        startedAt,
+        completedAt,
+        syncTime: new Date().toISOString(),
+      });
+
+      if (order.service_type === 'duct' && robotEvidenceSession?.status === ROBOT_EVIDENCE_STATUS.WAITING) {
+        await client.query(
+          order.order_source === 'service_order'
+            ? `UPDATE service_orders SET status='partially_completed', started_at=COALESCE($2::timestamptz, started_at), completed_at=NULL WHERE id=$1`
+            : `UPDATE agenda_services SET status='partially_completed', started_at=COALESCE($2::timestamptz, started_at), completed_at=NULL WHERE id=$1`,
+          [orderId, startedAt],
+        );
+        await client.query(
+          `INSERT INTO app_pending_executions (company_id, source_type, source_id, equipment_id, team_id, technician_id, details, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now())
+           ON CONFLICT (source_type, source_id) DO UPDATE SET details=EXCLUDED.details, updated_at=now()`,
+          [tech.company_id, order.order_source, orderId, order.equipment_id, tech.team_id, tech.id, details],
+        );
+        results.push({ orderId, status: 'pending', reason: 'robot_evidence_files_required' });
         continue;
       }
 
@@ -285,7 +347,7 @@ async function syncServices(request, response, user, body) {
         ? `UPDATE service_orders SET status = 'completed',
                 started_at = COALESCE($2::timestamptz, started_at),
                 completed_at = $3::timestamptz
-         WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress')`
+         WHERE id = $1 AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')`
         : `UPDATE agenda_services SET status = 'completed',
                 started_at = COALESCE($2::timestamptz, started_at),
                 completed_at = $3::timestamptz,
@@ -310,23 +372,6 @@ async function syncServices(request, response, user, body) {
           [order.equipment_id],
         )).rows[0];
 
-        const details = JSON.stringify({
-          team_id: String(tech.team_id),
-          team_name: tech.team_name,
-          technician_id: String(tech.id),
-          checklistAnswers: checklistAnswers || [],
-          photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
-          gps,
-          ppe: ppe || null,
-          responsible: responsible || null,
-          signature,
-          robotEvidenceSessionCode: robotEvidenceSessionCode || null,
-          notes: record.notes || null,
-          startedAt,
-          completedAt,
-          syncTime: new Date().toISOString(),
-        });
-
         const recordHash = sha256(
           `${prev?.record_hash || ''}${tech.company_id}${order.equipment_id}${order.service_type || serviceType}app${orderId}${completedAt || ''}${details}`,
         );
@@ -346,13 +391,15 @@ async function syncServices(request, response, user, body) {
           + ' record_hash = EXCLUDED.record_hash, performed_by = EXCLUDED.performed_by',
           [tech.company_id, eqInfo?.est_id, order.equipment_id, order.service_type || serviceType, 'app', orderId, completedAt, tech.full_name || `tech_${tech.id}`, details, recordHash, prev?.record_hash || null],
         );
+
+        await client.query('DELETE FROM app_pending_executions WHERE source_type=$1 AND source_id=$2', [order.order_source, orderId]);
       }
 
       results.push({ orderId, status: 'synced' });
     }
 
     await client.query('COMMIT');
-    return json(response, 200, { synced: results.filter((r) => r.status === 'synced').length, rejected: results.filter((r) => r.status === 'rejected').length, results }, request);
+    return json(response, 200, { synced: results.filter((r) => r.status === 'synced').length, pending: results.filter((r) => r.status === 'pending').length, rejected: results.filter((r) => r.status === 'rejected').length, results }, request);
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('SYNC ERROR:', error.message, error.detail || '');
