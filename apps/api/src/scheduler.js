@@ -530,7 +530,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
         ? automaticDailyAssignments(state.teams, correctiveBusy, huEstablishmentId)
         : manualDailyAssignments(state.teams, manualAssignments, correctiveBusy);
       const scheduled = await scheduleTeamAssignments(client, { state, date, assignments });
-      const pairedEquipmentIds = preventivePairEquipmentIds(scheduled.created);
+      const pairedEquipmentIds = preventivePairEquipmentIds([...state.open, ...scheduled.created]);
       if (pairedEquipmentIds.size) {
         const context = buildContext(state, date);
         await scheduleCondenserVisit(client, {
@@ -582,7 +582,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     // para os filtros do dia e para a fase do HE.
     state.open.push(...reservation.created);
     context = buildContext(state, date);
-    const pairedEquipmentIds = preventivePairEquipmentIds(reservation.created);
+    const pairedEquipmentIds = preventivePairEquipmentIds([...state.open, ...reservation.created]);
     const condenserLimit = pairedEquipmentIds.size
       ? Math.max(requested.condenser_cleaning, pairedEquipmentIds.size)
       : (dailyMode ? requested.condenser_cleaning : Number.MAX_SAFE_INTEGER);
