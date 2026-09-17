@@ -15,3 +15,13 @@ test('migração da condensadora registra normalidade e medições elétricas', 
   assert.match(migration, /label = 'Pressao da linha frigorigena'/);
   assert.match(migration, /unit = 'PSI'/);
 });
+
+test('migração da evaporadora transforma ruido em pergunta de normalidade', () => {
+  const migration = fs.readFileSync(
+    'database/migrations/047_checklist_evaporadora_normalidade.sql',
+    'utf8',
+  ).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  assert.match(migration, /Equipamento sem ruido ou vibracao anormal\?/);
+  assert.match(migration, /Responda Sim quando o equipamento estiver normal/);
+});

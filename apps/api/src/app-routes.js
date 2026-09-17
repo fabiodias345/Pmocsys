@@ -76,6 +76,10 @@ async function getRoute(request, response, user, date) {
   const orders = (await pool.query(
     `SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
             ag.status, ag.preventive_cycle_id AS "preventiveCycleId", ag.preventive_stage AS "preventiveStage",
+            CASE WHEN ag.preventive_cycle_id IS NULL OR pc.condenser_due = false
+              OR (ag.preventive_stage = 'evaporator' AND pc.condenser_completed_at IS NOT NULL)
+              OR (ag.preventive_stage = 'condenser' AND pc.evaporator_completed_at IS NOT NULL)
+              THEN true ELSE false END AS "preventiveFinal",
             ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
@@ -87,7 +91,7 @@ async function getRoute(request, response, user, date) {
        AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
      UNION ALL
      SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
-            o.status, NULL::bigint AS "preventiveCycleId", NULL::text AS "preventiveStage", NULL::text AS "weatherReason",
+            o.status, NULL::bigint AS "preventiveCycleId", NULL::text AS "preventiveStage", NULL::boolean AS "preventiveFinal", NULL::text AS "weatherReason",
             to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
@@ -256,11 +260,11 @@ async function syncServices(request, response, user, body) {
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
         `SELECT ag.id, ag.equipment_id, ag.service_type, ag.status, ag.preventive_cycle_id, ag.preventive_stage,
-                pc.condenser_due, 'agenda' AS order_source FROM agenda_services ag
+                pc.condenser_due, pc.evaporator_completed_at, pc.condenser_completed_at, 'agenda' AS order_source FROM agenda_services ag
          LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
-         WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather')
+         WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
          UNION ALL
-         SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, 'service_order' AS order_source FROM service_orders
+         SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, NULL::boolean, NULL::timestamptz, NULL::timestamptz, 'service_order' AS order_source FROM service_orders
          WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct')
            AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
@@ -272,8 +276,11 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
-      const requiresFinalEvidence = !(order.order_source === 'agenda' && ['hygienization', 'condenser_cleaning'].includes(order.service_type) && !preventiveFinal && !(order.preventive_stage === 'evaporator' && order.condenser_due === false));
-      const cycleFinal = preventiveFinal || (order.preventive_stage === 'evaporator' && order.condenser_due === false);
+      const preventiveCycleFinal = order.order_source === 'agenda' && ['hygienization', 'condenser_cleaning'].includes(order.service_type)
+        ? (order.condenser_due === false || (order.preventive_stage === 'evaporator' ? order.condenser_completed_at != null : order.evaporator_completed_at != null))
+        : preventiveFinal;
+      const requiresFinalEvidence = preventiveCycleFinal || order.order_source !== 'agenda' || !['hygienization', 'condenser_cleaning'].includes(order.service_type);
+      const cycleFinal = preventiveCycleFinal;
       const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature: requiresFinalEvidence ? signature : 'intermediate-preventive-stage', responsible: requiresFinalEvidence ? responsible : null });
       if (evidenceReason) {
         results.push({ orderId, status: 'rejected', reason: evidenceReason });

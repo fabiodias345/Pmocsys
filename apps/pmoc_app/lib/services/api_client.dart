@@ -59,6 +59,7 @@ class RouteOrder {
     required this.criticality,
     this.preventiveCycleId,
     this.preventiveStage,
+    this.preventiveFinal = false,
     this.weatherReason,
   });
 
@@ -74,6 +75,7 @@ class RouteOrder {
   final String? criticality;
   final int? preventiveCycleId;
   final String? preventiveStage;
+  final bool? preventiveFinal;
   final String? weatherReason;
 
   factory RouteOrder.fromJson(Map<String, dynamic> json) => RouteOrder(
@@ -89,6 +91,7 @@ class RouteOrder {
     criticality: json['criticality'] as String?,
     preventiveCycleId: _asInt(json['preventiveCycleId']),
     preventiveStage: json['preventiveStage'] as String?,
+    preventiveFinal: json['preventiveFinal'] as bool?,
     weatherReason: json['weatherReason'] as String?,
   );
 }

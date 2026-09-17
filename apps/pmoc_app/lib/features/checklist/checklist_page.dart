@@ -93,7 +93,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
   // Todos os servicos usam o mesmo fluxo de evidencias; somente os campos do
   // checklist mudam conforme o tipo de servico.
   bool get _usesStandardEvidence => true;
-  bool get _hasSignatureField => _visibleFields.any((field) => field.fieldType == 'signature');
+  bool get _hasSignatureField =>
+      _visibleFields.any((field) => field.fieldType == 'signature');
+  bool get _requiresCycleSignature =>
+      widget.submission?.preventiveFinal ?? true;
 
   String get _serviceTitle {
     if (_isFilterService) return 'Limpeza de filtros';
@@ -190,7 +193,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 ..._buildFields(),
               if (_isDuctService) _ductFinalEvidenceBlock(),
               if (_isDuctService && _robotWasUsed) _robotEvidenceBlock(),
-              if (_usesStandardEvidence && !_hasSignatureField) _responsibleRecordField(),
+              if (_usesStandardEvidence &&
+                  !_hasSignatureField &&
+                  _requiresCycleSignature)
+                _responsibleRecordField(),
               const SizedBox(height: 16),
               Text(
                 'Observações',
@@ -416,7 +422,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
                     : 'Tirar novamente $_initialPhotoLabel',
               ),
             ),
-            if (_isDuctService && _finalPhoto != null && _finalPhoto == null) ...[
+            if (_isDuctService &&
+                _finalPhoto != null &&
+                _finalPhoto == null) ...[
               const SizedBox(height: 12),
               if (_finalPhoto != null)
                 ClipRRect(
@@ -1178,7 +1186,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
     if (_isDuctService && (_initialPhoto == null || _finalPhoto == null)) {
       return false;
     }
-    if (_usesStandardEvidence && _responsibleRecord?.isComplete != true) {
+    if (_usesStandardEvidence &&
+        _requiresCycleSignature &&
+        _responsibleRecord?.isComplete != true) {
       return false;
     }
     if (_usesStandardEvidence &&
@@ -1206,7 +1216,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
         case 'photo':
           if (!_photos.containsKey(field.id)) return false;
         case 'signature':
-          if (_responsibleRecord?.isComplete != true) return false;
+          if (_requiresCycleSignature && _responsibleRecord?.isComplete != true)
+            return false;
       }
     }
     return true;
@@ -1402,7 +1413,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
   Future<bool> _confirmFilterSummary() async {
     final conformes = _yesNoAnswers.values.where((value) => value).length;
     final pending = _visibleFields.where((field) => !_isAnswered(field)).length;
-    final signaturePending = _usesStandardEvidence && _responsibleRecord?.isComplete != true;
+    final signaturePending =
+        _usesStandardEvidence && _responsibleRecord?.isComplete != true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

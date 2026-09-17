@@ -344,7 +344,7 @@ class _ServicesPageState extends State<ServicesPage>
             orderId: order.id,
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
-            preventiveFinal: order.serviceType == 'condenser_cleaning',
+            preventiveFinal: order.preventiveFinal ?? true,
           ),
           onComplete: () {},
         ),
@@ -513,7 +513,7 @@ class RealServiceDetailPage extends StatelessWidget {
             orderId: order.id,
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
-            preventiveFinal: order.serviceType == 'condenser_cleaning',
+            preventiveFinal: order.preventiveFinal ?? true,
           ),
           // Ao concluir pelo detalhe, remova também o detalhe da pilha para
           // voltar à lista já filtrada (filtros, corretivas ou outro serviço).
@@ -796,11 +796,16 @@ class _RealOrderCard extends StatelessWidget {
               ),
               if (order.preventiveStage != null) ...[
                 const SizedBox(height: 4),
-                Text('Etapa: ${order.preventiveStage == 'evaporator' ? 'Evaporadora' : 'Condensadora'}'),
+                Text(
+                  'Etapa: ${order.preventiveStage == 'evaporator' ? 'Evaporadora' : 'Condensadora'}',
+                ),
               ],
               if (order.weatherReason != null) ...[
                 const SizedBox(height: 4),
-                Text(order.weatherReason!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  order.weatherReason!,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ],
               const SizedBox(height: 4),
               Text(order.location ?? 'Local não informado'),
