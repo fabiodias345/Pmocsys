@@ -242,6 +242,9 @@ class _ServicesPageState extends State<ServicesPage>
           .where(
             (order) =>
                 widget.serviceTypeFilter == null ||
+                (widget.serviceTypeFilter == 'preventive' &&
+                    (order.serviceType == 'hygienization' ||
+                        order.serviceType == 'condenser_cleaning')) ||
                 order.serviceType == widget.serviceTypeFilter,
           )
           .toList(),

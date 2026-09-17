@@ -9,4 +9,8 @@ void main() {
   test('botao DUTOS abre a rota de dutos', () {
     expect(checklistRouteFilter('DUTOS'), 'duct');
   });
+
+  test('botao PREVENTIVA abre a rota anual consolidada', () {
+    expect(checklistRouteFilter('PREVENTIVA'), 'preventive');
+  });
 }
