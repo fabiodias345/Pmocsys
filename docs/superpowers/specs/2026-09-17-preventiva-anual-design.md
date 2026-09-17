@@ -35,10 +35,13 @@ desmontagem, lavagem quimica, dreno/bandeja, antibactericida/antifungo, ruido
 ou vibracao e medicoes de tensao, corrente, retorno e insuflamento.
 
 `condenser_cleaning` contem somente a condensadora: fotos antes/depois,
-desmontagem, lavagem, ruido/vibracao, vazamento, verificacao eletrica,
-isolamento, metragem trocada e PSI. PSI e obrigatorio quando esta etapa fizer
-parte do ciclo. Campo nao aplicavel deve ser enviado explicitamente com
-justificativa.
+desmontagem, lavagem, verificacao de normalidade de ruido/vibracao e
+vazamento, verificacao eletrica, isolamento, metragem trocada, tensao,
+corrente e PSI. As perguntas de ruido/vibracao e vazamento sao positivas:
+"equipamento sem ...?"; portanto, `Sim` significa normal e `Nao` abre o
+registro da anormalidade. Tensao, corrente e PSI sao obrigatorios quando esta
+etapa fizer parte do ciclo. Campo nao aplicavel deve ser enviado
+explicitamente com justificativa.
 
 A assinatura do responsavel, nome, chapa e status da assinatura pertencem ao
 encerramento final do ciclo. O envio intermediario da evaporadora nao exige
