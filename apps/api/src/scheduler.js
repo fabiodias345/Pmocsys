@@ -71,6 +71,12 @@ function preventivePairEquipmentIds(orders) {
     .map((order) => String(order.equipmentId)));
 }
 
+function condenserIgnoredEquipmentIds(openOrders, date, pairedEquipmentIds = new Set()) {
+  return new Set((openOrders || [])
+    .filter((order) => order.scheduledFor === date && !pairedEquipmentIds.has(String(order.equipmentId)))
+    .map((order) => String(order.equipmentId)));
+}
+
 function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstablishmentId) {
   const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
   const filter = huTeams.find((team) => team.role === 'filter');
@@ -465,7 +471,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     }
     return { weather, created: [] };
   }
-  const occupied = new Set(state.open.filter((row) => row.scheduledFor === date).map((row) => String(row.equipmentId)));
+  const occupied = condenserIgnoredEquipmentIds(state.open, date, equipmentIds || new Set());
   const pendingContext = condenserSchedulingContext(state.open);
   const ignored = new Set([...pendingContext.ignored, ...occupied]);
   const candidates = condenserCandidates(equipmentPool, state.lastCompleted, date, ignored, { firstImplementation: state.firstImplementation }).slice(0, limit);
@@ -741,4 +747,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds };
