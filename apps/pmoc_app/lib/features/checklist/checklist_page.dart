@@ -34,6 +34,26 @@ class OfflineSyncScope extends InheritedWidget {
       !identical(service, oldWidget.service);
 }
 
+class ChecklistEvidenceSeed {
+  const ChecklistEvidenceSeed({
+    required this.initialPhoto,
+    required this.signature,
+    required this.gps,
+    required this.responsible,
+    required this.confirmedEpis,
+    required this.yesNoAnswers,
+    required this.robotEvidenceSessionCode,
+  });
+
+  final Uint8List initialPhoto;
+  final Uint8List signature;
+  final Position gps;
+  final ResponsibleRecord responsible;
+  final Set<String> confirmedEpis;
+  final Map<int, bool> yesNoAnswers;
+  final String robotEvidenceSessionCode;
+}
+
 Future<QueueSyncResult> completeChecklistSubmission({
   required OfflineSyncService offlineSyncService,
   required Map<String, dynamic> payload,
@@ -64,11 +84,13 @@ class ChecklistPage extends StatefulWidget {
     required this.onComplete,
     this.checklist,
     this.submission,
+    this.evidenceSeed,
   });
 
   final ServiceRecord service;
   final RouteChecklist? checklist;
   final ChecklistSubmission? submission;
+  final ChecklistEvidenceSeed? evidenceSeed;
   final VoidCallback onComplete;
 
   @override
@@ -129,7 +151,21 @@ class _ChecklistPageState extends State<ChecklistPage> {
   @override
   void initState() {
     super.initState();
-    if (_usesStandardEvidence) _captureStartGps();
+    final seed = widget.evidenceSeed;
+    if (seed != null) {
+      _initialPhoto = seed.initialPhoto;
+      _signature = seed.signature;
+      _startPosition = seed.gps;
+      _responsibleRecord = seed.responsible;
+      _confirmedEpis.addAll(seed.confirmedEpis);
+      _yesNoAnswers.addAll(seed.yesNoAnswers);
+      _robotEvidence = RobotEvidenceSession(
+        code: seed.robotEvidenceSessionCode,
+        uploadUrl: 'https://example.invalid/evidence',
+        status: 'pending',
+      );
+    }
+    if (_usesStandardEvidence && seed == null) _captureStartGps();
   }
 
   @override
