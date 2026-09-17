@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
 import 'package:pmoc_app/features/checklist/checklist_types_page.dart';
+import 'package:pmoc_app/features/checklist/preventive_stages_page.dart';
+import 'package:pmoc_app/services/api_client.dart';
 
 void main() {
   test('botao CORRETIVA abre a rota de corretivas', () {
@@ -12,5 +15,23 @@ void main() {
 
   test('botao PREVENTIVA abre a rota anual consolidada', () {
     expect(checklistRouteFilter('PREVENTIVA'), 'preventive');
+  });
+
+  testWidgets('preventiva oferece etapas independentes', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PreventiveStagesPage(
+          api: ApiClient(baseUrl: 'http://localhost:3003'),
+          session: const ApiSession(
+            token: 'token',
+            technician: {},
+            team: {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('EVAPORADORA'), findsOneWidget);
+    expect(find.text('CONDENSADORA'), findsOneWidget);
   });
 }

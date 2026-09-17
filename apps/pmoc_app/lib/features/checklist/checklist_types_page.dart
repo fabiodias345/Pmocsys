@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../ordens_servico/services_page.dart';
 import 'checklist_page.dart';
+import 'preventive_stages_page.dart';
 
 class ChecklistType {
   const ChecklistType({
@@ -149,7 +150,7 @@ class ChecklistTypesPage extends StatelessWidget {
                                 checklistTypesInDisplayOrder[index].label,
                               ) ==
                               'preventive'
-                        ? () => _openPreventiveRoute(context)
+                        ? () => _openPreventiveStages(context)
                         : () => _showPreviewMessage(
                             context,
                             checklistTypesInDisplayOrder[index],
@@ -236,13 +237,12 @@ class ChecklistTypesPage extends StatelessWidget {
     );
   }
 
-  void _openPreventiveRoute(BuildContext context) {
+  void _openPreventiveStages(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ServicesPage(
+        builder: (_) => PreventiveStagesPage(
           api: api,
           session: session,
-          serviceTypeFilter: 'preventive',
         ),
       ),
     );

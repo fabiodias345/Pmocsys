@@ -58,3 +58,30 @@ equipamento.
 O banco relaciona cada agenda ao ciclo e permite no maximo uma agenda por etapa
 do ciclo. A geracao da agenda deve ser idempotente; filtros e corretivas
 continuam usando seus proprios ciclos e validacoes.
+
+## Navegacao no APK
+
+Preventiva e higienizacao nao sao servicos diferentes. `hygienization` e a
+etapa da evaporadora dentro da preventiva; `condenser_cleaning` e a etapa da
+condensadora. A tela de checklists nao deve exibir uma lista combinada que
+duplique os equipamentos.
+
+Ao tocar em `PREVENTIVA`, o APK abre uma tela intermediaria com dois botoes:
+
+- `EVAPORADORA`: lista somente as ordens da etapa de higienizacao e abre o
+  checklist da evaporadora;
+- `CONDENSADORA`: lista somente as ordens da etapa de limpeza da condensadora
+  e abre o checklist proprio da condensadora.
+
+As duas ordens continuam vinculadas ao mesmo `preventiveCycleId`, mas cada uma
+possui checklist, respostas, fotos, medicoes, status e data proprios.
+
+Na primeira implantacao, quando a condensadora for devida, as duas etapas
+devem aparecer para o mesmo equipamento. A preventiva fica `partially_completed`
+quando somente uma etapa foi concluida e so fica `completed` quando a
+evaporadora e a condensadora estiverem concluidas.
+
+Depois da conclusao da condensadora, ela so volta a aparecer 365 dias apos a
+sua conclusao real. A evaporadora continua obedecendo sua periodicidade
+propria. Quando a condensadora nao estiver devida, a etapa da evaporadora pode
+encerrar o ciclo aplicavel sem criar uma segunda execucao da condensadora.
