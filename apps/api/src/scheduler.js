@@ -46,6 +46,25 @@ const DAILY_QUANTITY_TYPES = ['filter_cleaning', 'hygienization', 'condenser_cle
 const teamEstablishmentId = (team) => team.operatingEstablishmentId || team.establishmentId;
 const isAehu = (state, establishmentId) => ['HE', 'AEHU'].includes(String(state.estCode.get(String(establishmentId)) || '').toUpperCase());
 
+async function ensurePreventiveCycle(client, { companyId, equipmentId, cycleYear, condenserDue = true, firstImplementation = false }) {
+  const result = await client.query(`INSERT INTO preventive_cycles (company_id, equipment_id, cycle_year, first_implementation, condenser_due)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (equipment_id, cycle_year) DO UPDATE SET condenser_due = preventive_cycles.condenser_due OR EXCLUDED.condenser_due, updated_at = now()
+    RETURNING id`, [companyId, equipmentId, cycleYear, firstImplementation, condenserDue]);
+  return result.rows[0].id;
+}
+
+function condenserSchedulingContext(openOrders) {
+  const pending = new Map();
+  const ignored = new Set();
+  for (const order of openOrders) {
+    if (order.serviceType !== 'condenser_cleaning') continue;
+    if (order.status === 'pending_weather') pending.set(String(order.equipmentId), order);
+    else ignored.add(String(order.equipmentId));
+  }
+  return { pending, ignored };
+}
+
 function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstablishmentId) {
   const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
   const filter = huTeams.find((team) => team.role === 'filter');
@@ -149,7 +168,8 @@ async function loadState(client, companyId, referenceDate, establishmentId = nul
     ORDER BY equipment_id, service_type, completed_at DESC`, [companyId, referenceDate])).rows;
   for (const row of completed) lastCompleted.set(`${row.service_type}:${row.equipment_id}`, toDayKey(row.completed_at));
   const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')${scope}`, params)).rows;
-  return { estCode, teams, equipment, lastCompleted, open };
+  const firstImplementation = !(await client.query('SELECT 1 FROM preventive_cycles WHERE company_id = $1 LIMIT 1', [companyId])).rows.length;
+  return { companyId, estCode, teams, equipment, lastCompleted, open, firstImplementation };
 }
 
 // Conjuntos derivados do estado aberto/concluído usados pelas regras do mês.
@@ -321,8 +341,9 @@ async function scheduleDailyHygiene(client, { state, context, date, correctiveBu
       .map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)), usedMinutes: 0 }));
     const allocation = assignDayServices(items, teams);
     for (const item of allocation.assigned) {
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle)
-        VALUES ($1, $2, 'hygienization', 'scheduled', $3, $4) ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date, date.slice(0, 7)]);
+      const cycleId = await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: state.firstImplementation });
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage)
+        VALUES ($1, $2, 'hygienization', 'scheduled', $3, $4, $5, 'evaporator') ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date, date.slice(0, 7), cycleId]);
       assigned.push({ ...item, serviceType: 'hygienization', scheduledFor: date });
     }
     unassigned.push(...allocation.unassigned);
@@ -345,8 +366,11 @@ async function scheduleTeamAssignments(client, { state, date, assignments }) {
     const reserved = reservedMinutesByTeam(state, date).get(String(team.id)) || 0;
     const allocation = assignDayServices(candidates.slice(0, assignment.quantity), [{ id: team.id, capacityMinutes: Math.max(0, team.capacityMinutes - reserved), usedMinutes: 0 }], assignment.serviceType === 'filter_cleaning' ? compareFilterRoute : undefined);
     for (const item of allocation.assigned) {
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle)
-        VALUES ($1, $2, $3, 'scheduled', $4, $5) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7)]);
+      const cycleId = assignment.serviceType === 'hygienization'
+        ? await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: state.firstImplementation })
+        : null;
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage)
+        VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, CASE WHEN $3 = 'hygienization' THEN 'evaporator' ELSE NULL END) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7), cycleId]);
       const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date };
       created.push(order);
       state.open.push(order);
@@ -407,7 +431,8 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   const { assigned, overflowByEstablishment } = buildMonthReservations({ candidatesByEstablishment, workingDays, teamsByEstablishment, existingByEstablishment });
   const created = [];
   for (const order of assigned) {
-    await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle) VALUES ($1, $2, 'hygienization', 'scheduled', $3, $4) ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, order.scheduledFor, order.scheduledFor.slice(0, 7)]);
+    const cycleId = await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: order.equipmentId, cycleYear: Number(order.scheduledFor.slice(0, 4)), condenserDue: state.firstImplementation });
+    await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage) VALUES ($1, $2, 'hygienization', 'scheduled', $3, $4, $5, 'evaporator') ON CONFLICT DO NOTHING`, [order.equipmentId, order.teamId, order.scheduledFor, order.scheduledFor.slice(0, 7), cycleId]);
     created.push({ equipmentId: order.equipmentId, teamId: order.teamId, serviceType: 'hygienization', scheduledFor: order.scheduledFor });
   }
   return { created, overflowByEstablishment };
@@ -417,15 +442,24 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
   if (!limit) return { weather: null, created: [] };
   const weather = await weatherForCompany(companyId, date);
   const rainy = weather && (weather.rain || (weather.precipitationProbability != null && weather.precipitationProbability >= 50));
-  if (rainy) {
+  if (!weather || rainy) {
     const equipmentIds = state.equipment.map((item) => Number(item.id)).filter(Number.isFinite);
     if (equipmentIds.length) {
-      await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND equipment_id = ANY($3::bigint[]) AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, `Chuva prevista (${weather.precipitationProbability ?? 0}%)`, equipmentIds]);
+      const reason = !weather ? 'Clima não verificado; reagendar a condensadora.' : `Chuva prevista (${weather.precipitationProbability ?? 0}%)`;
+      await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND equipment_id = ANY($3::bigint[]) AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, reason, equipmentIds]);
+      await client.query(`UPDATE preventive_cycles SET status = 'pending_weather', updated_at = now() WHERE id IN (SELECT preventive_cycle_id FROM agenda_services WHERE service_type = 'condenser_cleaning' AND scheduled_for = $1 AND preventive_cycle_id IS NOT NULL) AND status <> 'completed'`, [date]);
+      for (const item of condenserCandidates(state.equipment, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })) {
+        const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
+        await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_reason, weather_checked_at, preventive_cycle_id, preventive_stage)
+          VALUES ($1, NULL, 'condenser_cleaning', 'pending_weather', $2, $3, $4, $4, now(), $5, 'condenser') ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), reason, cycleId]);
+      }
     }
     return { weather, created: [] };
   }
   const occupied = new Set(state.open.filter((row) => row.scheduledFor === date).map((row) => String(row.equipmentId)));
-    const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, new Set([...context.openCondenserIds, ...occupied])).slice(0, limit);
+  const pendingContext = condenserSchedulingContext(state.open);
+  const ignored = new Set([...pendingContext.ignored, ...occupied]);
+  const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, ignored, { firstImplementation: state.firstImplementation }).slice(0, limit);
   const byEstablishment = new Map();
   for (const candidate of candidates) {
     const key = String(candidate.establishmentId);
@@ -440,11 +474,29 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     const allocation = assignDayServices(items, teams);
     const assigned = allocation.assigned;
     for (const item of assigned) {
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, weather_checked_at) VALUES ($1, $2, 'condenser_cleaning', 'released', $3, $4, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date, date.slice(0, 4)]);
+      const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
+      const pending = pendingContext.pending.get(String(item.equipmentId));
+      if (pending) {
+        await client.query(`UPDATE agenda_services SET team_id = $1, status = 'released', scheduled_for = $2, billing_cycle = $3, weather_reason = NULL, weather_checked_at = now(), notes = NULL, preventive_cycle_id = $4, preventive_stage = 'condenser' WHERE id = $5`, [item.teamId, date, date.slice(0, 4), cycleId, pending.id]);
+        await client.query(`UPDATE preventive_cycles SET status = CASE WHEN evaporator_completed_at IS NULL THEN 'in_progress' ELSE 'partially_completed' END, updated_at = now() WHERE id = $1 AND status = 'pending_weather'`, [cycleId]);
+      } else {
+        await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, weather_checked_at, preventive_cycle_id, preventive_stage) VALUES ($1, $2, 'condenser_cleaning', 'released', $3, $4, now(), $5, 'condenser') ON CONFLICT DO NOTHING`, [item.equipmentId, item.teamId, date, date.slice(0, 4), cycleId]);
+      }
       created.push({ ...item, scheduledFor: date });
     }
     for (const item of allocation.unassigned || []) {
+      const pending = pendingContext.pending.get(String(item.equipmentId));
+      if (pending) {
+        await client.query(`UPDATE agenda_services SET status = 'pending_capacity', scheduled_for = $1, weather_reason = NULL, notes = 'Capacidade da equipe esgotada; reagendar no próximo dia útil.', weather_checked_at = now() WHERE id = $2`, [date, pending.id]);
+      } else {
+        const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
+        await client.query(`UPDATE agenda_services SET preventive_cycle_id = $1, preventive_stage = 'condenser' WHERE equipment_id = $2 AND service_type = 'condenser_cleaning' AND status = 'pending_capacity' AND scheduled_for = $3`, [cycleId, item.equipmentId, date]);
+      }
       await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_checked_at) VALUES ($1, NULL, 'condenser_cleaning', 'pending_capacity', $2, $3, $4, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), 'Capacidade da equipe esgotada; reagendar no próximo dia útil.']);
+      if (!pending) {
+        const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
+        await client.query(`UPDATE agenda_services SET preventive_cycle_id = $1, preventive_stage = 'condenser' WHERE equipment_id = $2 AND service_type = 'condenser_cleaning' AND status = 'pending_capacity' AND scheduled_for = $3`, [cycleId, item.equipmentId, date]);
+      }
       created.push({ ...item, teamId: null, status: 'pending_capacity', scheduledFor: date });
     }
   }

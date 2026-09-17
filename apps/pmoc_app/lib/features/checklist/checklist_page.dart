@@ -20,6 +20,7 @@ class ChecklistSubmission {
     required this.orderId,
     required this.equipmentId,
     required this.serviceType,
+    this.preventiveFinal = true,
   });
 
   final ApiClient api;
@@ -27,6 +28,7 @@ class ChecklistSubmission {
   final int orderId;
   final int? equipmentId;
   final String serviceType;
+  final bool preventiveFinal;
 }
 
 class ChecklistPage extends StatefulWidget {
@@ -1343,6 +1345,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
             'notes': _notes.isEmpty ? null : _notes,
             'signature': _signature == null ? null : base64Encode(_signature!),
             'robotEvidenceSessionCode': _robotEvidence?.code,
+            'preventiveFinal': submission.preventiveFinal,
             'responsible': _responsibleRecord == null
                 ? null
                 : {

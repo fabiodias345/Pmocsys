@@ -15,6 +15,7 @@ const {
 } = require('../../../packages/shared/src/domain');
 
 const CRITICALITY_RANK = { ALTA: 0, MEDIA: 1, BAIXA: 2 };
+const CONDENSER_CYCLE_DAYS = 365;
 
 // Dias úteis de uma data (inclusive) até o fim do mês.
 // `excludedKeys` (opcional): Set de datas adicionais não úteis (feriados
@@ -111,13 +112,13 @@ function compareFilterRoute(a, b) {
 }
 
 // Condensadora: serviÃ§o anual independente, em visita separada.
-function condenserCandidates(equipmentList, lastCompletedMap, referenceDate, ignoredIds) {
+function condenserCandidates(equipmentList, lastCompletedMap, referenceDate, ignoredIds, { firstImplementation = false } = {}) {
   const ignored = new Set([...(ignoredIds || [])].map(String));
   return equipmentList.filter((equipment) => !ignored.has(String(equipment.id)))
     .map((equipment) => {
       const last = lastCompletedMap.get(`condenser_cleaning:${equipment.id}`) || null;
-      const due = !last || addDaysToKey(toDayKey(last), periodicityDays('condenser_cleaning', equipment.criticality)) <= referenceDate;
-      return { equipmentId: equipment.id, establishmentId: equipment.establishmentId, sector: equipment.sector, criticality: equipment.criticality, tag: equipment.tag, location: equipment.location, serviceType: 'condenser_cleaning', minutes: SERVICE_DURATION_MINUTES.condenser_cleaning, overdueDays: due ? overdueDays(last, 'condenser_cleaning', equipment.criticality, referenceDate) : -1 };
+      const due = firstImplementation || !last || addDaysToKey(toDayKey(last), CONDENSER_CYCLE_DAYS) <= referenceDate;
+      return { equipmentId: equipment.id, establishmentId: equipment.establishmentId, sector: equipment.sector, criticality: null, tag: equipment.tag, location: equipment.location, serviceType: 'condenser_cleaning', minutes: SERVICE_DURATION_MINUTES.condenser_cleaning, overdueDays: due ? (last ? daysBetween(addDaysToKey(toDayKey(last), CONDENSER_CYCLE_DAYS), referenceDate) : 9999) : -1 };
     })
     .filter((candidate) => candidate.overdueDays >= 0)
     .sort(comparePriority);

@@ -81,6 +81,22 @@ async function queryReport(user, url) {
         FROM pmoc_records p
         WHERE p.source_type = 'app' AND p.source_id = o.id
       )
+    UNION ALL
+    SELECT c.company_id, COALESCE(eq.establishment_id, u.establishment_id), ag.equipment_id, ag.team_id, NULL::bigint,
+      ag.service_type, ag.scheduled_for::timestamptz, ag.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, eq.location,
+      NULL::text, NULL::text, t.name,
+      jsonb_build_object('preventiveCycleId', ag.preventive_cycle_id, 'preventiveStage', ag.preventive_stage, 'condenserDue', pc.condenser_due, 'weatherReason', ag.weather_reason), NULL::text, 'agenda', ag.id,
+      NULL::text, NULL::text, NULL::text, NULL::text, NULL::bigint
+    FROM agenda_services ag
+    JOIN equipment eq ON eq.id = ag.equipment_id
+    JOIN units u ON u.id = eq.unit_id
+    JOIN clients c ON c.id = u.client_id
+    LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
+    LEFT JOIN teams t ON t.id = ag.team_id
+    WHERE c.company_id = $1
+      AND ag.status <> 'cancelled'
+      AND ag.preventive_stage IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pmoc_records p WHERE p.source_type = 'app' AND p.source_id = ag.id)
   )
   SELECT x.*, e.code AS establishment_code,
     COALESCE(t.name, x.team_name) AS resolved_team_name, u.name AS unit_name,
@@ -104,7 +120,12 @@ async function queryReport(user, url) {
   const evidenceFiles = sessionIds.length ? await pool.query('SELECT session_id, id, original_name AS name, mime_type AS "mimeType", size_bytes AS size FROM robot_evidence_files WHERE session_id = ANY($1::bigint[]) ORDER BY id', [sessionIds]) : { rows: [] };
   const filesBySession = new Map();
   evidenceFiles.rows.forEach((file) => filesBySession.set(file.session_id, [...(filesBySession.get(file.session_id) || []), file]));
-  return { filters: f, rows: result.rows.map((row) => ({ ...row, details: row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details, robotEvidence: row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null, temperature_summary: temperatureSummary(row.details) })) };
+  const enriched = result.rows.map((row) => {
+    const details = row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details;
+    const robotEvidence = row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null;
+    return { ...row, details, robotEvidence, temperature_summary: temperatureSummary(details) };
+  });
+  return { filters: f, rows: consolidatePreventiveRows(enriched) };
 }
 
 function enrichChecklistAnswers(answers, fieldMap) {
@@ -118,6 +139,53 @@ function enrichChecklistAnswers(answers, fieldMap) {
   });
 }
 
+function preventiveAggregateStatus(stages) {
+  const evaporator = stages.evaporator;
+  const condenser = stages.condenser;
+  if (condenser?.status === 'pending_weather') return 'pending_weather';
+  if (evaporator?.status === 'completed' && (!condenser || condenser.status === 'completed' || condenser.details?.condenserDue === false)) return 'completed';
+  if (evaporator?.status === 'completed') return 'partially_completed';
+  return evaporator?.status || condenser?.status || 'planned';
+}
+
+function consolidatePreventiveRows(rows) {
+  const groups = new Map();
+  const output = [];
+  for (const row of rows) {
+    const stage = row.details?.preventiveStage;
+    if (!stage || !['hygienization', 'condenser_cleaning'].includes(row.service_type)) {
+      output.push(row);
+      continue;
+    }
+    const key = row.details?.preventiveCycleId
+      ? `cycle:${row.details.preventiveCycleId}`
+      : `${row.equipment_id}:${new Date(row.performed_at).getUTCFullYear()}`;
+    const existing = groups.get(key);
+    if (!existing) {
+      const merged = { ...row, service_type: 'hygienization', preventive: { evaporator: null, condenser: null } };
+      merged.preventive[stage === 'condenser' ? 'condenser' : 'evaporator'] = row;
+      merged.status = preventiveAggregateStatus(merged.preventive);
+      groups.set(key, merged);
+      output.push(merged);
+      continue;
+    }
+    existing.preventive[stage === 'condenser' ? 'condenser' : 'evaporator'] = row;
+    existing.details = {
+      ...existing.details,
+      checklistAnswers: [...(existing.details?.checklistAnswers || []), ...(row.details?.checklistAnswers || [])],
+      photos: [...(existing.details?.photos || []), ...(row.details?.photos || [])],
+      signature: existing.details?.signature || row.details?.signature,
+      responsible: existing.details?.responsible || row.details?.responsible,
+    };
+    existing.has_checklist ||= row.has_checklist;
+    existing.has_photos ||= row.has_photos;
+    existing.has_signature ||= row.has_signature;
+    existing.has_gps ||= row.has_gps;
+    existing.status = preventiveAggregateStatus(existing.preventive);
+  }
+  return output;
+}
+
 function reportRows(reportType, rows) {
   if (reportType === 'corrective') return rows.filter((row) => row.service_type === 'corrective');
   if (reportType === 'audit') return rows.filter((row) => row.status !== 'completed' || !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps || !row.team_id);
@@ -129,7 +197,7 @@ function reportRows(reportType, rows) {
 function summary(rows) {
   const completed = rows.filter((row) => row.status === 'completed');
   const missingEvidence = rows.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps);
-  return { total: rows.length, completed: completed.length, pending: rows.filter((row) => ['planned', 'scheduled', 'in_progress'].includes(row.status)).length, cancelled: rows.filter((row) => row.status === 'cancelled').length, uniqueEquipment: new Set(rows.map((row) => row.equipment_id).filter(Boolean)).size, missingEvidence: missingEvidence.length };
+  return { total: rows.length, completed: completed.length, pending: rows.filter((row) => ['planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather'].includes(row.status)).length, cancelled: rows.filter((row) => row.status === 'cancelled').length, uniqueEquipment: new Set(rows.map((row) => row.equipment_id).filter(Boolean)).size, missingEvidence: missingEvidence.length };
 }
 
 function reportTitle(type) { return { daily: 'Relatório diário de execução', monthly: 'Relatório mensal de medição', equipment: 'Histórico por máquina', team: 'Produção por equipe', corrective: 'Relatório de corretivas', audit: 'Auditoria de evidências' }[type] || 'Relatório operacional'; }
@@ -160,7 +228,7 @@ async function handleReports(request, response, user, url) {
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports, enrichChecklistAnswers, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+module.exports = { handleReports, enrichChecklistAnswers, consolidatePreventiveRows, preventiveAggregateStatus, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
   const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');

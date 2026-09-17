@@ -1,0 +1,60 @@
+# Preventiva anual
+
+## Regra do ciclo
+
+Cada equipamento possui um ciclo anual consolidado, com uma unica linha no
+relatorio e duas etapas internas: evaporadora e condensadora. Filtros e O.S.
+corretivas nao participam desta regra.
+
+Na primeira implantacao, toda condensadora cadastrada entra no ciclo,
+independentemente do historico antigo. Depois da primeira conclusao, a
+condensadora volta a vencer 365 dias apos a sua conclusao real. O admin pode
+antecipar a etapa, mas precisa informar uma justificativa. A condensadora e
+considerada aplicavel por padrao.
+
+Quando a condensadora nao estiver devida, o ciclo pode ser concluido somente
+com a evaporadora. Quando estiver devida, a evaporadora pode ser enviada antes
+e o ciclo permanece parcialmente concluido ate a condensadora ser finalizada.
+
+## Clima e reagendamento
+
+Chuva bloqueia somente a lavagem da condensadora. A evaporadora continua
+executavel. A etapa externa fica `pending_weather`, com o motivo e a data da
+verificacao, e deve ser reagendada no proximo dia seguro. Se o servico de clima
+estiver indisponivel, a condensadora tambem fica pendente como `clima nao
+verificado`; o sistema nunca deve concluir essa etapa por falta de resposta da
+API.
+
+As duas etapas podem ocorrer em datas e horarios diferentes, mas continuam
+vinculadas ao mesmo ciclo e nao podem gerar duas linhas cobraveis.
+
+## Checklists e evidencias
+
+`hygienization` contem somente a evaporadora: fotos antes/depois,
+desmontagem, lavagem quimica, dreno/bandeja, antibactericida/antifungo, ruido
+ou vibracao e medicoes de tensao, corrente, retorno e insuflamento.
+
+`condenser_cleaning` contem somente a condensadora: fotos antes/depois,
+desmontagem, lavagem, ruido/vibracao, vazamento, verificacao eletrica,
+isolamento, metragem trocada e PSI. PSI e obrigatorio quando esta etapa fizer
+parte do ciclo. Campo nao aplicavel deve ser enviado explicitamente com
+justificativa.
+
+A assinatura do responsavel, nome, chapa e status da assinatura pertencem ao
+encerramento final do ciclo. O envio intermediario da evaporadora nao exige
+assinatura. GPS, tecnico, FUEL, QR Code, local e horarios permanecem obrigatorios
+na ficha.
+
+## Estados
+
+O ciclo usa `planned`, `in_progress`, `partially_completed`, `pending_weather`,
+`completed` e `cancelled`. A conclusao geral exige evaporadora concluida e,
+quando devida, condensadora concluida. O relatorio mostra os estados e datas
+das duas etapas, justificativas, clima, assinatura e medicoes sem duplicar o
+equipamento.
+
+## Protecoes
+
+O banco relaciona cada agenda ao ciclo e permite no maximo uma agenda por etapa
+do ciclo. A geracao da agenda deve ser idempotente; filtros e corretivas
+continuam usando seus proprios ciclos e validacoes.

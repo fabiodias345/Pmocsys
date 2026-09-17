@@ -12,6 +12,7 @@ String serviceTypeLabel(String type) {
   return switch (type) {
     'filter_cleaning' => 'Limpeza de filtro',
     'hygienization' => 'Higienização',
+    'condenser_cleaning' => 'Condensadora da preventiva anual',
     'corrective' => 'Corretiva',
     'duct' => 'Duto',
     'exhaust' => 'Exaustão',
@@ -343,6 +344,7 @@ class _ServicesPageState extends State<ServicesPage>
             orderId: order.id,
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
+            preventiveFinal: order.serviceType == 'condenser_cleaning',
           ),
           onComplete: () {},
         ),
@@ -511,6 +513,7 @@ class RealServiceDetailPage extends StatelessWidget {
             orderId: order.id,
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
+            preventiveFinal: order.serviceType == 'condenser_cleaning',
           ),
           // Ao concluir pelo detalhe, remova também o detalhe da pilha para
           // voltar à lista já filtrada (filtros, corretivas ou outro serviço).
@@ -655,6 +658,8 @@ String _orderStatusLabel(String status) {
     'in_progress' => 'Em execução',
     'completed' => 'Concluída',
     'cancelled' => 'Cancelada',
+    'pending_weather' => 'Condensadora pendente por clima',
+    'partially_completed' => 'Preventiva parcial',
     _ => status,
   };
 }
@@ -788,6 +793,14 @@ class _RealOrderCard extends StatelessWidget {
                   context,
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
+              if (order.preventiveStage != null) ...[
+                const SizedBox(height: 4),
+                Text('Etapa: ${order.preventiveStage == 'evaporator' ? 'Evaporadora' : 'Condensadora'}'),
+              ],
+              if (order.weatherReason != null) ...[
+                const SizedBox(height: 4),
+                Text(order.weatherReason!, style: const TextStyle(fontWeight: FontWeight.w700)),
+              ],
               const SizedBox(height: 4),
               Text(order.location ?? 'Local não informado'),
               const SizedBox(height: 12),

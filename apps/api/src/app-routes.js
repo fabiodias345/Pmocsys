@@ -75,7 +75,8 @@ async function getRoute(request, response, user, date) {
   // 2. Ordens da agenda e corretivas atribuídas à equipe
   const orders = (await pool.query(
     `SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
-            ag.status, to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
+            ag.status, ag.preventive_cycle_id AS "preventiveCycleId", ag.preventive_stage AS "preventiveStage",
+            ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
             COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
@@ -83,10 +84,11 @@ async function getRoute(request, response, user, date) {
      JOIN equipment eq ON eq.id = ag.equipment_id
      JOIN units u ON u.id = eq.unit_id
      WHERE ag.team_id = $1 AND ag.scheduled_for = $2
-       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed')
+       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather')
      UNION ALL
      SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
-            o.status, to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
+            o.status, NULL::bigint AS "preventiveCycleId", NULL::text AS "preventiveStage", NULL::text AS "weatherReason",
+            to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
             COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
@@ -249,14 +251,16 @@ async function syncServices(request, response, user, body) {
     await client.query('BEGIN');
 
     for (const record of body.records) {
-      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode } = record;
+      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode, preventiveFinal = false } = record;
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
-        `SELECT id, equipment_id, service_type, status, 'agenda' AS order_source FROM agenda_services
-         WHERE id = $1 AND team_id = $2 AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
+        `SELECT ag.id, ag.equipment_id, ag.service_type, ag.status, ag.preventive_cycle_id, ag.preventive_stage,
+                pc.condenser_due, 'agenda' AS order_source FROM agenda_services ag
+         LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
+         WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather')
          UNION ALL
-         SELECT id, equipment_id, service_type, status, 'service_order' AS order_source FROM service_orders
+         SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, 'service_order' AS order_source FROM service_orders
          WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct')
            AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
@@ -268,7 +272,9 @@ async function syncServices(request, response, user, body) {
         continue;
       }
 
-      const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature, responsible });
+      const requiresFinalEvidence = !(order.order_source === 'agenda' && ['hygienization', 'condenser_cleaning'].includes(order.service_type) && !preventiveFinal && !(order.preventive_stage === 'evaporator' && order.condenser_due === false));
+      const cycleFinal = preventiveFinal || (order.preventive_stage === 'evaporator' && order.condenser_due === false);
+      const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature: requiresFinalEvidence ? signature : 'intermediate-preventive-stage', responsible: requiresFinalEvidence ? responsible : null });
       if (evidenceReason) {
         results.push({ orderId, status: 'rejected', reason: evidenceReason });
         continue;
@@ -311,6 +317,10 @@ async function syncServices(request, response, user, body) {
         gps,
         ppe: ppe || null,
         responsible: responsible || null,
+        preventiveFinal: cycleFinal,
+        preventiveStage: order.preventive_stage || null,
+        preventiveCycleId: order.preventive_cycle_id || null,
+        condenserDue: order.condenser_due,
         signature,
         robotEvidenceSessionCode: robotEvidenceSessionCode || null,
         notes: record.notes || null,
@@ -362,6 +372,14 @@ async function syncServices(request, response, user, body) {
           ? [orderId, startedAt, completedAt]
           : [orderId, startedAt, completedAt, billingPrice?.unit_price ?? null, billingPrice?.id ?? null],
       );
+
+      if (order.order_source === 'agenda' && order.preventive_cycle_id) {
+        const stage = order.preventive_stage === 'condenser' ? 'condenser' : 'evaporator';
+        await client.query(`UPDATE preventive_cycles pc SET
+          ${stage === 'condenser' ? 'condenser_started_at = COALESCE(pc.condenser_started_at, $2::timestamptz), condenser_completed_at = $3::timestamptz' : 'evaporator_started_at = COALESCE(pc.evaporator_started_at, $2::timestamptz), evaporator_completed_at = $3::timestamptz'},
+          status = CASE WHEN $4::boolean AND ${stage === 'condenser' ? 'pc.evaporator_completed_at IS NOT NULL' : '(pc.condenser_due = false OR pc.condenser_completed_at IS NOT NULL)'} THEN 'completed' ELSE 'partially_completed' END, responsible = CASE WHEN $4::boolean THEN $5::jsonb ELSE pc.responsible END, updated_at = now()
+          WHERE pc.id = $1`, [order.preventive_cycle_id, startedAt, completedAt, cycleFinal, JSON.stringify(responsible || null)]);
+      }
 
       // Cria registro no ledger PMOC (se o equipment_id existir)
       if (order.equipment_id) {

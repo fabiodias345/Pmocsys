@@ -92,6 +92,7 @@ String? checklistRouteFilter(String label) => switch (label) {
   'FILTROS' => 'filter_cleaning',
   'DUTOS' => 'duct',
   'CORRETIVA' => 'corrective',
+  'PREVENTIVA' => 'hygienization',
   _ => null,
 };
 
