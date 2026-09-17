@@ -337,7 +337,7 @@ async function handleAgenda(request, response, user, url) {
       }
       const scheduleMode = ['automatic', 'manual'].includes(body.scheduleMode) ? body.scheduleMode : null;
       const manualAssignments = Array.isArray(body.manualAssignments) ? body.manualAssignments : [];
-      if (scheduleMode === 'manual' && manualAssignments.some((item) => !Number.isInteger(Number(item?.teamId)) || !['filter', 'hygienization', 'corrective', 'disabled'].includes(item?.mode))) return invalid(response, 'invalid_manual_assignment');
+      if (scheduleMode === 'manual' && manualAssignments.some((item) => !Number.isInteger(Number(item?.teamId)) || !['filter', 'hygienization', 'corrective', 'disabled'].includes(item?.mode) || (item?.preventiveStage != null && !['evaporator', 'condenser', 'both'].includes(item.preventiveStage)))) return invalid(response, 'invalid_manual_assignment');
       const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes, quantities, scheduleMode, manualAssignments, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
       return json(response, 200, result, request);
     }

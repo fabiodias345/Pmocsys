@@ -132,6 +132,7 @@ async function loadAgenda() {
       renderAlerts(alerts.alerts);
       renderClassification(classification.equipment);
       renderManualPlan();
+      renderManualStageSelectors();
     }
   } catch (error) {
     document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(error.message)}</strong><span> Verifique se a API está em execução.</span></div>`;
@@ -329,6 +330,21 @@ function renderManualPlan() {
   allTeams.forEach((team) => { const select = panel.querySelector(`[data-manual-team="${team.id}"]`); if (select) select.value = defaultManualMode(team); });
 }
 
+function renderManualStageSelectors() {
+  const panel = document.querySelector('#manual-plan');
+  if (!panel || scheduleMode !== 'manual') return;
+  panel.querySelectorAll('[data-manual-team]').forEach((select) => {
+    const stage = document.createElement('select');
+    stage.className = 'manual-stage-select';
+    stage.dataset.manualStage = select.dataset.manualTeam;
+    stage.innerHTML = '<option value="both">Ambas</option><option value="evaporator">Evaporadora</option><option value="condenser">Condensadora</option>';
+    const toggle = () => { stage.hidden = select.value !== 'hygienization'; };
+    select.insertAdjacentElement('afterend', stage);
+    select.addEventListener('change', toggle);
+    toggle();
+  });
+}
+
 function setScheduleMode(mode) {
   scheduleMode = mode;
   document.querySelector('#automatic-mode').className = mode === 'automatic' ? 'primary' : 'secondary';
@@ -336,6 +352,7 @@ function setScheduleMode(mode) {
   document.querySelector('#automatic-plan').hidden = mode !== 'automatic';
   document.querySelector('#manual-plan').hidden = mode !== 'manual';
   renderManualPlan();
+  renderManualStageSelectors();
 }
 
 async function generateAgenda() {
@@ -349,7 +366,11 @@ async function generateAgenda() {
     button.disabled = true;
     button.textContent = 'GERANDO...';
     const body = { date: selectedDate(), scheduleMode };
-    if (scheduleMode === 'manual') body.manualAssignments = allTeams.map((team) => ({ teamId: team.id, mode: document.querySelector(`[data-manual-team="${team.id}"]`)?.value || 'disabled' }));
+    if (scheduleMode === 'manual') body.manualAssignments = allTeams.map((team) => {
+      const mode = document.querySelector(`[data-manual-team="${team.id}"]`)?.value || 'disabled';
+      const preventiveStage = document.querySelector(`[data-manual-stage="${team.id}"]`)?.value;
+      return { teamId: team.id, mode, ...(mode === 'hygienization' ? { preventiveStage } : {}) };
+    });
     const result = await request('/agenda/generate', { method: 'POST', body: JSON.stringify(body) });
     const createdForDay = Number(result.created ?? 0);
     const unassigned = (result.orders || []).filter((order) => order.scheduledFor === selectedDate() && !order.teamId).length;

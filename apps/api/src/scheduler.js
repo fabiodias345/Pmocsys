@@ -67,8 +67,14 @@ function condenserSchedulingContext(openOrders) {
 
 function preventivePairEquipmentIds(orders) {
   return new Set((orders || [])
-    .filter((order) => order.serviceType === 'hygienization')
+    .filter((order) => order.serviceType === 'hygienization' && order.preventiveStage !== 'evaporator')
     .map((order) => String(order.equipmentId)));
+}
+
+function manualPreventiveServices(stage) {
+  if (stage === 'condenser') return ['condenser_cleaning'];
+  if (stage === 'both') return ['hygienization', 'condenser_cleaning'];
+  return ['hygienization'];
 }
 
 function condenserIgnoredEquipmentIds(openOrders, date, pairedEquipmentIds = new Set()) {
@@ -93,9 +99,10 @@ function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstabl
 }
 
 function manualDailyAssignments(teams, entries, correctiveBusyEstablishments = new Set()) {
-  const modes = new Map((Array.isArray(entries) ? entries : []).map((entry) => [String(entry.teamId), entry.mode]));
+  const modes = new Map((Array.isArray(entries) ? entries : []).map((entry) => [String(entry.teamId), entry]));
   return teams.flatMap((team) => {
-    const mode = modes.get(String(team.id));
+    const entry = modes.get(String(team.id)) || {};
+    const mode = entry.mode;
     if (!team.active || mode === 'disabled') return [];
     if (mode === 'corrective') {
       return team.role === 'corrective' && !correctiveBusyEstablishments.has(String(teamEstablishmentId(team)))
@@ -103,7 +110,11 @@ function manualDailyAssignments(teams, entries, correctiveBusyEstablishments = n
         : [];
     }
     if (mode === 'filter') return [{ teamId: team.id, serviceType: 'filter_cleaning', quantity: 30 }];
-    if (mode === 'hygienization') return [{ teamId: team.id, serviceType: 'hygienization', quantity: 5 }];
+    if (mode === 'hygienization') {
+      const preventiveStage = ['evaporator', 'condenser', 'both'].includes(entry.preventiveStage) ? entry.preventiveStage : null;
+      const serviceTypes = preventiveStage === 'both' ? ['hygienization'] : manualPreventiveServices(preventiveStage);
+      return serviceTypes.map((serviceType) => ({ teamId: team.id, serviceType, quantity: 5, ...(preventiveStage ? { preventiveStage } : {}) }));
+    }
     return [];
   });
 }
@@ -370,20 +381,23 @@ async function scheduleTeamAssignments(client, { state, date, assignments }) {
   const ordered = [...assignments].sort((a, b) => (a.serviceType === 'hygienization' ? -1 : 1) - (b.serviceType === 'hygienization' ? -1 : 1));
   for (const assignment of ordered) {
     const team = state.teams.find((item) => String(item.id) === String(assignment.teamId) && item.active);
-    if (!team || !['filter_cleaning', 'hygienization'].includes(assignment.serviceType) || !assignment.quantity) continue;
+    if (!team || !['filter_cleaning', 'hygienization', 'condenser_cleaning'].includes(assignment.serviceType) || !assignment.quantity) continue;
     const equipment = state.equipment.filter((item) => String(item.establishmentId) === String(teamEstablishmentId(team)));
     const candidates = assignment.serviceType === 'hygienization'
       ? monthHygieneCandidates(equipment, state.lastCompleted, date, new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]))
-      : dayFilterCandidates(equipment, state.lastCompleted, date, context.openFilterIds, new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]));
+      : assignment.serviceType === 'condenser_cleaning'
+        ? condenserCandidates(equipment, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })
+        : dayFilterCandidates(equipment, state.lastCompleted, date, context.openFilterIds, new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]));
     const reserved = reservedMinutesByTeam(state, date).get(String(team.id)) || 0;
     const allocation = assignDayServices(candidates.slice(0, assignment.quantity), [{ id: team.id, capacityMinutes: Math.max(0, team.capacityMinutes - reserved), usedMinutes: 0 }], assignment.serviceType === 'filter_cleaning' ? compareFilterRoute : undefined);
     for (const item of allocation.assigned) {
-      const cycleId = assignment.serviceType === 'hygienization'
-        ? await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: state.firstImplementation })
+      const cycleId = ['hygienization', 'condenser_cleaning'].includes(assignment.serviceType)
+        ? await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: assignment.serviceType === 'condenser_cleaning' || state.firstImplementation })
         : null;
+      const preventiveStage = assignment.serviceType === 'hygienization' ? 'evaporator' : assignment.serviceType === 'condenser_cleaning' ? 'condenser' : null;
       await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage)
-        VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, CASE WHEN $3 = 'hygienization' THEN 'evaporator' ELSE NULL END) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7), cycleId]);
-      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date };
+        VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7), cycleId, preventiveStage]);
+      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date, preventiveStage: assignment.preventiveStage };
       created.push(order);
       state.open.push(order);
     }
@@ -747,4 +761,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds, manualPreventiveServices };

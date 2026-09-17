@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const planner = require('../src/planner');
-const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds } = require('../src/scheduler');
+const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds, manualPreventiveServices } = require('../src/scheduler');
 
 // Helper: máquina base. O histórico é passado via map "last" no formato do
 // banco: `${id}:${serviceType}` → data da última conclusão.
@@ -288,4 +288,10 @@ test('preventiva pareada permite condensadora no mesmo dia da evaporadora', () =
   ], '2026-09-17', new Set(['207491']));
 
   assert.deepEqual([...ignored], ['207492']);
+});
+
+test('manualPreventiveServices respeita a etapa selecionada pela administração', () => {
+  assert.deepEqual(manualPreventiveServices('evaporator'), ['hygienization']);
+  assert.deepEqual(manualPreventiveServices('condenser'), ['condenser_cleaning']);
+  assert.deepEqual(manualPreventiveServices('both'), ['hygienization', 'condenser_cleaning']);
 });
