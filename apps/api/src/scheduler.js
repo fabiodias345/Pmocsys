@@ -83,6 +83,10 @@ function condenserIgnoredEquipmentIds(openOrders, date, pairedEquipmentIds = new
     .map((order) => String(order.equipmentId)));
 }
 
+function condenserTeamForPair(evaporatorOrder, selectedTeamId) {
+  return selectedTeamId || evaporatorOrder?.teamId || null;
+}
+
 function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstablishmentId) {
   const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
   const filter = huTeams.find((team) => team.role === 'filter');
@@ -469,6 +473,12 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
   const equipmentPool = equipmentIds && equipmentIds.size
     ? state.equipment.filter((item) => equipmentIds.has(String(item.id)))
     : state.equipment;
+  const pairedOrders = new Map(state.open
+    .filter((row) => row.serviceType === 'hygienization' && row.scheduledFor === date && row.teamId && (!equipmentIds || equipmentIds.has(String(row.equipmentId))))
+    .map((row) => [String(row.equipmentId), row]));
+  for (const [equipmentId, evaporatorOrder] of pairedOrders) {
+    await client.query(`UPDATE agenda_services SET team_id = $1 WHERE equipment_id = $2 AND service_type = 'condenser_cleaning' AND status = 'pending_capacity' AND scheduled_for = $3`, [condenserTeamForPair(evaporatorOrder, null), equipmentId, date]);
+  }
   const weather = await weatherForCompany(companyId, date);
   const rainy = weather && (weather.rain || (weather.precipitationProbability != null && weather.precipitationProbability >= 50));
   if (!weather || rainy) {
@@ -480,7 +490,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
       for (const item of condenserCandidates(equipmentPool, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })) {
         const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
         await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_reason, weather_checked_at, preventive_cycle_id, preventive_stage)
-          VALUES ($1, NULL, 'condenser_cleaning', 'pending_weather', $2, $3, $4, $4, now(), $5, 'condenser') ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), reason, cycleId]);
+          VALUES ($1, $6, 'condenser_cleaning', 'pending_weather', $2, $3, $4, $4, now(), $5, 'condenser') ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), reason, cycleId, condenserTeamForPair(pairedOrders.get(String(item.equipmentId)), null)]);
       }
     }
     return { weather, created: [] };
@@ -499,7 +509,9 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
   const created = [];
   for (const [establishmentId, items] of byEstablishment) {
     const available = state.teams.filter((team) => String(teamEstablishmentId(team)) === establishmentId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('condenser_cleaning'));
-    const teams = available.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)), usedMinutes: 0 }));
+    const pairedTeamIds = new Set(items.map((item) => pairedOrders.get(String(item.equipmentId))?.teamId).filter(Boolean).map(String));
+    const assignmentTeams = pairedTeamIds.size === 1 ? available.filter((team) => pairedTeamIds.has(String(team.id))) : available;
+    const teams = assignmentTeams.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)), usedMinutes: 0 }));
     const allocation = assignDayServices(items, teams);
     const assigned = allocation.assigned;
     for (const item of assigned) {
@@ -521,12 +533,13 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
         const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
         await client.query(`UPDATE agenda_services SET preventive_cycle_id = $1, preventive_stage = 'condenser' WHERE equipment_id = $2 AND service_type = 'condenser_cleaning' AND status = 'pending_capacity' AND scheduled_for = $3`, [cycleId, item.equipmentId, date]);
       }
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_checked_at) VALUES ($1, NULL, 'condenser_cleaning', 'pending_capacity', $2, $3, $4, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), 'Capacidade da equipe esgotada; reagendar no próximo dia útil.']);
+        const pairedTeamId = condenserTeamForPair(pairedOrders.get(String(item.equipmentId)), null);
+        await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_checked_at) VALUES ($1, $5, 'condenser_cleaning', 'pending_capacity', $2, $3, $4, now()) ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), 'Capacidade da equipe esgotada; reagendar no próximo dia útil.', pairedTeamId]);
       if (!pending) {
         const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
         await client.query(`UPDATE agenda_services SET preventive_cycle_id = $1, preventive_stage = 'condenser' WHERE equipment_id = $2 AND service_type = 'condenser_cleaning' AND status = 'pending_capacity' AND scheduled_for = $3`, [cycleId, item.equipmentId, date]);
       }
-      created.push({ ...item, teamId: null, status: 'pending_capacity', scheduledFor: date });
+      created.push({ ...item, teamId: condenserTeamForPair(pairedOrders.get(String(item.equipmentId)), null), status: 'pending_capacity', scheduledFor: date });
     }
   }
   return { weather, created };
@@ -699,7 +712,7 @@ async function listAgenda({ companyId, date, teamId = null, establishmentId = nu
 }
 
 async function completeOrder({ companyId, orderId, teamId }) {
-  const result = await pool.query(`UPDATE agenda_services ag SET status = 'completed', started_at = COALESCE(ag.started_at, now()), completed_at = now() FROM equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
+  const result = await pool.query(`UPDATE agenda_services ag SET status = 'completed', started_at = COALESCE(ag.started_at, now()), completed_at = now() FROM equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
   return result.rows[0] || null;
 }
 
@@ -761,4 +774,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds, manualPreventiveServices };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds, manualPreventiveServices, condenserTeamForPair };

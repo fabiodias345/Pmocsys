@@ -659,6 +659,7 @@ String _orderStatusLabel(String status) {
     'completed' => 'Concluída',
     'cancelled' => 'Cancelada',
     'pending_weather' => 'Condensadora pendente por clima',
+    'pending_capacity' => 'Pendente por capacidade',
     'partially_completed' => 'Preventiva parcial',
     _ => status,
   };

@@ -84,7 +84,7 @@ async function getRoute(request, response, user, date) {
      JOIN equipment eq ON eq.id = ag.equipment_id
      JOIN units u ON u.id = eq.unit_id
      WHERE ag.team_id = $1 AND ag.scheduled_for = $2
-       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather')
+       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
      UNION ALL
      SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
             o.status, NULL::bigint AS "preventiveCycleId", NULL::text AS "preventiveStage", NULL::text AS "weatherReason",
