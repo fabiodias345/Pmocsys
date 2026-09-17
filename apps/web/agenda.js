@@ -65,6 +65,7 @@ let allTeams = [];
 let dailyOperations = [];
 let agendaEquipment = [];
 let scheduleMode = 'manual';
+let pairedPreventiveCycles = new Set();
 
 function specialWindowEstablishments() {
   return [...new Map(allTeams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
@@ -143,7 +144,19 @@ function renderTeams(orders) {
     section.innerHTML = `<div class="agenda-note"><strong>Nenhuma equipe cadastrada.</strong><span> O administrador precisa cadastrar as equipes primeiro.</span></div>`;
     return;
   }
-  section.innerHTML = allTeams.map((team) => {
+  const stagesByCycle = new Map();
+  orders.forEach((order) => {
+    if (!order.preventiveCycleId || !order.preventiveStage) return;
+    const stages = stagesByCycle.get(String(order.preventiveCycleId)) || new Set();
+    stages.add(order.preventiveStage);
+    stagesByCycle.set(String(order.preventiveCycleId), stages);
+  });
+  pairedPreventiveCycles = new Set([...stagesByCycle]
+    .filter(([, stages]) => stages.has('evaporator') && stages.has('condenser'))
+    .map(([id]) => id));
+  const pairedCycles = pairedPreventiveCycles;
+  const legend = '<div class="agenda-legend" aria-label="Legenda da preventiva"><span><i class="agenda-legend-swatch preventive-paired"></i>Preventiva com evaporadora + condensadora</span><span><i class="agenda-legend-swatch"></i>Somente evaporadora</span></div>';
+  section.innerHTML = legend + allTeams.map((team) => {
     const teamOrders = orders.filter((order) => String(order.teamId) === String(team.id));
     const open = teamOrders.filter((order) => order.status !== 'completed');
     const pending = open.filter((order) => order.scheduledFor < selectedDate());
@@ -172,6 +185,14 @@ function renderOrder(order) {
   const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
   return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''} · ${escapeHtml(statusLabel)}${order.weatherReason ? ` · ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
 }
+
+const renderOrderBase = renderOrder;
+renderOrder = (order) => {
+  const html = renderOrderBase(order);
+  return pairedPreventiveCycles.has(String(order.preventiveCycleId))
+    ? html.replace('class="order-item ', 'class="order-item preventive-paired ')
+    : html;
+};
 
 function renderAlerts(alerts) {
   const banner = document.querySelector('#alert-banner');

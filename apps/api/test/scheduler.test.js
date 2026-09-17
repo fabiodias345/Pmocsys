@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const planner = require('../src/planner');
-const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments, manualDailyAssignments } = require('../src/scheduler');
+const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds } = require('../src/scheduler');
 
 // Helper: máquina base. O histórico é passado via map "last" no formato do
 // banco: `${id}:${serviceType}` → data da última conclusão.
@@ -269,4 +269,14 @@ test('buildMonthReservations: backup respeita bloqueio e devolve overflow do que
   });
   assert.equal(assigned.length, 2, 'backup bloqueado no único dia → nada alocado nele');
   assert.equal(overflowByEstablishment.get(1).length, 4);
+});
+
+test('preventiva cria condensadora para os mesmos equipamentos da evaporadora', () => {
+  assert.deepEqual(
+    [...preventivePairEquipmentIds([
+      { equipmentId: 207491, serviceType: 'hygienization' },
+      { equipmentId: 207492, serviceType: 'filter_cleaning' },
+    ])],
+    ['207491'],
+  );
 });

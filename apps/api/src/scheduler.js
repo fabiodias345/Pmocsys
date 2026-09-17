@@ -65,6 +65,12 @@ function condenserSchedulingContext(openOrders) {
   return { pending, ignored };
 }
 
+function preventivePairEquipmentIds(orders) {
+  return new Set((orders || [])
+    .filter((order) => order.serviceType === 'hygienization')
+    .map((order) => String(order.equipmentId)));
+}
+
 function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstablishmentId) {
   const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
   const filter = huTeams.find((team) => team.role === 'filter');
@@ -438,17 +444,20 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   return { created, overflowByEstablishment };
 }
 
-async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit = Number.MAX_SAFE_INTEGER }) {
+async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit = Number.MAX_SAFE_INTEGER, equipmentIds = null }) {
   if (!limit) return { weather: null, created: [] };
+  const equipmentPool = equipmentIds && equipmentIds.size
+    ? state.equipment.filter((item) => equipmentIds.has(String(item.id)))
+    : state.equipment;
   const weather = await weatherForCompany(companyId, date);
   const rainy = weather && (weather.rain || (weather.precipitationProbability != null && weather.precipitationProbability >= 50));
   if (!weather || rainy) {
-    const equipmentIds = state.equipment.map((item) => Number(item.id)).filter(Number.isFinite);
-    if (equipmentIds.length) {
+      const weatherEquipmentIds = equipmentPool.map((item) => Number(item.id)).filter(Number.isFinite);
+    if (weatherEquipmentIds.length) {
       const reason = !weather ? 'Clima não verificado; reagendar a condensadora.' : `Chuva prevista (${weather.precipitationProbability ?? 0}%)`;
-      await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND equipment_id = ANY($3::bigint[]) AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, reason, equipmentIds]);
+      await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND equipment_id = ANY($3::bigint[]) AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, reason, weatherEquipmentIds]);
       await client.query(`UPDATE preventive_cycles SET status = 'pending_weather', updated_at = now() WHERE id IN (SELECT preventive_cycle_id FROM agenda_services WHERE service_type = 'condenser_cleaning' AND scheduled_for = $1 AND preventive_cycle_id IS NOT NULL) AND status <> 'completed'`, [date]);
-      for (const item of condenserCandidates(state.equipment, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })) {
+      for (const item of condenserCandidates(equipmentPool, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })) {
         const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
         await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_reason, weather_checked_at, preventive_cycle_id, preventive_stage)
           VALUES ($1, NULL, 'condenser_cleaning', 'pending_weather', $2, $3, $4, $4, now(), $5, 'condenser') ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), reason, cycleId]);
@@ -459,7 +468,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
   const occupied = new Set(state.open.filter((row) => row.scheduledFor === date).map((row) => String(row.equipmentId)));
   const pendingContext = condenserSchedulingContext(state.open);
   const ignored = new Set([...pendingContext.ignored, ...occupied]);
-  const candidates = condenserCandidates(state.equipment, state.lastCompleted, date, ignored, { firstImplementation: state.firstImplementation }).slice(0, limit);
+  const candidates = condenserCandidates(equipmentPool, state.lastCompleted, date, ignored, { firstImplementation: state.firstImplementation }).slice(0, limit);
   const byEstablishment = new Map();
   for (const candidate of candidates) {
     const key = String(candidate.establishmentId);
@@ -521,6 +530,21 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
         ? automaticDailyAssignments(state.teams, correctiveBusy, huEstablishmentId)
         : manualDailyAssignments(state.teams, manualAssignments, correctiveBusy);
       const scheduled = await scheduleTeamAssignments(client, { state, date, assignments });
+      const pairedEquipmentIds = preventivePairEquipmentIds(scheduled.created);
+      if (pairedEquipmentIds.size) {
+        const context = buildContext(state, date);
+        await scheduleCondenserVisit(client, {
+          state,
+          context,
+          date,
+          correctiveBusy,
+          modes,
+          excludedKeys,
+          companyId,
+          limit: pairedEquipmentIds.size,
+          equipmentIds: pairedEquipmentIds,
+        });
+      }
       await client.query('COMMIT');
       const rows = await listAgendaRows(client, companyId, date, establishmentId);
       return {
@@ -558,7 +582,11 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     // para os filtros do dia e para a fase do HE.
     state.open.push(...reservation.created);
     context = buildContext(state, date);
-    const condenser = await scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit: dailyMode ? requested.condenser_cleaning : Number.MAX_SAFE_INTEGER });
+    const pairedEquipmentIds = preventivePairEquipmentIds(reservation.created);
+    const condenserLimit = pairedEquipmentIds.size
+      ? Math.max(requested.condenser_cleaning, pairedEquipmentIds.size)
+      : (dailyMode ? requested.condenser_cleaning : Number.MAX_SAFE_INTEGER);
+    const condenser = await scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit: condenserLimit, equipmentIds: pairedEquipmentIds.size ? pairedEquipmentIds : null });
     state.open.push(...condenser.created);
     context = buildContext(state, date);
 
@@ -620,6 +648,12 @@ async function listAgendaRows(client, companyId, date, establishmentId = null) {
   const scope = establishmentId ? ' AND COALESCE(eq.establishment_id, u.establishment_id) = $3' : '';
   const correctiveScope = establishmentId ? ' AND COALESCE(o.establishment_id, u.establishment_id) = $3' : '';
   const result = await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.team_id AS "teamId", ag.service_type AS "serviceType", ag.status, ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor", ag.completed_at AS "completedAt", eq.tag AS fuel, eq.sector, eq.location, eq.criticality, t.name AS "teamName", est.code AS "establishmentCode" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN teams t ON t.id = ag.team_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND ag.scheduled_for <= $2${scope} AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') ORDER BY ag.scheduled_for, ag.team_id, eq.sector, eq.tag`, params);
+  const preventiveIds = result.rows.map((row) => row.id).filter(Boolean);
+  if (preventiveIds.length) {
+    const meta = await client.query(`SELECT ag.id, ag.preventive_cycle_id AS "preventiveCycleId", ag.preventive_stage AS "preventiveStage" FROM agenda_services ag WHERE ag.id = ANY($1::bigint[])`, [preventiveIds]);
+    const byId = new Map(meta.rows.map((row) => [String(row.id), row]));
+    result.rows.forEach((row) => Object.assign(row, byId.get(String(row.id)) || {}));
+  }
   const corrective = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", 'corrective' AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type = 'corrective' AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
   return [...result.rows, ...corrective.rows].sort((a, b) => String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || Number(a.teamId || 0) - Number(b.teamId || 0));
 }
@@ -630,6 +664,12 @@ async function listAgenda({ companyId, date, teamId = null, establishmentId = nu
   if (teamId) { params.push(teamId); clauses.push(`ag.team_id = $${params.length}`); }
   else if (establishmentId) { params.push(establishmentId); clauses.push(`COALESCE(eq.establishment_id, u.establishment_id) = $${params.length}`); }
   const result = await pool.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.team_id AS "teamId", ag.service_type AS "serviceType", ag.status, ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor", ag.completed_at AS "completedAt", eq.tag AS fuel, eq.sector, eq.location, eq.criticality, t.name AS "teamName", est.code AS "establishmentCode" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN teams t ON t.id = ag.team_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE ${clauses.join(' AND ')} ORDER BY ag.scheduled_for, ag.team_id, eq.sector, eq.tag`, params);
+  const preventiveIds = result.rows.map((row) => row.id).filter(Boolean);
+  if (preventiveIds.length) {
+    const meta = await pool.query(`SELECT ag.id, ag.preventive_cycle_id AS "preventiveCycleId", ag.preventive_stage AS "preventiveStage" FROM agenda_services ag WHERE ag.id = ANY($1::bigint[])`, [preventiveIds]);
+    const byId = new Map(meta.rows.map((row) => [String(row.id), row]));
+    result.rows.forEach((row) => Object.assign(row, byId.get(String(row.id)) || {}));
+  }
   const correctiveParams = [companyId, date];
   const correctiveClauses = [`COALESCE(e.company_id, c.company_id) = $1`, `o.service_type = 'corrective'`, `COALESCE(o.scheduled_for, o.request_date) <= $2`, `o.status IN ('planned', 'scheduled', 'in_progress')`];
   if (teamId) { correctiveParams.push(teamId); correctiveClauses.push(`o.team_id = $${correctiveParams.length}`); }
@@ -701,4 +741,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds };
