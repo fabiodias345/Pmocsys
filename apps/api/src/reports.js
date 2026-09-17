@@ -59,7 +59,7 @@ async function queryReport(user, url) {
     SELECT r.company_id, r.establishment_id, r.equipment_id, NULLIF(r.details->>'team_id', '')::bigint AS team_id, NULLIF(r.details->>'technician_id', '')::bigint AS technician_id,
       r.record_type AS service_type, r.performed_at, 'completed' AS status, eq.qr_code, eq.tag AS fuel, eq.serial_number,
       eq.sector, eq.location, NULL::text AS request_number, r.performed_by AS technician_name, NULL::text AS team_name,
-      r.details, r.source_type, r.source_id,
+      r.details, NULL::text AS service_description, r.source_type, r.source_id,
       rs.session_code AS robot_evidence_code, rs.status AS robot_evidence_status,
       rs.duct_section AS robot_duct_section, rs.robot_id AS robot_id, rs.id AS robot_evidence_session_id
     FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
@@ -70,7 +70,7 @@ async function queryReport(user, url) {
     SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.equipment_id, o.team_id, o.assigned_to,
       o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz, o.request_date::timestamptz, o.created_at),
       o.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, COALESCE(eq.location, o.execution_location), o.request_number, o.technician_name, o.team_name,
-      COALESCE(pe.details, jsonb_build_object('notes', o.notes, 'robotEvidenceSessionCode', rs.session_code)), 'service_order', o.id, rs.session_code, rs.status, rs.duct_section, rs.robot_id, rs.id
+      COALESCE(pe.details, jsonb_build_object('notes', o.notes, 'robotEvidenceSessionCode', rs.session_code)), o.service_description, 'service_order', o.id, rs.session_code, rs.status, rs.duct_section, rs.robot_id, rs.id
     FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id LEFT JOIN equipment eq ON eq.id=o.equipment_id
     LEFT JOIN robot_evidence_sessions rs ON o.service_type='duct' AND rs.source_id=o.id AND rs.equipment_id=o.equipment_id AND rs.company_id=COALESCE(e.company_id, c.company_id)
     LEFT JOIN app_pending_executions pe ON pe.source_type='service_order' AND pe.source_id=o.id
