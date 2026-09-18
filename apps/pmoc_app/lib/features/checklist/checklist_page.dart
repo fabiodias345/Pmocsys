@@ -80,6 +80,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool get _isFilterService =>
       widget.checklist?.serviceType == 'filter_cleaning';
   bool get _isDuctService => widget.checklist?.serviceType == 'duct';
+  bool get _isPreventiveService =>
+      widget.checklist?.serviceType == 'hygienization' ||
+      widget.checklist?.serviceType == 'condenser_cleaning';
   ChecklistField? get _robotField => _fields.cast<ChecklistField?>().firstWhere(
     (field) =>
         field != null &&
@@ -397,7 +400,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
             const SizedBox(height: 4),
             const Text('Registre as evidencias antes de iniciar o servico.'),
             const SizedBox(height: 12),
-            if (_initialPhoto != null) ...[
+            if (!_isPreventiveService && _initialPhoto != null) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Image.memory(
@@ -409,19 +412,20 @@ class _ChecklistPageState extends State<ChecklistPage> {
               ),
               const SizedBox(height: 8),
             ],
-            OutlinedButton.icon(
-              onPressed: _captureInitialPhoto,
-              icon: Icon(
-                _initialPhoto == null
-                    ? Icons.camera_alt_outlined
-                    : Icons.refresh,
+            if (!_isPreventiveService)
+              OutlinedButton.icon(
+                onPressed: _captureInitialPhoto,
+                icon: Icon(
+                  _initialPhoto == null
+                      ? Icons.camera_alt_outlined
+                      : Icons.refresh,
+                ),
+                label: Text(
+                  _initialPhoto == null
+                      ? _initialPhotoLabel
+                      : 'Tirar novamente $_initialPhotoLabel',
+                ),
               ),
-              label: Text(
-                _initialPhoto == null
-                    ? _initialPhotoLabel
-                    : 'Tirar novamente $_initialPhotoLabel',
-              ),
-            ),
             if (_isDuctService &&
                 _finalPhoto != null &&
                 _finalPhoto == null) ...[
@@ -455,7 +459,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
             ],
-            if (_initialPhoto == null)
+            if (!_isPreventiveService && _initialPhoto == null)
               Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
@@ -1177,12 +1181,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
 
   bool _allRequiredAnswered() {
     if (_usesStandardEvidence &&
+        !_isPreventiveService &&
         !hasRequiredFilterStartEvidence(
           hasInitialPhoto: _initialPhoto != null,
           hasGps: _startPosition != null,
         )) {
       return false;
     }
+    if (_usesStandardEvidence && _startPosition == null) return false;
     if (_isDuctService && (_initialPhoto == null || _finalPhoto == null)) {
       return false;
     }
