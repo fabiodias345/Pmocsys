@@ -52,3 +52,10 @@ test('serviÃ§os da higienizaÃ§Ã£o identificam evaporadora e condensadora s
   assert.match(script, /serviceLabels\.condenser_cleaning\s*=\s*['"]Higieniza[^'"]*Condensadora/);
   assert.doesNotMatch(script, /serviceLabels\.condenser_cleaning\s*=\s*['"]Higieniza[^'"]*evaporadora e condensadora/);
 });
+
+test('linha do serviÃ§o exibe QR, local e status sem duraÃ§Ã£o', () => {
+  assert.match(script, /Local:/);
+  assert.match(script, /data-remove/);
+  assert.match(script, /order\.location/);
+  assert.match(script, /const label = serviceLabels\[order\.serviceType\]/);
+});

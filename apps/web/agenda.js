@@ -270,13 +270,23 @@ function renderRouteTable(orders) {
   section.innerHTML = `<div class="route-panel"><div class="route-header"><div><h2>Roteiro das equipes</h2><span>Acompanhamento da carga de trabalho e servi&ccedil;os do dia.</span></div></div><div class="route-table-wrap"><table class="route-table"><thead><tr><th>Equipe</th><th>Local</th><th>Aloca&ccedil;&atilde;o de hoje</th><th>Tarefa da higieniza&ccedil;&atilde;o</th><th>Etapa da higieniza&ccedil;&atilde;o</th><th>Situa&ccedil;&atilde;o</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
-function renderOrder(order) {
+function renderOrderLegacy(order) {
   const label = `${serviceLabels[order.serviceType] || order.serviceType} · ${serviceDurationMinutes[order.serviceType] || ''} min`;
   const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
   const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
   const removeButton = user.role === 'admin' ? `<button class="remove" type="button" aria-label="Remover serviço da agenda" data-remove="${order.id}" title="Remover deste dia">✕</button>` : '';
   const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
   return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''} · ${escapeHtml(statusLabel)}${order.weatherReason ? ` · ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
+}
+
+function renderOrder(order) {
+  const label = serviceLabels[order.serviceType] || order.serviceType;
+  const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
+  const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
+  const removeButton = canConfigureOperations ? `<button class="remove" type="button" aria-label="Remover servi&ccedil;o da agenda" data-remove="${order.id}" title="Remover deste dia">&times;</button>` : '';
+  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
+  const place = [order.location, order.sector].filter(Boolean).join(' &middot; ') || 'Local n&atilde;o informado';
+  return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '&mdash;')} &middot; ${escapeHtml(label)}</b><small>Local: ${escapeHtml(place)} &middot; ${escapeHtml(statusLabel)}${overdue ? ' &middot; atrasado' : ''}${order.weatherReason ? ` &middot; ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '&mdash;')}</span>${actions}</li>`;
 }
 
 const renderOrderBase = renderOrder;

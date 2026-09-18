@@ -166,3 +166,7 @@
 .agenda-standard-global{grid-template-columns:minmax(260px,1fr) 160px 180px auto}
 .agenda-standard-global strong{font-size:16px}
 .agenda-standard-global small{font-size:13px}
+.route-order-list .order-main b{font-size:16px;line-height:1.25}
+.route-order-list .order-main small{font-size:13px;line-height:1.35}
+.route-order-list .badge{font-size:12px}
+.route-order-list .conclude,.route-order-list .remove{font-size:13px;padding:9px 12px}
