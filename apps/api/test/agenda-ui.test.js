@@ -41,3 +41,8 @@ test('roteiro mostra somente a quantidade da tarefa da equipe', () => {
   assert.match(script, /preventivas/);
   assert.match(script, /corretivas/);
 });
+
+test('etapa da preventiva aparece quando a tarefa manual Ã© higienizaÃ§Ã£o', () => {
+  assert.match(script, /const isPreventive = selectedTask === 'hygienization';/);
+  assert.match(script, /data-manual-stage/);
+});

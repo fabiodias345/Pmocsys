@@ -242,9 +242,11 @@ function renderRouteTable(orders) {
     return `<select class="route-select" data-manual-team="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''}><option value="filter" ${selected === 'filter' ? 'selected' : ''}>Filtros</option><option value="hygienization" ${selected === 'hygienization' ? 'selected' : ''}>Higieniza&ccedil;&atilde;o</option><option value="corrective" ${selected === 'corrective' ? 'selected' : ''}>Corretiva</option><option value="disabled" ${selected === 'disabled' ? 'selected' : ''}>Desabilitada</option></select>`;
   };
   const stageControl = (team) => {
-    const isPreventive = team.role !== 'filter' && team.role !== 'corrective';
-    if (!isPreventive) return '<span class="route-stage-empty">&mdash;</span>';
-    return `<select class="route-select route-stage-select" data-manual-stage="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''}><option value="both" selected>Ambas</option><option value="evaporator">Evaporadora</option><option value="condenser">Condensadora</option></select>`;
+    const selectedTask = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
+    const isPreventive = selectedTask === 'hygienization';
+    if (!isPreventive && scheduleMode === 'automatic') return '<span class="route-stage-empty">&mdash;</span>';
+    const hidden = selectedTask !== 'hygienization' ? 'hidden' : '';
+    return `<select class="route-select route-stage-select" data-manual-stage="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''} ${hidden}><option value="both" selected>Ambas</option><option value="evaporator">Evaporadora</option><option value="condenser">Condensadora</option></select>`;
   };
   const rows = allTeams.map((team) => {
     const teamOrders = orders.filter((order) => String(order.teamId) === String(team.id));
