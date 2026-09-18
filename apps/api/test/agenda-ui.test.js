@@ -13,3 +13,10 @@ test('manual mostra a etapa da preventiva somente para higienização', () => {
   assert.match(script, /<option value="both">Ambas<\/option>/);
   assert.match(script, /stage\.hidden = select\.value !== 'hygienization';/);
 });
+
+test('agenda usa o roteiro compacto em tabela com tarefa e etapa da preventiva', () => {
+  assert.match(script, /function renderRouteTable\(orders\)/);
+  assert.match(script, /class="route-table"/);
+  assert.match(script, /Tarefa da preventiva/);
+  assert.match(script, /Etapa da preventiva/);
+});

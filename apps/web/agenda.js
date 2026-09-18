@@ -67,6 +67,7 @@ let agendaEquipment = [];
 let agendaStandards = [];
 let scheduleMode = 'automatic';
 let pairedPreventiveCycles = new Set();
+let currentOrders = [];
 
 function specialWindowEstablishments() {
   return [...new Map(allTeams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
@@ -122,6 +123,7 @@ async function loadAgenda() {
     allTeams = (agenda.teams || []).map((team) => ({ ...team, ...standardsByTeam.get(String(team.id)) }));
     dailyOperations = agenda.operations || [];
     const orders = agenda.orders || [];
+    currentOrders = orders;
     renderWeather(weather.weather || null);
     const blocked = agenda.blocked || blockedDayFor(date);
     document.querySelector('#summary-pending').textContent = orders.filter((order) => order.status !== 'completed').length;
@@ -132,12 +134,10 @@ async function loadAgenda() {
       const label = blocked.source === 'manual' && blocked.id ? ' (bloqueio manual — pode remover em "Dias não úteis")' : '';
       document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(date)} é dia não útil.</strong><span> ${escapeHtml(reason)}${label}. Nenhuma agenda é gerada para esta data — o sistema pula automaticamente para o próximo dia útil.</span></div>`;
     } else {
-      renderTeams(orders);
+      renderRouteTable(orders);
       renderAlerts(alerts.alerts);
       renderClassification(classification.equipment);
       renderAutomaticPlan();
-      renderManualPlan();
-      renderManualStageSelectors();
     }
   } catch (error) {
     document.querySelector('#teams-section').innerHTML = `<div class="agenda-note"><strong>${escapeHtml(error.message)}</strong><span> Verifique se a API está em execução.</span></div>`;
@@ -181,6 +181,46 @@ function renderTeams(orders) {
     note.textContent = label;
     card.querySelector('.team-head > div')?.append(note);
   });
+}
+
+function renderRouteTable(orders) {
+  const section = document.querySelector('#teams-section');
+  if (!allTeams.length) {
+    section.innerHTML = `<div class="agenda-note"><strong>Nenhuma equipe cadastrada.</strong><span> O administrador precisa cadastrar as equipes primeiro.</span></div>`;
+    return;
+  }
+  const stagesByCycle = new Map();
+  orders.forEach((order) => {
+    if (!order.preventiveCycleId || !order.preventiveStage) return;
+    const stages = stagesByCycle.get(String(order.preventiveCycleId)) || new Set();
+    stages.add(order.preventiveStage);
+    stagesByCycle.set(String(order.preventiveCycleId), stages);
+  });
+  pairedPreventiveCycles = new Set([...stagesByCycle]
+    .filter(([, stages]) => stages.has('evaporator') && stages.has('condenser'))
+    .map(([id]) => id));
+  const taskOptions = (team) => {
+    const selected = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
+    return `<select class="route-select" data-manual-team="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''}><option value="filter" ${selected === 'filter' ? 'selected' : ''}>Filtros</option><option value="hygienization" ${selected === 'hygienization' ? 'selected' : ''}>Higienização</option><option value="corrective" ${selected === 'corrective' ? 'selected' : ''}>Corretiva</option><option value="disabled" ${selected === 'disabled' ? 'selected' : ''}>Desabilitada</option></select>`;
+  };
+  const stageControl = (team) => {
+    const isPreventive = team.role !== 'filter' && team.role !== 'corrective';
+    if (!isPreventive) return '<span class="route-stage-empty">—</span>';
+    return `<select class="route-select route-stage-select" data-manual-stage="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''}><option value="both" selected>Ambas</option><option value="evaporator">Evaporadora</option><option value="condenser">Condensadora</option></select>`;
+  };
+  const rows = allTeams.map((team) => {
+    const teamOrders = orders.filter((order) => String(order.teamId) === String(team.id));
+    const open = teamOrders.filter((order) => order.status !== 'completed');
+    const pending = open.filter((order) => order.scheduledFor < selectedDate());
+    const today = open.filter((order) => order.scheduledFor === selectedDate());
+    const loadMinutes = today.reduce((sum, order) => sum + (serviceDurationMinutes[order.serviceType] || 20), 0);
+    const pct = Math.min(100, Math.round((loadMinutes / (team.capacityMinutes || 480)) * 100));
+    const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
+    const route = [...pending, ...today].length ? [...pending, ...today].map((order) => renderOrder(order)).join('') : '<span class="route-empty">Nenhum serviço<br><small>Agenda livre para esta equipe.</small></span>';
+    const icon = team.establishmentCode === 'AEHU' ? '▦' : team.role === 'filter' ? '▽' : team.role === 'corrective' ? '⚒' : '✣';
+    return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${Math.round(loadMinutes / 60 * 10) / 10} · ${escapeHtml(roleLabels[team.role] || team.role || 'Serviços')} · ${open.length} em aberto · ${pending.length} pendente(s)</span><div class="route-progress"><progress value="${pct}" max="100"></progress><small>${pct}% da jornada</small></div></td><td>${taskOptions(team)}</td><td>${stageControl(team)}</td><td><div class="route-situation">${route}</div>${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>`;
+  }).join('');
+  section.innerHTML = `<div class="route-panel"><div class="route-header"><div><h2>Roteiro das equipes</h2><span>Acompanhamento da carga de trabalho e serviços do dia.</span></div><div class="route-legend"><span><i class="agenda-legend-swatch preventive-paired"></i>Preventiva completa</span><span><i class="agenda-legend-swatch"></i>Somente evaporadora</span></div></div><div class="route-table-wrap"><table class="route-table"><thead><tr><th>Equipe</th><th>Local</th><th>Alocação de hoje</th><th>Tarefa da preventiva</th><th>Etapa da preventiva</th><th>Situação</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 function renderOrder(order) {
@@ -390,8 +430,7 @@ function setScheduleMode(mode) {
   document.querySelector('#manual-mode').className = mode === 'manual' ? 'primary' : 'secondary';
   document.querySelector('#automatic-plan').hidden = mode !== 'automatic';
   document.querySelector('#manual-plan').hidden = mode !== 'manual';
-  renderManualPlan();
-  renderManualStageSelectors();
+  renderRouteTable(currentOrders);
 }
 
 async function generateAgenda() {
@@ -592,6 +631,12 @@ document.querySelector('#teams-section').addEventListener('click', (event) => {
   const remove = event.target.closest('[data-remove]');
   if (complete) completeOrder(complete.dataset.complete);
   if (remove) removeOrder(remove.dataset.remove);
+});
+document.querySelector('#teams-section').addEventListener('change', (event) => {
+  const task = event.target.closest('[data-manual-team]');
+  if (!task) return;
+  const stage = task.closest('tr')?.querySelector('[data-manual-stage]');
+  if (stage) stage.hidden = task.value !== 'hygienization';
 });
 document.querySelector('#alert-banner').addEventListener('click', (event) => {
   const approve = event.target.closest('#approve-alert');
