@@ -285,3 +285,45 @@ Esta seÃ§Ã£o substitui o roteamento automÃ¡tico de O.S. descrito anteriorm
 - Duto continua sendo do tipo `duct` e abre o checklist de dutos; nÃ£o deve ser
   convertido em `corrective` apenas por causa da equipe escolhida.
 - A equipe escolhida deve ser ativa e pertencer ao mesmo estabelecimento.
+
+## 16. Padrões persistentes de capacidade por equipe
+
+### 16.1 Escopo configurável
+
+O planejamento automático inicia sempre com os padrões persistentes da equipe.
+Somente dois limites podem ser alterados:
+
+- quantidade diária de limpeza de filtros;
+- quantidade diária de preventiva/higienização.
+
+Preventiva e higienização representam a mesma capacidade operacional para este
+planejamento. A corretiva não tem meta diária configurável e continua seguindo
+as regras de prioridade, elegibilidade e disponibilidade já definidas.
+
+### 16.2 Permissões por estabelecimento
+
+| Perfil | Pode alterar os padrões de capacidade |
+|---|---|
+| Administrador HU | Equipes HU 1, HU 2 e HU 3 |
+| Administrador AEHU | Equipe AEHU |
+| Master | Todas as equipes |
+
+Nenhum administrador HU altera padrão do AEHU e nenhum administrador AEHU
+altera padrão das equipes HU. A regra de separação de estabelecimentos continua
+valendo para a geração automática e manual.
+
+### 16.3 Efeito do salvamento
+
+- O administrador informa o novo limite e confirma a ação **Salvar como novo padrão**.
+- O valor salvo substitui o padrão anterior e passa a ser usado pelas próximas
+  gerações automáticas, sem precisar ser repetido diariamente.
+- A alteração não modifica serviços já gerados, iniciados ou concluídos.
+- A corretiva permanece sem quantidade fixa: uma corretiva prioritária continua
+  ocupando a Equipe 3 e impedindo a preventiva complementar enquanto necessária.
+
+### 16.4 Auditoria
+
+Cada alteração persistente deve registrar equipe, estabelecimento, tipo de
+capacidade, valor anterior, novo valor, administrador responsável e data/hora.
+O histórico deve permanecer consultável para rastrear a origem de qualquer
+mudança de produtividade planejada.
