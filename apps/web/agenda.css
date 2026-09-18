@@ -28,6 +28,7 @@
 .automatic-plan span{padding:8px 10px;border-radius:6px;background:#f4faf7}
 .automatic-plan-item{display:grid;gap:2px;min-width:118px}
 .automatic-plan-item b{color:#174d3a}.automatic-plan-item small{color:#687870}
+.automatic-summary{display:grid;gap:2px;align-content:center;color:#10274d;white-space:nowrap}.automatic-summary b{font-size:14px}.automatic-summary small{color:#6b7f9f;font-size:12px}
 .adjust-standards{white-space:nowrap}
 .agenda-standards-panel{margin:-6px 0 18px;padding:16px 20px;border:1px solid #dce5df;background:#fff}
 .agenda-standards-panel[hidden]{display:none}

@@ -371,11 +371,7 @@ function defaultManualMode(team) {
 function renderAutomaticPlan() {
   const panel = document.querySelector('#automatic-plan');
   if (!panel) return;
-  panel.innerHTML = allTeams.map((team) => {
-    const service = team.role === 'filter' ? 'Filtros' : 'Preventiva';
-    const quantity = team.role === 'filter' ? team.filterCleaning : team.hygienization;
-    return `<span class="automatic-plan-item"><b>${escapeHtml(team.name)}</b><small>${quantity ?? 0} ${service.toLocaleLowerCase()}/dia</small></span>`;
-  }).join('');
+  panel.innerHTML = `<span class="automatic-summary"><b>${allTeams.length} equipes distribuídas</b><small>pelos padrões vigentes</small></span>`;
 }
 
 function renderAgendaStandards() {
