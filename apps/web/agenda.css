@@ -172,3 +172,49 @@
 .route-order-list .conclude,.route-order-list .remove{font-size:13px;padding:9px 12px}
 .agenda-standard-status{margin:8px 0 0;color:#176148;font-size:13px;font-weight:700}
 #agenda-message{min-height:22px;color:#176148;font-size:14px;font-weight:700}
+
+/* Refinamento visual: mais legibilidade e hierarquia sem alterar a estrutura da agenda. */
+.agenda-toolbar label{color:var(--ui-brand-dark);font-size:15px;letter-spacing:.01em}
+.agenda-toolbar select,.agenda-toolbar input{font-size:16px;font-weight:600;color:var(--ui-ink);border-color:#b9d1c8}
+.agenda-summary{font-size:15px;color:var(--ui-ink)}
+.agenda-summary strong{font-size:18px;color:var(--ui-brand-dark)}
+.special-window-button{font-size:15px;font-weight:800}
+.team-modes-title{color:var(--ui-brand-dark);font-size:14px}
+.team-modes-title small{font-size:12px}
+.schedule-mode-switch button,.adjust-standards{font-size:15px;font-weight:800;padding:11px 15px;border-radius:9px}
+.schedule-mode-switch .primary{background:var(--ui-brand-dark)!important;color:#fff!important}
+.schedule-mode-switch .secondary,.adjust-standards{background:#e9f2ee!important;border-color:#b9d1c8!important;color:var(--ui-brand-dark)!important}
+.schedule-mode-switch .secondary:hover,.adjust-standards:hover{background:#d6ebe1!important;border-color:var(--ui-brand)!important}
+.agenda-standards-panel{border-color:#b9d1c8;background:#fff}
+.agenda-standards-panel .table-title h2{font-size:22px!important;color:var(--ui-brand-dark)!important}
+.agenda-standards-panel .table-title span{font-size:14px!important;color:var(--ui-muted)!important}
+.agenda-standard strong{font-size:17px}
+.agenda-standard small{font-size:13px}
+.agenda-standard label{font-size:14px;color:var(--ui-brand-dark)}
+.agenda-standard input{font-size:16px;font-weight:600;padding:10px}
+.agenda-standard button{font-size:14px;font-weight:800;padding:10px 13px;background:var(--ui-brand-dark);color:#fff;border-color:var(--ui-brand-dark)}
+.agenda-standard button:hover{background:var(--ui-brand);border-color:var(--ui-brand)}
+.route-panel{border-color:#b9d1c8}
+.route-panel .table-title h2{font-size:24px!important;color:var(--ui-brand-dark)!important}
+.route-panel .table-title span{font-size:14px!important;color:var(--ui-muted)!important}
+.route-table{font-size:16px}
+.route-table th{font-size:14px;letter-spacing:.02em;color:#fff;background:var(--ui-brand-dark);padding:10px}
+.route-table td{padding:14px 10px}
+.route-team strong{font-size:17px}
+.route-icon{width:38px;height:38px;background:#e7f2ee;color:var(--ui-brand-dark);font-size:21px}
+.route-location,.route-allocation,.route-situation{font-size:16px}
+.route-expand{font-size:14px;font-weight:800;padding:10px 13px;background:#e9f2ee;color:var(--ui-brand-dark);border-color:#b9d1c8}
+.route-expand:hover{background:#d6ebe1;border-color:var(--ui-brand)}
+.route-expand span{font-size:13px;background:#cde8dc;color:var(--ui-brand-dark)}
+.route-select{font-size:16px;font-weight:600;border-color:#b9d1c8}
+.route-situation .order-main b{font-size:15px}
+.route-situation .order-main small{font-size:13px}
+.head-actions .primary,.agenda-toolbar .primary{font-size:15px;font-weight:800}
+.head-actions .secondary,.agenda-alert .secondary,.block-form .primary{font-size:15px;font-weight:800}
+.head-actions .secondary{background:rgba(255,255,255,.14)!important;color:#f5fcf9!important;border-color:rgba(255,255,255,.5)!important}
+.head-actions .secondary:hover{background:rgba(255,255,255,.24)!important}
+.head-actions .danger-button{color:#fff!important;background:#a53c22!important;border-color:#a53c22!important}
+.head-actions .danger-button:hover{background:#8c2f1a!important}
+.route-order-list .order-main b{font-size:17px;line-height:1.3}
+.route-order-list .order-main small{font-size:14px;line-height:1.4}
+.route-order-list .conclude,.route-order-list .remove{font-size:14px;font-weight:800}
