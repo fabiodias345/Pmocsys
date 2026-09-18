@@ -1420,7 +1420,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
     final conformes = _yesNoAnswers.values.where((value) => value).length;
     final pending = _visibleFields.where((field) => !_isAnswered(field)).length;
     final signaturePending =
-        _usesStandardEvidence && _responsibleRecord?.isComplete != true;
+        _usesStandardEvidence &&
+        _requiresCycleSignature &&
+        _responsibleRecord?.isComplete != true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
