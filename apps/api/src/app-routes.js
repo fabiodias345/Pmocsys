@@ -87,6 +87,7 @@ async function getRoute(request, response, user, date) {
      FROM agenda_services ag
      JOIN equipment eq ON eq.id = ag.equipment_id
      JOIN units u ON u.id = eq.unit_id
+     LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
      WHERE ag.team_id = $1 AND ag.scheduled_for = $2
        AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
      UNION ALL
