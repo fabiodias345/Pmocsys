@@ -3,7 +3,7 @@ const agendaMessage = () => document.querySelector('#agenda-message');
 function announce(message) { const node = agendaMessage(); if (node) node.textContent = message; }
 const token = localStorage.getItem('pmocsys_token');
 const user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');
-const canConfigureOperations = ['admin', 'admin_technical'].includes(user?.role);
+const canConfigureOperations = ['admin', 'admin_technical', 'admin_financial'].includes(user?.role);
 
 const dateSelect = document.querySelector('#agenda-date');
 const datePicker = document.querySelector('#agenda-date-picker');
@@ -64,7 +64,8 @@ function criticalityClass(value) { const level = String(value || '').toLocaleLow
 let allTeams = [];
 let dailyOperations = [];
 let agendaEquipment = [];
-let scheduleMode = 'manual';
+let agendaStandards = [];
+let scheduleMode = 'automatic';
 let pairedPreventiveCycles = new Set();
 
 function specialWindowEstablishments() {
@@ -109,13 +110,16 @@ async function saveSpecialWindow(event) {
 async function loadAgenda() {
   const date = selectedDate();
   try {
-    const [agenda, alerts, classification, weather] = await Promise.all([
+    const [agenda, alerts, classification, weather, standards] = await Promise.all([
       request(`/agenda?date=${date}`),
       user.role === 'admin' ? request('/agenda/alerts').catch(() => ({ alerts: [] })) : Promise.resolve({ alerts: [] }),
       user.role === 'admin' ? request('/agenda/classification').catch(() => ({ equipment: [] })) : Promise.resolve({ equipment: [] }),
       request(`/agenda/weather?date=${date}`).catch(() => ({ weather: null })),
+      canConfigureOperations ? request('/agenda/standards').catch(() => ({ standards: [] })) : Promise.resolve({ standards: [] }),
     ]);
-    allTeams = agenda.teams || [];
+    agendaStandards = standards.standards || [];
+    const standardsByTeam = new Map(agendaStandards.map((standard) => [String(standard.teamId), standard]));
+    allTeams = (agenda.teams || []).map((team) => ({ ...team, ...standardsByTeam.get(String(team.id)) }));
     dailyOperations = agenda.operations || [];
     const orders = agenda.orders || [];
     renderWeather(weather.weather || null);
@@ -131,6 +135,7 @@ async function loadAgenda() {
       renderTeams(orders);
       renderAlerts(alerts.alerts);
       renderClassification(classification.equipment);
+      renderAutomaticPlan();
       renderManualPlan();
       renderManualStageSelectors();
     }
@@ -323,6 +328,40 @@ function defaultManualMode(team) {
   return 'disabled';
 }
 
+function renderAutomaticPlan() {
+  const panel = document.querySelector('#automatic-plan');
+  if (!panel) return;
+  panel.innerHTML = allTeams.map((team) => {
+    const service = team.role === 'filter' ? 'Filtros' : 'Preventiva';
+    const quantity = team.role === 'filter' ? team.filterCleaning : team.hygienization;
+    return `<span class="automatic-plan-item"><b>${escapeHtml(team.name)}</b><small>${quantity ?? 0} ${service.toLocaleLowerCase()}/dia</small></span>`;
+  }).join('');
+}
+
+function renderAgendaStandards() {
+  const panel = document.querySelector('#agenda-standards-panel');
+  const list = document.querySelector('#agenda-standards-list');
+  if (!panel || !list) return;
+  list.innerHTML = agendaStandards.map((standard) => `<article class="agenda-standard" data-standard-team="${standard.teamId}">
+    <div><strong>${escapeHtml(standard.teamName)}</strong><small>${escapeHtml(standard.establishmentCode)}</small></div>
+    <label>Filtros/dia<input data-standard-filter="${standard.teamId}" type="number" min="0" step="1" value="${standard.filterCleaning}"></label>
+    <label>Preventiva/dia<input data-standard-hygiene="${standard.teamId}" type="number" min="0" step="1" value="${standard.hygienization}"></label>
+    <button class="primary" type="button" data-save-standard="${standard.teamId}">Salvar padrão</button>
+  </article>`).join('') || '<p class="agenda-note">Nenhuma equipe disponível para este administrador.</p>';
+}
+
+async function saveAgendaStandard(teamId) {
+  const filterCleaning = Number(document.querySelector(`[data-standard-filter="${teamId}"]`)?.value);
+  const hygienization = Number(document.querySelector(`[data-standard-hygiene="${teamId}"]`)?.value);
+  const result = await request(`/agenda/standards/${teamId}`, { method: 'PUT', body: JSON.stringify({ filterCleaning, hygienization }) });
+  agendaStandards = agendaStandards.map((standard) => String(standard.teamId) === String(teamId) ? result.standard : standard);
+  const standard = result.standard;
+  allTeams = allTeams.map((team) => String(team.id) === String(teamId) ? { ...team, ...standard } : team);
+  renderAutomaticPlan();
+  renderAgendaStandards();
+  announce('Novo padrão salvo. O modo automático já usará este valor nas próximas gerações.');
+}
+
 function renderManualPlan() {
   const panel = document.querySelector('#manual-plan');
   if (!panel || scheduleMode !== 'manual') return;
@@ -507,6 +546,17 @@ dateSelect.addEventListener('change', () => { datePicker.value = ''; resetTeamMo
 datePicker.addEventListener('change', () => { resetTeamModes(); loadAgenda(); });
 document.querySelector('#automatic-mode').addEventListener('click', () => setScheduleMode('automatic'));
 document.querySelector('#manual-mode').addEventListener('click', () => setScheduleMode('manual'));
+document.querySelector('#adjust-standards')?.addEventListener('click', () => {
+  const panel = document.querySelector('#agenda-standards-panel');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) renderAgendaStandards();
+});
+document.querySelector('#agenda-standards-list')?.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-save-standard]');
+  if (!button) return;
+  try { await saveAgendaStandard(button.dataset.saveStandard); } catch (error) { alert(error.message); }
+});
 document.querySelector('#generate-agenda').addEventListener('click', generateAgenda);
 document.querySelector('#clear-day').addEventListener('click', clearAgendaDay);
 document.querySelector('#manage-blocked').addEventListener('click', async () => {

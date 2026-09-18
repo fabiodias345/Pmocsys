@@ -4,6 +4,7 @@ const { weatherForCompany } = require('./weather');
 const { technicalAdmin, fullAdmin } = require('./access');
 
 const TEAM_ROLES = ['general', 'filter', 'hygienization', 'corrective'];
+const DEFAULT_AGENDA_STANDARD = { filterCleaning: 30, hygienization: 5 };
 
 function json(response, status, body, request) {
   const origin = request?.headers?.origin;
@@ -49,7 +50,68 @@ async function listTeams(user) {
     params.push(await visibilityEstablishmentId(user));
     scope = ' AND t.establishment_id = $2';
   }
-  return pool.query(`SELECT t.id, t.name, t.role, t.capacity_minutes AS "capacityMinutes", t.active, t.establishment_id AS "establishmentId", e.code AS "establishmentCode" FROM teams t JOIN establishments e ON e.id = t.establishment_id WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, params);
+  return pool.query(`SELECT t.id, t.name, t.role, t.capacity_minutes AS "capacityMinutes", t.active,
+      t.establishment_id AS "establishmentId", e.code AS "establishmentCode",
+      COALESCE(s.filter_cleaning, 30) AS "filterCleaning",
+      COALESCE(s.hygienization, 5) AS hygienization
+    FROM teams t
+    JOIN establishments e ON e.id = t.establishment_id
+    LEFT JOIN team_agenda_standards s ON s.company_id = t.company_id AND s.team_id = t.id
+    WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, params);
+}
+
+function agendaStandard(row) {
+  return {
+    teamId: row.id,
+    teamName: row.name,
+    establishmentId: row.establishmentId,
+    establishmentCode: row.establishmentCode === 'HE' ? 'AEHU' : row.establishmentCode,
+    filterCleaning: Number(row.filterCleaning ?? DEFAULT_AGENDA_STANDARD.filterCleaning),
+    hygienization: Number(row.hygienization ?? DEFAULT_AGENDA_STANDARD.hygienization),
+  };
+}
+
+async function listAgendaStandards(user) {
+  const teams = await listTeams(user);
+  return teams.rows.map(agendaStandard);
+}
+
+async function saveAgendaStandard(user, teamId, body) {
+  if (!admin(user)) throw Object.assign(new Error('forbidden'), { status: 403 });
+  const team = (await pool.query(`SELECT t.id, t.name, t.establishment_id AS "establishmentId", e.code AS "establishmentCode",
+      COALESCE(s.filter_cleaning, 30) AS "filterCleaning", COALESCE(s.hygienization, 5) AS hygienization
+    FROM teams t JOIN establishments e ON e.id = t.establishment_id
+    LEFT JOIN team_agenda_standards s ON s.company_id = t.company_id AND s.team_id = t.id
+    WHERE t.id = $1 AND t.company_id = $2 AND t.active = true`, [teamId, user.companyId])).rows[0];
+  if (!team) throw Object.assign(new Error('team_not_found'), { status: 404 });
+  if (!generalAdmin(user) && String(team.establishmentId) !== String(await visibilityEstablishmentId(user))) {
+    throw Object.assign(new Error('forbidden'), { status: 403 });
+  }
+  const filterCleaning = body.filterCleaning === undefined ? Number(team.filterCleaning) : Number(body.filterCleaning);
+  const hygienization = body.hygienization === undefined ? Number(team.hygienization) : Number(body.hygienization);
+  if (!Number.isInteger(filterCleaning) || filterCleaning < 0 || !Number.isInteger(hygienization) || hygienization < 0) {
+    throw Object.assign(new Error('invalid_agenda_standard'), { status: 400 });
+  }
+  const previousValues = { filterCleaning: Number(team.filterCleaning), hygienization: Number(team.hygienization) };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(`INSERT INTO team_agenda_standards (company_id, team_id, filter_cleaning, hygienization, updated_by)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (company_id, team_id) DO UPDATE SET filter_cleaning = EXCLUDED.filter_cleaning,
+          hygienization = EXCLUDED.hygienization, updated_by = EXCLUDED.updated_by, updated_at = now()
+        RETURNING filter_cleaning AS "filterCleaning", hygienization`, [user.companyId, teamId, filterCleaning, hygienization, user.userId]);
+    const newValues = result.rows[0];
+    await client.query(`INSERT INTO team_agenda_standards_history (company_id, team_id, previous_values, new_values, changed_by)
+      VALUES ($1, $2, $3::jsonb, $4::jsonb, $5)`, [user.companyId, teamId, JSON.stringify(previousValues), JSON.stringify(newValues), user.userId]);
+    await client.query('COMMIT');
+    return { ...agendaStandard(team), ...newValues };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function listSpecialWindows(user, date) {
@@ -260,6 +322,15 @@ async function handleAgenda(request, response, user, url) {
     }
 
     // --- Geração e consulta da agenda ---
+    if (request.method === 'GET' && url.pathname === '/agenda/standards') {
+      return json(response, 200, { standards: await listAgendaStandards(user) }, request);
+    }
+    const agendaStandardMatch = url.pathname.match(/^\/agenda\/standards\/(\d+)$/);
+    if (request.method === 'PUT' && agendaStandardMatch) {
+      const body = await readBody(request);
+      const standard = await saveAgendaStandard(user, Number(agendaStandardMatch[1]), body);
+      return json(response, 200, { standard }, request);
+    }
     if (request.method === 'GET' && url.pathname === '/agenda/operations') {
       const date = nullable(url.searchParams.get('date'));
       if (!datePattern.test(date || '')) return invalid(response, 'invalid_date');

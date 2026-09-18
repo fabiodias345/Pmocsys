@@ -42,6 +42,9 @@ async function seed() {
 async function cleanup(fixture) {
   await pool.query(`DELETE FROM agenda_services WHERE equipment_id IN (SELECT id FROM equipment WHERE unit_id IN ($1, $2))`, [fixture.unitHuId, fixture.unitHeId]);
   await pool.query(`DELETE FROM agenda_alerts WHERE company_id = $1`, [fixture.companyId]);
+  await pool.query(`DELETE FROM preventive_cycles WHERE company_id = $1`, [fixture.companyId]);
+  await pool.query(`DELETE FROM team_agenda_standards_history WHERE company_id = $1`, [fixture.companyId]);
+  await pool.query(`DELETE FROM team_agenda_standards WHERE company_id = $1`, [fixture.companyId]);
   await pool.query(`DELETE FROM service_orders WHERE COALESCE(establishment_id, (SELECT u.establishment_id FROM units u WHERE u.id = unit_id)) IN ($1, $2)`, [fixture.huId, fixture.heId]);
   await pool.query(`DELETE FROM service_prices WHERE company_id = $1`, [fixture.companyId]);
   await pool.query(`DELETE FROM users WHERE company_id = $1`, [fixture.companyId]);
@@ -387,4 +390,36 @@ test('gatilho corretivo: O.S. nova vai para a equipe corrective e cancela as hig
   assert.equal(after.status, 200);
   const stillOpen = await pool.query(`SELECT COUNT(*)::int AS total FROM agenda_services ag JOIN teams tm ON tm.id = ag.team_id WHERE tm.company_id = $1 AND tm.role = 'corrective' AND ag.status IN ('planned', 'scheduled', 'in_progress')`, [fixture.companyId]);
   assert.equal(stillOpen.rows[0].total, 0, 'equipe corrective sem preventiva aberta enquanto há corretiva');
+});
+
+test('padrões da agenda persistem por equipe e alimentam a geração automática', async (t) => {
+  const fixture = await seed();
+  const { base, adminToken } = await start(t, fixture);
+
+  const initial = await api(base, adminToken, '/agenda/standards');
+  assert.equal(initial.status, 200);
+  const huStandard = initial.standards.find((standard) => String(standard.teamId) === String(fixture.teamHuId));
+  assert.deepEqual(
+    { filterCleaning: huStandard.filterCleaning, hygienization: huStandard.hygienization },
+    { filterCleaning: 30, hygienization: 5 },
+  );
+
+  const saved = await api(base, adminToken, `/agenda/standards/${fixture.teamHuId}`, 'PUT', {
+    filterCleaning: 12,
+    hygienization: 2,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.standard.filterCleaning, 12);
+  assert.equal(saved.standard.hygienization, 2);
+
+  const reloaded = await api(base, adminToken, '/agenda/standards');
+  const persisted = reloaded.standards.find((standard) => String(standard.teamId) === String(fixture.teamHuId));
+  assert.deepEqual(
+    { filterCleaning: persisted.filterCleaning, hygienization: persisted.hygienization },
+    { filterCleaning: 12, hygienization: 2 },
+  );
+
+  const generated = await api(base, adminToken, '/agenda/generate', 'POST', { date: DATE, scheduleMode: 'automatic' });
+  const huOrders = generated.orders.filter((order) => String(order.teamId) === String(fixture.teamHuId) && order.serviceType === 'hygienization');
+  assert.ok(huOrders.length <= 2, 'a preventina automática respeita o novo padrão da equipe');
 });

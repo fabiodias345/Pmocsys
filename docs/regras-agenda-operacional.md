@@ -271,6 +271,10 @@ dia: filtros, higienização, corretiva ou desabilitada. A escolha de corretiva
 não cria uma corretiva nova: corretivas nascem exclusivamente de O.S. abertas.
 No manual, a Equipe 4 continua limitada ao AEHU.
 
+Ao escolher **higienização** no Manual, o administrador também informa a etapa:
+**evaporadora**, **condensadora** ou **ambas**. Em **ambas**, as duas etapas da
+mesma máquina ficam vinculadas à mesma equipe e formam um único ciclo preventivo.
+
 Em ambos os modos, a geração cria somente serviços da data selecionada, respeita
 capacidade, não mistura HU e AEHU e mantém pendente o que não for alocado.
 
@@ -317,6 +321,10 @@ valendo para a geração automática e manual.
 - O administrador informa o novo limite e confirma a ação **Salvar como novo padrão**.
 - O valor salvo substitui o padrão anterior e passa a ser usado pelas próximas
   gerações automáticas, sem precisar ser repetido diariamente.
+- A tela da agenda sempre abre no modo **Automático**, mesmo que o administrador
+  tenha usado o modo Manual antes de sair ou recarregar a página.
+- Ao abrir, o Automático exibe e usa os últimos padrões persistidos; o modo
+  Manual continua sendo somente uma exceção da geração em curso.
 - A alteração não modifica serviços já gerados, iniciados ou concluídos.
 - A corretiva permanece sem quantidade fixa: uma corretiva prioritária continua
   ocupando a Equipe 3 e impedindo a preventiva complementar enquanto necessária.

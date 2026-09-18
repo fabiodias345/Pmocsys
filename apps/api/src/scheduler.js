@@ -93,12 +93,12 @@ function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstabl
   const hygiene = huTeams.find((team) => team.role === 'hygienization');
   const corrective = huTeams.find((team) => team.role === 'corrective');
   const assignments = [];
-  if (filter) assignments.push({ teamId: filter.id, serviceType: 'filter_cleaning', quantity: 30 });
-  if (hygiene) assignments.push({ teamId: hygiene.id, serviceType: 'hygienization', quantity: 5 });
-  if (corrective && !correctiveBusyEstablishments.has(String(huEstablishmentId))) assignments.push({ teamId: corrective.id, serviceType: 'hygienization', quantity: 5 });
+  if (filter) assignments.push({ teamId: filter.id, serviceType: 'filter_cleaning', quantity: filter.filterCleaning });
+  if (hygiene) assignments.push({ teamId: hygiene.id, serviceType: 'hygienization', quantity: hygiene.hygienization });
+  if (corrective && !correctiveBusyEstablishments.has(String(huEstablishmentId))) assignments.push({ teamId: corrective.id, serviceType: 'hygienization', quantity: corrective.hygienization });
   teams
     .filter((team) => team.active !== false && team.role === 'general' && String(teamEstablishmentId(team)) !== String(huEstablishmentId))
-    .forEach((team) => assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: 5 }));
+    .forEach((team) => assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: team.hygienization }));
   return assignments;
 }
 
@@ -175,7 +175,13 @@ async function loadState(client, companyId, referenceDate, establishmentId = nul
   const params = establishmentId ? [companyId, establishmentId] : [companyId];
   const establishments = (await client.query('SELECT id, code FROM establishments WHERE company_id = $1', [companyId])).rows;
   const estCode = new Map(establishments.map((row) => [String(row.id), row.code]));
-  const teams = (await client.query(`SELECT t.id, t.establishment_id AS "establishmentId", t.name, t.capacity_minutes AS "capacityMinutes", t.active, t.role FROM teams t WHERE t.company_id = $1${teamScope} ORDER BY t.sort, t.id`, params)).rows;
+  const teams = (await client.query(`SELECT t.id, t.establishment_id AS "establishmentId", t.name,
+      t.capacity_minutes AS "capacityMinutes", t.active, t.role,
+      COALESCE(s.filter_cleaning, 30) AS "filterCleaning",
+      COALESCE(s.hygienization, 5) AS hygienization
+    FROM teams t
+    LEFT JOIN team_agenda_standards s ON s.company_id = t.company_id AND s.team_id = t.id
+    WHERE t.company_id = $1${teamScope} ORDER BY t.sort, t.id`, params)).rows;
   const equipment = (await client.query(`SELECT eq.id, eq.unit_id AS "unitId", eq.tag, eq.location, eq.sector, eq.criticality, COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId" FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND eq.active = true${scope}`, params)).rows;
   const lastCompleted = new Map();
   const completed = (await client.query(`SELECT DISTINCT ON (equipment_id, service_type) equipment_id, service_type, completed_at

@@ -26,6 +26,17 @@
 .schedule-mode-switch button{min-width:108px}
 .automatic-plan{display:flex;gap:10px;flex:1;flex-wrap:wrap;color:#51635a;font-size:12px}
 .automatic-plan span{padding:8px 10px;border-radius:6px;background:#f4faf7}
+.automatic-plan-item{display:grid;gap:2px;min-width:118px}
+.automatic-plan-item b{color:#174d3a}.automatic-plan-item small{color:#687870}
+.adjust-standards{white-space:nowrap}
+.agenda-standards-panel{margin:-6px 0 18px;padding:16px 20px;border:1px solid #dce5df;background:#fff}
+.agenda-standards-panel[hidden]{display:none}
+.agenda-standards-list{display:grid;gap:8px;margin-top:12px}
+.agenda-standard{display:grid;grid-template-columns:minmax(160px,1fr) 130px 150px auto;gap:10px;align-items:end;padding:10px 12px;border:1px solid #e4ebe6;border-radius:7px;background:#fbfdfc}
+.agenda-standard strong,.agenda-standard small{display:block}.agenda-standard small{margin-top:3px;color:#728078;font-size:11px}
+.agenda-standard label{display:grid;gap:4px;color:#687870;font-size:11px;font-weight:bold}
+.agenda-standard input{box-sizing:border-box;width:100%;border:1px solid #ccd9d2;border-radius:6px;padding:8px;background:#fff;color:#263a31;font:inherit;font-size:12px}
+.agenda-standard button{padding:9px 11px;font-size:12px}
 .manual-plan{display:grid;grid-template-columns:repeat(4,minmax(170px,1fr));gap:10px;width:100%}
 .manual-team{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid #dce5df;border-radius:7px;background:#fbfdfc;color:#263a31;font-size:12px}
 .manual-team span{display:grid;gap:2px}.manual-team small{color:#728078}
@@ -131,4 +142,4 @@
 @keyframes weather-cloud-drift{50%{transform:translateX(3px)}}
 @keyframes weather-rain-fall{0%{opacity:0;transform:translateY(-3px) rotate(18deg)}35%{opacity:1}100%{opacity:0;transform:translateY(8px) rotate(18deg)}}
 @media(max-width:900px){.page-head .weather-mini{min-width:0}.page-title-group{gap:12px}}
-@media(max-width:900px){.manual-plan{grid-template-columns:1fr}.generation-panel{align-items:flex-start}}
+@media(max-width:900px){.manual-plan{grid-template-columns:1fr}.generation-panel{align-items:flex-start}.agenda-standard{grid-template-columns:1fr 1fr}.agenda-standard>div{grid-column:1/-1}}
