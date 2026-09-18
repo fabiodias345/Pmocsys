@@ -23,9 +23,9 @@ else {
   if (canConfigureOperations && specialWindowButton) specialWindowButton.hidden = false;
   (async () => { await loadNonWorkingDays(); loadAgenda(); })();
 }
-const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Higienização' };
+const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Higienização — Evaporadora' };
 const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60, corrective: 0 };
-serviceLabels.condenser_cleaning = 'Higienização — evaporadora e condensadora';
+serviceLabels.condenser_cleaning = 'Higienização — Condensadora';
 serviceLabels.corrective = 'Manutenção corretiva';
 const roleLabels = { general: 'Limpeza + higienização', filter: 'Só limpeza de filtro', hygienization: 'Só higienização', corrective: 'Corretiva (higienização se livre)' };
 

@@ -46,3 +46,9 @@ test('etapa da preventiva aparece quando a tarefa manual Ã© higienizaÃ§Ã£o
   assert.match(script, /const isPreventive = selectedTask === 'hygienization';/);
   assert.match(script, /data-manual-stage/);
 });
+
+test('serviÃ§os da higienizaÃ§Ã£o identificam evaporadora e condensadora separadamente', () => {
+  assert.match(script, /hygienization:\s*['"]Higieniza[^'"]*Evaporadora/);
+  assert.match(script, /serviceLabels\.condenser_cleaning\s*=\s*['"]Higieniza[^'"]*Condensadora/);
+  assert.doesNotMatch(script, /serviceLabels\.condenser_cleaning\s*=\s*['"]Higieniza[^'"]*evaporadora e condensadora/);
+});
