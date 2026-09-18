@@ -213,8 +213,6 @@ function renderRouteTableLegacy(orders) {
     const open = teamOrders.filter((order) => order.status !== 'completed');
     const pending = open.filter((order) => order.scheduledFor < selectedDate());
     const today = open.filter((order) => order.scheduledFor === selectedDate());
-    const loadMinutes = today.reduce((sum, order) => sum + (serviceDurationMinutes[order.serviceType] || 20), 0);
-    const pct = Math.min(100, Math.round((loadMinutes / (team.capacityMinutes || 480)) * 100));
     const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
     const route = [...pending, ...today].length ? [...pending, ...today].map((order) => renderOrder(order)).join('') : '<span class="route-empty">Nenhum serviço<br><small>Agenda livre para esta equipe.</small></span>';
     const icon = team.establishmentCode === 'AEHU' ? '▦' : team.role === 'filter' ? '▽' : team.role === 'corrective' ? '⚒' : '✣';
@@ -257,12 +255,15 @@ function renderRouteTable(orders) {
     const loadMinutes = today.reduce((sum, order) => sum + (serviceDurationMinutes[order.serviceType] || 20), 0);
     const pct = Math.min(100, Math.round((loadMinutes / (team.capacityMinutes || 480)) * 100));
     const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
+    const selectedTask = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
+    const countFor = (types) => today.filter((order) => types.includes(order.serviceType)).length;
+    const allocationLabel = selectedTask === 'filter' ? `${countFor(['filter_cleaning'])} limpezas de filtros` : selectedTask === 'corrective' ? `${countFor(['corrective'])} corretivas` : selectedTask === 'hygienization' ? `${countFor(['hygienization', 'condenser_cleaning'])} preventivas` : 'Equipe sem tarefa';
     const route = routeOrders.length
       ? `<button class="route-expand" type="button" data-toggle-team="${team.id}" aria-expanded="false">Ver servi&ccedil;os <span>${routeOrders.length}</span></button>`
       : '<span class="route-empty">Nenhum servi&ccedil;o<br><small>Agenda livre para esta equipe.</small></span>';
     const icon = team.establishmentCode === 'AEHU' ? '&#9632;' : team.role === 'filter' ? '&#9661;' : team.role === 'corrective' ? '&#128736;' : '&#10022;';
     const details = routeOrders.length ? `<tr class="route-details-row" data-team-details="${team.id}" hidden><td colspan="6"><div class="route-details"><div class="route-details-head"><strong>${escapeHtml(team.name)} &middot; ${routeOrders.length} servi&ccedil;o(s)</strong><input type="search" data-team-search="${team.id}" placeholder="Pesquisar equipamento ou local" aria-label="Pesquisar servi&ccedil;os da equipe"></div><ul class="route-order-list">${routeOrders.map((order) => renderOrder(order)).join('')}</ul></div></td></tr>` : '';
-    return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${Math.round(loadMinutes / 60 * 10) / 10} &middot; ${escapeHtml(roleLabels[team.role] || team.role || 'Servi&ccedil;os')} &middot; ${open.length} em aberto &middot; ${pending.length} pendente(s)</span><div class="route-progress"><progress value="${pct}" max="100"></progress><small>${pct}% da jornada</small></div></td><td>${taskOptions(team)}</td><td>${stageControl(team)}</td><td><div class="route-situation">${route}</div>${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>${details}`;
+    return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${allocationLabel}</span></td><td>${taskOptions(team)}</td><td>${stageControl(team)}</td><td><div class="route-situation">${route}</div>${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>${details}`;
   }).join('');
   section.innerHTML = `<div class="route-panel"><div class="route-header"><div><h2>Roteiro das equipes</h2><span>Acompanhamento da carga de trabalho e servi&ccedil;os do dia.</span></div></div><div class="route-table-wrap"><table class="route-table"><thead><tr><th>Equipe</th><th>Local</th><th>Aloca&ccedil;&atilde;o de hoje</th><th>Tarefa da preventiva</th><th>Etapa da preventiva</th><th>Situa&ccedil;&atilde;o</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }

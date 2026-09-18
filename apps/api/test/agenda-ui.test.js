@@ -34,3 +34,10 @@ test('modo manual libera os controles e padrÃµes usam um valor global', () => 
   assert.match(script, /data-global-standard-filter/);
   assert.match(script, /data-global-standard-hygiene/);
 });
+
+test('roteiro mostra somente a quantidade da tarefa da equipe', () => {
+  assert.match(script, /allocationLabel/);
+  assert.match(script, /limpezas de filtros/);
+  assert.match(script, /preventivas/);
+  assert.match(script, /corretivas/);
+});
