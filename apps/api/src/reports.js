@@ -176,6 +176,7 @@ function consolidatePreventiveRows(rows) {
       photos: [...(existing.details?.photos || []), ...(row.details?.photos || [])],
       signature: existing.details?.signature || row.details?.signature,
       responsible: existing.details?.responsible || row.details?.responsible,
+      ppe: mergePpe(existing.details?.ppe, row.details?.ppe),
     };
     existing.has_checklist ||= row.has_checklist;
     existing.has_photos ||= row.has_photos;
@@ -184,6 +185,21 @@ function consolidatePreventiveRows(rows) {
     existing.status = preventiveAggregateStatus(existing.preventive);
   }
   return output;
+}
+
+function mergePpe(first, second) {
+  if (!first && !second) return undefined;
+  const confirmed = [...new Set([
+    ...(Array.isArray(first?.confirmed) ? first.confirmed : []),
+    ...(Array.isArray(second?.confirmed) ? second.confirmed : []),
+  ])];
+  return {
+    ...(first || {}),
+    ...(second || {}),
+    workAtHeight: Boolean(first?.workAtHeight || second?.workAtHeight),
+    confirmed,
+    confirmedAt: second?.confirmedAt || first?.confirmedAt || null,
+  };
 }
 
 function reportRows(reportType, rows) {

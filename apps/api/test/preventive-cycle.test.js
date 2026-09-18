@@ -91,3 +91,33 @@ test('relatorio preserva pendencia quando a condensadora ainda nao foi concluida
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, 'pending_weather');
 });
+
+test('relatorio consolida EPIs das duas etapas sem duplicar confirmacoes', () => {
+  assert.equal(typeof consolidatePreventiveRows, 'function');
+  const rows = consolidatePreventiveRows([
+    {
+      equipment_id: 9,
+      service_type: 'hygienization',
+      performed_at: '2026-09-17T10:00:00Z',
+      status: 'completed',
+      details: {
+        preventiveCycleId: 99,
+        preventiveStage: 'evaporator',
+        ppe: { workAtHeight: false, confirmed: ['Luvas de protecao'], confirmedAt: '2026-09-17T10:00:00Z' },
+      },
+    },
+    {
+      equipment_id: 9,
+      service_type: 'condenser_cleaning',
+      performed_at: '2026-09-17T11:00:00Z',
+      status: 'completed',
+      details: {
+        preventiveCycleId: 99,
+        preventiveStage: 'condenser',
+        ppe: { workAtHeight: true, confirmed: ['Luvas de protecao', 'Oculos de protecao'], confirmedAt: '2026-09-17T11:00:00Z' },
+      },
+    },
+  ]);
+  assert.deepEqual(rows[0].details.ppe.confirmed, ['Luvas de protecao', 'Oculos de protecao']);
+  assert.equal(rows[0].details.ppe.workAtHeight, true);
+});
