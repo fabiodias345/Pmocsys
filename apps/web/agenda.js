@@ -183,7 +183,7 @@ function renderTeams(orders) {
   });
 }
 
-function renderRouteTable(orders) {
+function renderRouteTableLegacy(orders) {
   const section = document.querySelector('#teams-section');
   if (!allTeams.length) {
     section.innerHTML = `<div class="agenda-note"><strong>Nenhuma equipe cadastrada.</strong><span> O administrador precisa cadastrar as equipes primeiro.</span></div>`;
@@ -221,6 +221,50 @@ function renderRouteTable(orders) {
     return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${Math.round(loadMinutes / 60 * 10) / 10} · ${escapeHtml(roleLabels[team.role] || team.role || 'Serviços')} · ${open.length} em aberto · ${pending.length} pendente(s)</span><div class="route-progress"><progress value="${pct}" max="100"></progress><small>${pct}% da jornada</small></div></td><td>${taskOptions(team)}</td><td>${stageControl(team)}</td><td><div class="route-situation">${route}</div>${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>`;
   }).join('');
   section.innerHTML = `<div class="route-panel"><div class="route-header"><div><h2>Roteiro das equipes</h2><span>Acompanhamento da carga de trabalho e serviços do dia.</span></div></div><div class="route-table-wrap"><table class="route-table"><thead><tr><th>Equipe</th><th>Local</th><th>Alocação de hoje</th><th>Tarefa da preventiva</th><th>Etapa da preventiva</th><th>Situação</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
+function renderRouteTable(orders) {
+  const section = document.querySelector('#teams-section');
+  if (!allTeams.length) {
+    section.innerHTML = '<div class="agenda-note"><strong>Nenhuma equipe cadastrada.</strong><span> O administrador precisa cadastrar as equipes primeiro.</span></div>';
+    return;
+  }
+  const stagesByCycle = new Map();
+  orders.forEach((order) => {
+    if (!order.preventiveCycleId || !order.preventiveStage) return;
+    const stages = stagesByCycle.get(String(order.preventiveCycleId)) || new Set();
+    stages.add(order.preventiveStage);
+    stagesByCycle.set(String(order.preventiveCycleId), stages);
+  });
+  pairedPreventiveCycles = new Set([...stagesByCycle]
+    .filter(([, stages]) => stages.has('evaporator') && stages.has('condenser'))
+    .map(([id]) => id));
+  const taskOptions = (team) => {
+    const selected = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
+    return `<select class="route-select" data-manual-team="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''}><option value="filter" ${selected === 'filter' ? 'selected' : ''}>Filtros</option><option value="hygienization" ${selected === 'hygienization' ? 'selected' : ''}>Higieniza&ccedil;&atilde;o</option><option value="corrective" ${selected === 'corrective' ? 'selected' : ''}>Corretiva</option><option value="disabled" ${selected === 'disabled' ? 'selected' : ''}>Desabilitada</option></select>`;
+  };
+  const stageControl = (team) => {
+    const isPreventive = team.role !== 'filter' && team.role !== 'corrective';
+    if (!isPreventive) return '<span class="route-stage-empty">&mdash;</span>';
+    return `<select class="route-select route-stage-select" data-manual-stage="${team.id}" ${scheduleMode === 'automatic' ? 'disabled' : ''}><option value="both" selected>Ambas</option><option value="evaporator">Evaporadora</option><option value="condenser">Condensadora</option></select>`;
+  };
+  const rows = allTeams.map((team) => {
+    const teamOrders = orders.filter((order) => String(order.teamId) === String(team.id));
+    const open = teamOrders.filter((order) => order.status !== 'completed');
+    const pending = open.filter((order) => order.scheduledFor < selectedDate());
+    const today = open.filter((order) => order.scheduledFor === selectedDate());
+    const routeOrders = [...pending, ...today];
+    const loadMinutes = today.reduce((sum, order) => sum + (serviceDurationMinutes[order.serviceType] || 20), 0);
+    const pct = Math.min(100, Math.round((loadMinutes / (team.capacityMinutes || 480)) * 100));
+    const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
+    const route = routeOrders.length
+      ? `<button class="route-expand" type="button" data-toggle-team="${team.id}" aria-expanded="false">Ver servi&ccedil;os <span>${routeOrders.length}</span></button>`
+      : '<span class="route-empty">Nenhum servi&ccedil;o<br><small>Agenda livre para esta equipe.</small></span>';
+    const icon = team.establishmentCode === 'AEHU' ? '&#9632;' : team.role === 'filter' ? '&#9661;' : team.role === 'corrective' ? '&#128736;' : '&#10022;';
+    const details = routeOrders.length ? `<tr class="route-details-row" data-team-details="${team.id}" hidden><td colspan="6"><div class="route-details"><div class="route-details-head"><strong>${escapeHtml(team.name)} &middot; ${routeOrders.length} servi&ccedil;o(s)</strong><input type="search" data-team-search="${team.id}" placeholder="Pesquisar equipamento ou local" aria-label="Pesquisar servi&ccedil;os da equipe"></div><ul class="route-order-list">${routeOrders.map((order) => renderOrder(order)).join('')}</ul></div></td></tr>` : '';
+    return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${Math.round(loadMinutes / 60 * 10) / 10} &middot; ${escapeHtml(roleLabels[team.role] || team.role || 'Servi&ccedil;os')} &middot; ${open.length} em aberto &middot; ${pending.length} pendente(s)</span><div class="route-progress"><progress value="${pct}" max="100"></progress><small>${pct}% da jornada</small></div></td><td>${taskOptions(team)}</td><td>${stageControl(team)}</td><td><div class="route-situation">${route}</div>${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>${details}`;
+  }).join('');
+  section.innerHTML = `<div class="route-panel"><div class="route-header"><div><h2>Roteiro das equipes</h2><span>Acompanhamento da carga de trabalho e servi&ccedil;os do dia.</span></div></div><div class="route-table-wrap"><table class="route-table"><thead><tr><th>Equipe</th><th>Local</th><th>Aloca&ccedil;&atilde;o de hoje</th><th>Tarefa da preventiva</th><th>Etapa da preventiva</th><th>Situa&ccedil;&atilde;o</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 function renderOrder(order) {
@@ -623,10 +667,29 @@ document.querySelector('#block-list').addEventListener('click', async (event) =>
   } catch (error) { alert(error.message); }
 });
 document.querySelector('#teams-section').addEventListener('click', (event) => {
+  const toggle = event.target.closest('[data-toggle-team]');
   const complete = event.target.closest('[data-complete]');
   const remove = event.target.closest('[data-remove]');
+  if (toggle) {
+    const teamId = toggle.dataset.toggleTeam;
+    const details = document.querySelector(`[data-team-details="${teamId}"]`);
+    if (details) {
+      details.hidden = !details.hidden;
+      toggle.setAttribute('aria-expanded', String(!details.hidden));
+      if (!details.hidden) details.querySelector('[data-team-search]')?.focus();
+    }
+  }
   if (complete) completeOrder(complete.dataset.complete);
   if (remove) removeOrder(remove.dataset.remove);
+});
+document.querySelector('#teams-section').addEventListener('input', (event) => {
+  const search = event.target.closest('[data-team-search]');
+  if (!search) return;
+  const query = search.value.trim().toLocaleLowerCase();
+  const details = search.closest('[data-team-details]');
+  details?.querySelectorAll('.route-order-list .order-item').forEach((item) => {
+    item.hidden = query && !item.textContent.toLocaleLowerCase().includes(query);
+  });
 });
 document.querySelector('#teams-section').addEventListener('change', (event) => {
   const task = event.target.closest('[data-manual-team]');

@@ -20,3 +20,10 @@ test('agenda usa o roteiro compacto em tabela com tarefa e etapa da preventiva',
   assert.match(script, /Tarefa da preventiva/);
   assert.match(script, /Etapa da preventiva/);
 });
+
+test('agenda resume cada equipe e deixa os serviÃ§os em uma Ã¡rea expansÃ­vel', () => {
+  assert.match(script, /data-toggle-team/);
+  assert.match(script, /data-team-details/);
+  assert.match(script, /data-team-search/);
+  assert.match(script, /route-order-list/);
+});
