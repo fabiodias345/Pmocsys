@@ -1,6 +1,6 @@
 const apiUrl = 'http://localhost:3003';
 const agendaMessage = () => document.querySelector('#agenda-message');
-function announce(message) { const node = agendaMessage(); if (node) node.textContent = message; }
+function announce(message) { const node = agendaMessage(); if (node) { node.textContent = message; node.classList.add('success'); } }
 const token = localStorage.getItem('pmocsys_token');
 const user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');
 const canConfigureOperations = ['admin', 'admin_technical', 'admin_financial'].includes(user?.role);
@@ -474,6 +474,10 @@ async function saveAgendaStandard() {
   agendaStandards = agendaStandards.map((standard) => ({ ...standard, ...result.standard }));
   allTeams = allTeams.map((team) => ({ ...team, ...result.standard }));
   renderAgendaStandards();
+  const status = document.createElement('p');
+  status.className = 'agenda-standard-status';
+  status.textContent = `Salvo: ${hygienization} higienizacoes e ${filterCleaning} filtros por dia.`;
+  document.querySelector('#agenda-standards-list')?.prepend(status);
   announce('Novo padrÃ£o salvo. O modo automÃ¡tico jÃ¡ usarÃ¡ este valor nas prÃ³ximas geraÃ§Ãµes.');
 }
 

@@ -170,3 +170,5 @@
 .route-order-list .order-main small{font-size:13px;line-height:1.35}
 .route-order-list .badge{font-size:12px}
 .route-order-list .conclude,.route-order-list .remove{font-size:13px;padding:9px 12px}
+.agenda-standard-status{margin:8px 0 0;color:#176148;font-size:13px;font-weight:700}
+#agenda-message{min-height:22px;color:#176148;font-size:14px;font-weight:700}

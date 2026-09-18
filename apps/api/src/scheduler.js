@@ -384,7 +384,7 @@ async function scheduleDailyHygiene(client, { state, context, date, correctiveBu
   return { created: assigned, unassigned, overflowByEstablishment: new Map() };
 }
 
-async function scheduleTeamAssignments(client, { state, date, assignments }) {
+async function scheduleTeamAssignments(client, { state, date, assignments, respectCapacity = true }) {
   const created = [];
   const unassigned = [];
   let context = buildContext(state, date);
@@ -399,7 +399,8 @@ async function scheduleTeamAssignments(client, { state, date, assignments }) {
         ? condenserCandidates(equipment, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })
         : dayFilterCandidates(equipment, state.lastCompleted, date, context.openFilterIds, new Set([...context.openHygieneIds, ...context.hygieneCoveredThisMonth]));
     const reserved = reservedMinutesByTeam(state, date).get(String(team.id)) || 0;
-    const allocation = assignDayServices(candidates.slice(0, assignment.quantity), [{ id: team.id, capacityMinutes: Math.max(0, team.capacityMinutes - reserved), usedMinutes: 0 }], assignment.serviceType === 'filter_cleaning' ? compareFilterRoute : undefined);
+    const capacityMinutes = respectCapacity ? Math.max(0, team.capacityMinutes - reserved) : Number.MAX_SAFE_INTEGER;
+    const allocation = assignDayServices(candidates.slice(0, assignment.quantity), [{ id: team.id, capacityMinutes, usedMinutes: 0 }], assignment.serviceType === 'filter_cleaning' ? compareFilterRoute : undefined);
     for (const item of allocation.assigned) {
       const cycleId = ['hygienization', 'condenser_cleaning'].includes(assignment.serviceType)
         ? await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: assignment.serviceType === 'condenser_cleaning' || state.firstImplementation })
@@ -474,7 +475,7 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
   return { created, overflowByEstablishment };
 }
 
-async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit = Number.MAX_SAFE_INTEGER, equipmentIds = null }) {
+async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit = Number.MAX_SAFE_INTEGER, equipmentIds = null, respectCapacity = true }) {
   if (!limit) return { weather: null, created: [] };
   const equipmentPool = equipmentIds && equipmentIds.size
     ? state.equipment.filter((item) => equipmentIds.has(String(item.id)))
@@ -517,7 +518,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     const available = state.teams.filter((team) => String(teamEstablishmentId(team)) === establishmentId && team.active && dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes('condenser_cleaning'));
     const pairedTeamIds = new Set(items.map((item) => pairedOrders.get(String(item.equipmentId))?.teamId).filter(Boolean).map(String));
     const assignmentTeams = pairedTeamIds.size === 1 ? available.filter((team) => pairedTeamIds.has(String(team.id))) : available;
-    const teams = assignmentTeams.map((team) => ({ id: team.id, capacityMinutes: Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)), usedMinutes: 0 }));
+    const teams = assignmentTeams.map((team) => ({ id: team.id, capacityMinutes: respectCapacity ? Math.max(0, (team.capacityMinutes || WORKDAY_MINUTES) - (reserved.get(String(team.id)) || 0)) : Number.MAX_SAFE_INTEGER, usedMinutes: 0 }));
     const allocation = assignDayServices(items, teams);
     const assigned = allocation.assigned;
     for (const item of assigned) {
@@ -568,7 +569,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
       const assignments = scheduleMode === 'automatic'
         ? automaticDailyAssignments(state.teams, correctiveBusy, huEstablishmentId)
         : manualDailyAssignments(state.teams, manualAssignments, correctiveBusy);
-      const scheduled = await scheduleTeamAssignments(client, { state, date, assignments });
+      const scheduled = await scheduleTeamAssignments(client, { state, date, assignments, respectCapacity: scheduleMode !== 'automatic' });
       const pairedEquipmentIds = preventivePairEquipmentIds([...state.open, ...scheduled.created]);
       if (pairedEquipmentIds.size) {
         const context = buildContext(state, date);
@@ -582,6 +583,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
           companyId,
           limit: pairedEquipmentIds.size,
           equipmentIds: pairedEquipmentIds,
+          respectCapacity: scheduleMode !== 'automatic',
         });
       }
       await client.query('COMMIT');
