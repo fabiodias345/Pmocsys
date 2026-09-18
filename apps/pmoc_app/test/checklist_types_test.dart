@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:pmoc_app/features/checklist/checklist_types_page.dart';
+import 'package:pmoc_app/features/checklist/checklist_support.dart';
 import 'package:pmoc_app/features/checklist/preventive_stages_page.dart';
 import 'package:pmoc_app/services/api_client.dart';
 
@@ -13,6 +15,10 @@ void main() {
     expect(checklistRouteFilter('DUTOS'), 'duct');
   });
 
+  test('captura de foto do checklist usa somente a camera', () {
+    expect(checklistPhotoSource(), ImageSource.camera);
+  });
+
   test('botao PREVENTIVA abre a rota anual consolidada', () {
     expect(checklistRouteFilter('PREVENTIVA'), 'preventive');
   });
@@ -22,11 +28,7 @@ void main() {
       MaterialApp(
         home: PreventiveStagesPage(
           api: ApiClient(baseUrl: 'http://localhost:3003'),
-          session: const ApiSession(
-            token: 'token',
-            technician: {},
-            team: {},
-          ),
+          session: const ApiSession(token: 'token', technician: {}, team: {}),
         ),
       ),
     );

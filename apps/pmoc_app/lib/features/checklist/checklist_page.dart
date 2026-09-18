@@ -1135,7 +1135,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
   }
 
   Future<void> _capturePhoto(ChecklistField field) async {
-    final source = _cameraOnlyPhoto(field)
+    final source = checklistPhotoSource() == ImageSource.camera
         ? ImageSource.camera
         : await showModalBottomSheet<ImageSource>(
             context: context,
@@ -1172,11 +1172,6 @@ class _ChecklistPageState extends State<ChecklistPage> {
       return;
     }
     setState(() => _photos[field.id] = bytes);
-  }
-
-  bool _cameraOnlyPhoto(ChecklistField field) {
-    final label = field.label.toLowerCase();
-    return label.contains('após o reparo') || label.contains('apos o reparo');
   }
 
   bool _allRequiredAnswered() {

@@ -18,6 +18,8 @@ const workAtHeightPpeItems = <String>[
 
 const filterServiceStatusOptions = <String>['OK', 'Pendente', 'Reprovado'];
 
+ImageSource checklistPhotoSource() => ImageSource.camera;
+
 Set<String> requiredPpeForFilter({required bool workAtHeight}) => {
   ...filterPpeItems,
   if (workAtHeight) ...workAtHeightPpeItems,
