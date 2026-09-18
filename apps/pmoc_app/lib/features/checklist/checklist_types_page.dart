@@ -94,6 +94,7 @@ String? checklistRouteFilter(String label) => switch (label) {
   'DUTOS' => 'duct',
   'CORRETIVA' => 'corrective',
   'PREVENTIVA' => 'preventive',
+  'MOVIMENTAÇÃO' => 'movement',
   _ => null,
 };
 
@@ -151,6 +152,11 @@ class ChecklistTypesPage extends StatelessWidget {
                               ) ==
                               'preventive'
                         ? () => _openPreventiveStages(context)
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'movement'
+                        ? () => _openMovementRoute(context)
                         : () => _showPreviewMessage(
                             context,
                             checklistTypesInDisplayOrder[index],
@@ -240,9 +246,18 @@ class ChecklistTypesPage extends StatelessWidget {
   void _openPreventiveStages(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PreventiveStagesPage(
+        builder: (_) => PreventiveStagesPage(api: api, session: session),
+      ),
+    );
+  }
+
+  void _openMovementRoute(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServicesPage(
           api: api,
           session: session,
+          serviceTypeFilter: 'movement',
         ),
       ),
     );

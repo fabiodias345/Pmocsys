@@ -261,9 +261,10 @@ function renderRouteTable(orders) {
     const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
     const selectedTask = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
     const countFor = (types, source = today) => new Set(source.filter((order) => types.includes(order.serviceType)).map((order) => String(order.fuel || order.equipmentId || order.id))).size;
-    const automaticAllocation = [[countFor(['filter_cleaning']), 'limpezas de filtros'], [countFor(['hygienization', 'condenser_cleaning']), 'higieniza&ccedil;&otilde;es'], [countFor(['corrective']), 'corretivas']].filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(' + ') || 'Sem servi&ccedil;os';
-    const allocationLabel = showManualControls ? (selectedTask === 'filter' ? `${countFor(['filter_cleaning'])} limpezas de filtros` : selectedTask === 'corrective' ? `${countFor(['corrective'])} corretivas` : selectedTask === 'hygienization' ? `${countFor(['hygienization', 'condenser_cleaning'])} higieniza&ccedil;&otilde;es` : 'Equipe sem tarefa') : automaticAllocation;
-    const routeFuelCount = countFor(['filter_cleaning', 'hygienization', 'condenser_cleaning', 'corrective'], routeOrders);
+    const correctiveTypes = ['corrective', 'movement'];
+    const automaticAllocation = [[countFor(['filter_cleaning']), 'limpezas de filtros'], [countFor(['hygienization', 'condenser_cleaning']), 'higieniza&ccedil;&otilde;es'], [countFor(correctiveTypes), 'corretivas']].filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(' + ') || 'Sem servi&ccedil;os';
+    const allocationLabel = showManualControls ? (selectedTask === 'filter' ? `${countFor(['filter_cleaning'])} limpezas de filtros` : selectedTask === 'corrective' ? `${countFor(correctiveTypes)} corretivas` : selectedTask === 'hygienization' ? `${countFor(['hygienization', 'condenser_cleaning'])} higieniza&ccedil;&otilde;es` : 'Equipe sem tarefa') : automaticAllocation;
+    const routeFuelCount = countFor(['filter_cleaning', 'hygienization', 'condenser_cleaning', ...correctiveTypes], routeOrders);
     const route = routeOrders.length
       ? `<button class="route-expand" type="button" data-toggle-team="${team.id}" aria-expanded="false">Ver servi&ccedil;os <span>${routeFuelCount}</span></button>`
       : '<span class="route-empty">Nenhum servi&ccedil;o<br><small>Agenda livre para esta equipe.</small></span>';

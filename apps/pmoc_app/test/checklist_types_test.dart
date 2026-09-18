@@ -23,6 +23,10 @@ void main() {
     expect(checklistRouteFilter('PREVENTIVA'), 'preventive');
   });
 
+  test('botao MOVIMENTAÇÃO abre a rota de movimentações', () {
+    expect(checklistRouteFilter('MOVIMENTAÇÃO'), 'movement');
+  });
+
   testWidgets('preventiva oferece etapas independentes', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

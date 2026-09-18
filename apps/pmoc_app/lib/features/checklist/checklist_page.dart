@@ -80,6 +80,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool get _isFilterService =>
       widget.checklist?.serviceType == 'filter_cleaning';
   bool get _isDuctService => widget.checklist?.serviceType == 'duct';
+  bool get _isMovementService => widget.checklist?.serviceType == 'movement';
   bool get _isPreventiveService =>
       widget.checklist?.serviceType == 'hygienization' ||
       widget.checklist?.serviceType == 'condenser_cleaning';
@@ -107,6 +108,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       'hygienization' => 'Higienização',
       'condenser_cleaning' => 'Limpeza de condensadora',
       'corrective' => 'Manutenção corretiva',
+      'movement' => 'Movimentação',
       _ => 'Checklist PMOC',
     };
   }
@@ -1087,7 +1089,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
     final value = _textAnswers[field.id];
     return SegmentedButton<String>(
       segments: [
-        for (final status in filterServiceStatusOptions)
+        for (final status in _choiceOptionsFor(field))
           ButtonSegment(value: status, label: Text(status)),
       ],
       selected: {if (value != null) value},
@@ -1098,6 +1100,16 @@ class _ChecklistPageState extends State<ChecklistPage> {
         }
       },
     );
+  }
+
+  List<String> _choiceOptionsFor(ChecklistField field) {
+    if (_isMovementService && field.label == 'Tipo de movimentação') {
+      return const ['Instalação', 'Retirada', 'Transferência'];
+    }
+    if (_isMovementService && field.label == 'Estado do equipamento') {
+      return const ['Operacional', 'Com Defeito', 'Para Manutenção'];
+    }
+    return filterServiceStatusOptions;
   }
 
   Widget _photoCapture(ChecklistField field) {

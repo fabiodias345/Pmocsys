@@ -1,4 +1,7 @@
 (() => {
+  const requestModal = document.querySelector('#modal');
+  if (requestModal) requestModal.onclick = null;
+
   const equipmentInput = document.querySelector('input[name="equipmentIdentifier"]');
   const serviceType = document.querySelector('select[name="serviceType"]');
   const description = document.querySelector('textarea[name="serviceDescription"]');
