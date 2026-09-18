@@ -114,6 +114,37 @@ async function saveAgendaStandard(user, teamId, body) {
   }
 }
 
+async function saveAgendaStandards(user, body) {
+  if (!admin(user)) throw Object.assign(new Error('forbidden'), { status: 403 });
+  const teams = (await listTeams(user)).rows;
+  const current = teams[0] || {};
+  const filterCleaning = body.filterCleaning === undefined ? Number(current.filterCleaning ?? DEFAULT_AGENDA_STANDARD.filterCleaning) : Number(body.filterCleaning);
+  const hygienization = body.hygienization === undefined ? Number(current.hygienization ?? DEFAULT_AGENDA_STANDARD.hygienization) : Number(body.hygienization);
+  if (!Number.isInteger(filterCleaning) || filterCleaning < 0 || !Number.isInteger(hygienization) || hygienization < 0) {
+    throw Object.assign(new Error('invalid_agenda_standard'), { status: 400 });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const team of teams) {
+      const previousValues = { filterCleaning: Number(team.filterCleaning), hygienization: Number(team.hygienization) };
+      await client.query(`INSERT INTO team_agenda_standards (company_id, team_id, filter_cleaning, hygienization, updated_by)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (company_id, team_id) DO UPDATE SET filter_cleaning = EXCLUDED.filter_cleaning,
+          hygienization = EXCLUDED.hygienization, updated_by = EXCLUDED.updated_by, updated_at = now()`, [user.companyId, team.id, filterCleaning, hygienization, user.userId]);
+      await client.query(`INSERT INTO team_agenda_standards_history (company_id, team_id, previous_values, new_values, changed_by)
+        VALUES ($1, $2, $3::jsonb, $4::jsonb, $5)`, [user.companyId, team.id, JSON.stringify(previousValues), JSON.stringify({ filterCleaning, hygienization }), user.userId]);
+    }
+    await client.query('COMMIT');
+    return { filterCleaning, hygienization, updatedTeams: teams.length };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function listSpecialWindows(user, date) {
   const scope = generalAdmin(user) ? '' : ' AND w.establishment_id = $3';
   const params = [user.companyId, date];
@@ -324,6 +355,11 @@ async function handleAgenda(request, response, user, url) {
     // --- Geração e consulta da agenda ---
     if (request.method === 'GET' && url.pathname === '/agenda/standards') {
       return json(response, 200, { standards: await listAgendaStandards(user) }, request);
+    }
+    if (request.method === 'PUT' && url.pathname === '/agenda/standards') {
+      const body = await readBody(request);
+      const standard = await saveAgendaStandards(user, body);
+      return json(response, 200, { standard }, request);
     }
     const agendaStandardMatch = url.pathname.match(/^\/agenda\/standards\/(\d+)$/);
     if (request.method === 'PUT' && agendaStandardMatch) {

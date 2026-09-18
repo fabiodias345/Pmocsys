@@ -119,8 +119,8 @@ async function loadAgenda() {
       canConfigureOperations ? request('/agenda/standards').catch(() => ({ standards: [] })) : Promise.resolve({ standards: [] }),
     ]);
     agendaStandards = standards.standards || [];
-    const standardsByTeam = new Map(agendaStandards.map((standard) => [String(standard.teamId), standard]));
-    allTeams = (agenda.teams || []).map((team) => ({ ...team, ...standardsByTeam.get(String(team.id)) }));
+    const globalStandard = agendaStandards[0] || {};
+    allTeams = (agenda.teams || []).map((team) => ({ ...team, ...globalStandard }));
     dailyOperations = agenda.operations || [];
     const orders = agenda.orders || [];
     currentOrders = orders;
@@ -418,7 +418,7 @@ function renderAutomaticPlan() {
   panel.innerHTML = `<span class="automatic-summary"><b>${allTeams.length} equipes distribuídas</b><small>pelos padrões vigentes</small></span>`;
 }
 
-function renderAgendaStandards() {
+function renderAgendaStandardsLegacy() {
   const panel = document.querySelector('#agenda-standards-panel');
   const list = document.querySelector('#agenda-standards-list');
   if (!panel || !list) return;
@@ -430,7 +430,7 @@ function renderAgendaStandards() {
   </article>`).join('') || '<p class="agenda-note">Nenhuma equipe disponível para este administrador.</p>';
 }
 
-async function saveAgendaStandard(teamId) {
+async function saveAgendaStandardLegacy(teamId) {
   const filterCleaning = Number(document.querySelector(`[data-standard-filter="${teamId}"]`)?.value);
   const hygienization = Number(document.querySelector(`[data-standard-hygiene="${teamId}"]`)?.value);
   const result = await request(`/agenda/standards/${teamId}`, { method: 'PUT', body: JSON.stringify({ filterCleaning, hygienization }) });
@@ -440,6 +440,24 @@ async function saveAgendaStandard(teamId) {
   renderAutomaticPlan();
   renderAgendaStandards();
   announce('Novo padrão salvo. O modo automático já usará este valor nas próximas gerações.');
+}
+
+function renderAgendaStandards() {
+  const panel = document.querySelector('#agenda-standards-panel');
+  const list = document.querySelector('#agenda-standards-list');
+  if (!panel || !list) return;
+  const standard = agendaStandards[0] || { filterCleaning: 30, hygienization: 5 };
+  list.innerHTML = `<article class="agenda-standard agenda-standard-global"><div><strong>PadrÃ£o geral da agenda</strong><small>Aplicado a todas as equipes visÃ­veis para este administrador.</small></div><label>Filtros/dia<input data-global-standard-filter type="number" min="0" step="1" value="${standard.filterCleaning}"></label><label>HigienizaÃ§Ã£o/dia<input data-global-standard-hygiene type="number" min="0" step="1" value="${standard.hygienization}"></label><button class="primary" type="button" data-save-standard>Salvar padrÃ£o</button></article>`;
+}
+
+async function saveAgendaStandard() {
+  const filterCleaning = Number(document.querySelector('[data-global-standard-filter]')?.value);
+  const hygienization = Number(document.querySelector('[data-global-standard-hygiene]')?.value);
+  const result = await request('/agenda/standards', { method: 'PUT', body: JSON.stringify({ filterCleaning, hygienization }) });
+  agendaStandards = agendaStandards.map((standard) => ({ ...standard, ...result.standard }));
+  allTeams = allTeams.map((team) => ({ ...team, ...result.standard }));
+  renderAgendaStandards();
+  announce('Novo padrÃ£o salvo. O modo automÃ¡tico jÃ¡ usarÃ¡ este valor nas prÃ³ximas geraÃ§Ãµes.');
 }
 
 function renderManualPlan() {
@@ -468,7 +486,8 @@ function setScheduleMode(mode) {
   scheduleMode = mode;
   document.querySelector('#automatic-mode').className = mode === 'automatic' ? 'primary' : 'secondary';
   document.querySelector('#manual-mode').className = mode === 'manual' ? 'primary' : 'secondary';
-  document.querySelector('#automatic-plan').hidden = mode !== 'automatic';
+  const automaticPlan = document.querySelector('#automatic-plan');
+  if (automaticPlan) automaticPlan.hidden = mode !== 'automatic';
   document.querySelector('#manual-plan').hidden = mode !== 'manual';
   renderRouteTable(currentOrders);
 }

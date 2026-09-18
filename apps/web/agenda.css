@@ -152,3 +152,17 @@
 @media(max-width:900px){.page-head .weather-mini{min-width:0}.page-title-group{gap:12px}}
 @media(max-width:900px){.manual-plan{grid-template-columns:1fr}.generation-panel{align-items:flex-start}.agenda-standard{grid-template-columns:1fr 1fr}.agenda-standard>div{grid-column:1/-1}}
 @media(max-width:900px){.route-panel{padding:16px 12px}.route-header{display:block}.route-legend{margin-top:12px}}
+
+/* Agenda operacional: leitura confortável e padrões globais. */
+.route-table{font-size:15px}
+.route-table th{font-size:13px;font-weight:700}
+.route-table td{padding:12px 10px}
+.route-team strong{font-size:15px}
+.route-location,.route-allocation,.route-situation{font-size:14px}
+.route-select{font-size:14px;padding:10px 11px}
+.route-progress small{font-size:12px}
+.route-details-head strong{font-size:15px}
+.route-details-head input{font-size:14px}
+.agenda-standard-global{grid-template-columns:minmax(260px,1fr) 160px 180px auto}
+.agenda-standard-global strong{font-size:16px}
+.agenda-standard-global small{font-size:13px}

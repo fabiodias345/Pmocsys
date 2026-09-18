@@ -27,3 +27,10 @@ test('agenda resume cada equipe e deixa os serviÃ§os em uma Ã¡rea expansÃ­
   assert.match(script, /data-team-search/);
   assert.match(script, /route-order-list/);
 });
+
+test('modo manual libera os controles e padrÃµes usam um valor global', () => {
+  assert.match(script, /const automaticPlan = document\.querySelector\('#automatic-plan'\)/);
+  assert.match(script, /request\('\/agenda\/standards',\s*\{ method: 'PUT'/);
+  assert.match(script, /data-global-standard-filter/);
+  assert.match(script, /data-global-standard-hygiene/);
+});
