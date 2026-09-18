@@ -463,6 +463,14 @@ async function saveAgendaStandard() {
   announce('Novo padrÃ£o salvo. O modo automÃ¡tico jÃ¡ usarÃ¡ este valor nas prÃ³ximas geraÃ§Ãµes.');
 }
 
+function renderAgendaStandards() {
+  const panel = document.querySelector('#agenda-standards-panel');
+  const list = document.querySelector('#agenda-standards-list');
+  if (!panel || !list) return;
+  const standard = agendaStandards[0] || { filterCleaning: 30, hygienization: 5 };
+  list.innerHTML = `<article class="agenda-standard agenda-standard-global"><div><strong>Padr&atilde;o geral da agenda</strong><small>Aplicado a todas as equipes vis&iacute;veis para este administrador.</small></div><label>Filtros/dia<input data-global-standard-filter type="number" min="0" step="1" value="${standard.filterCleaning}"></label><label>Higieniza&ccedil;&atilde;o/dia<input data-global-standard-hygiene type="number" min="0" step="1" value="${standard.hygienization}"></label><button class="primary" type="button" data-save-standard>Salvar padr&atilde;o</button></article>`;
+}
+
 function renderManualPlan() {
   const panel = document.querySelector('#manual-plan');
   if (!panel || scheduleMode !== 'manual') return;

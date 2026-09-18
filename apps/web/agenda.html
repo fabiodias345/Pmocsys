@@ -17,7 +17,7 @@
   <button class="secondary adjust-standards" id="adjust-standards" type="button">Ajustar padrões</button>
   <div id="manual-plan" class="manual-plan" hidden></div>
 </section>
-<section id="agenda-standards-panel" class="agenda-standards-panel" hidden><div class="table-title"><div><h2>Padrões de capacidade</h2><span>Os valores salvos permanecem e passam a ser usados pelo planejamento automático.</span></div></div><div id="agenda-standards-list" class="agenda-standards-list"></div></section>
+<section id="agenda-standards-panel" class="agenda-standards-panel" hidden><div class="table-title"><div><h2>Padr&otilde;es de capacidade</h2><span>Os valores salvos valem para as pr&oacute;ximas gera&ccedil;&otilde;es da agenda. Servi&ccedil;os j&aacute; criados n&atilde;o s&atilde;o alterados.</span></div></div><div id="agenda-standards-list" class="agenda-standards-list"></div></section>
 <section id="special-window-panel" class="team-modes" hidden><span class="team-modes-title">Atendimento especial por janela de disponibilidade<small>Use para setores com horário restrito, como o Centro Cirúrgico. Cada máquina pode ser dividida entre equipes.</small></span><form id="special-window-form" class="special-window-form"><label>Unidade<select id="special-establishment" required></select></label><label>Início<input id="special-start" type="time" value="04:00" required></label><label>Fim<input id="special-end" type="time" value="07:00" required></label><label class="wide">Motivo<input id="special-reason" value="Sala cirúrgica disponível fora do horário normal" required></label><div id="special-items" class="special-items"></div><button class="secondary" id="add-special-item" type="button">+ Máquina</button><button class="primary" type="submit">Reservar atendimento</button></form><ul id="special-window-list" class="special-window-list"></ul></section>
 <div id="non-working-panel" class="team-modes" hidden>
   <span class="team-modes-title">Dias não úteis (feriados + bloqueios manuais)</span>
@@ -31,5 +31,5 @@
   <div class="table-wrap"><table><thead><tr><th>FUEL</th><th>ESTABELECIMENTO</th><th>SETOR</th><th>LOCAL</th><th>CRITICIDADE</th><th>AÇÃO</th></tr></thead><tbody id="classification-list"><tr class="empty-row"><td colspan="6"><div class="empty-state"><strong>Nenhuma pendência</strong><span>Todas as máquinas já possuem criticidade definida.</span></div></td></tr></tbody></table></div>
 </section>
 </main>
-<script src="./agenda.js?v=22"></script>
+<script src="./agenda.js?v=23"></script>
 <script src="./access.js?v=8"></script></body></html>
