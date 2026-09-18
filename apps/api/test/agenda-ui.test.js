@@ -64,6 +64,7 @@ test('modo automÃ¡tico esconde tarefa e etapa e mostra a alocaÃ§Ã£o real',
   assert.match(script, /const showManualControls = scheduleMode === 'manual';/);
   assert.match(script, /showManualControls \? '<th>Tarefa da higieniza&ccedil;&atilde;o<\/th><th>Etapa da higieniza&ccedil;&atilde;o<\/th>' : ''/);
   assert.match(script, /automaticAllocation/);
-  assert.match(script, /const hygieneEquipmentIds = new Set\(today\.filter\(/);
-  assert.match(script, /\[hygieneEquipmentIds\.size, 'higieniza&ccedil;&otilde;es'\]/);
+  assert.match(script, /const countFor = \(types, source = today\) => new Set\(source\.filter\(/);
+  assert.match(script, /String\(order\.fuel \|\| order\.equipmentId \|\| order\.id\)/);
+  assert.match(script, /const standardValues = \{ filterCleaning: globalStandard\.filterCleaning, hygienization: globalStandard\.hygienization \}/);
 });
