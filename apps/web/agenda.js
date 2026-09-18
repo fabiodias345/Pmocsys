@@ -260,7 +260,8 @@ function renderRouteTable(orders) {
     const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
     const selectedTask = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
     const countFor = (types) => today.filter((order) => types.includes(order.serviceType)).length;
-    const automaticAllocation = [[countFor(['filter_cleaning']), 'limpezas de filtros'], [countFor(['hygienization', 'condenser_cleaning']), 'higieniza&ccedil;&otilde;es'], [countFor(['corrective']), 'corretivas']].filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(' + ') || 'Sem servi&ccedil;os';
+    const hygieneEquipmentIds = new Set(today.filter((order) => ['hygienization', 'condenser_cleaning'].includes(order.serviceType) && order.equipmentId != null).map((order) => String(order.equipmentId)));
+    const automaticAllocation = [[countFor(['filter_cleaning']), 'limpezas de filtros'], [hygieneEquipmentIds.size, 'higieniza&ccedil;&otilde;es'], [countFor(['corrective']), 'corretivas']].filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(' + ') || 'Sem servi&ccedil;os';
     const allocationLabel = showManualControls ? (selectedTask === 'filter' ? `${countFor(['filter_cleaning'])} limpezas de filtros` : selectedTask === 'corrective' ? `${countFor(['corrective'])} corretivas` : selectedTask === 'hygienization' ? `${countFor(['hygienization', 'condenser_cleaning'])} higieniza&ccedil;&otilde;es` : 'Equipe sem tarefa') : automaticAllocation;
     const route = routeOrders.length
       ? `<button class="route-expand" type="button" data-toggle-team="${team.id}" aria-expanded="false">Ver servi&ccedil;os <span>${routeOrders.length}</span></button>`
