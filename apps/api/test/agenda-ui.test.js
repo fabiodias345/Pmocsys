@@ -17,8 +17,8 @@ test('manual mostra a etapa da preventiva somente para higienização', () => {
 test('agenda usa o roteiro compacto em tabela com tarefa e etapa da preventiva', () => {
   assert.match(script, /function renderRouteTable\(orders\)/);
   assert.match(script, /class="route-table"/);
-  assert.match(script, /Tarefa da preventiva/);
-  assert.match(script, /Etapa da preventiva/);
+  assert.match(script, /Tarefa da higieniza(?:Ã§Ã£o|&ccedil;&atilde;o)/);
+  assert.match(script, /Etapa da higieniza(?:Ã§Ã£o|&ccedil;&atilde;o)/);
 });
 
 test('agenda resume cada equipe e deixa os serviÃ§os em uma Ã¡rea expansÃ­vel', () => {
@@ -38,7 +38,7 @@ test('modo manual libera os controles e padrÃµes usam um valor global', () => 
 test('roteiro mostra somente a quantidade da tarefa da equipe', () => {
   assert.match(script, /allocationLabel/);
   assert.match(script, /limpezas de filtros/);
-  assert.match(script, /preventivas/);
+  assert.match(script, /higieniza(?:Ã§Ãµes|&ccedil;&otilde;es)/);
   assert.match(script, /corretivas/);
 });
 
