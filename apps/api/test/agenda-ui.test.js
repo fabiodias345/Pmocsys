@@ -59,3 +59,9 @@ test('linha do serviÃ§o exibe QR, local e status sem duraÃ§Ã£o', () => {
   assert.match(script, /order\.location/);
   assert.match(script, /const label = serviceLabels\[order\.serviceType\]/);
 });
+
+test('modo automÃ¡tico esconde tarefa e etapa e mostra a alocaÃ§Ã£o real', () => {
+  assert.match(script, /const showManualControls = scheduleMode === 'manual';/);
+  assert.match(script, /showManualControls \? '<th>Tarefa da higieniza&ccedil;&atilde;o<\/th><th>Etapa da higieniza&ccedil;&atilde;o<\/th>' : ''/);
+  assert.match(script, /automaticAllocation/);
+});
