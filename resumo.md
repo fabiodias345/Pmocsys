@@ -1,6 +1,6 @@
 # PMOCSYS &mdash; Resumo do projeto
 
-> Referência atual: [PRD de 06/09/2026](prd.md), incluindo equipes/certificações,
+> Referência atual: [PRD de 19/09/2026](prd.md), incluindo equipes/certificações,
 > perfis administrativos, clima e preços. Preços não equivalem a faturamento completo.
 > Contagem da frota e disponibilidade do banco abaixo são registros anteriores,
 > não verificações ao vivo. Limites de homologação constam no PRD.
@@ -10,13 +10,15 @@
 - Projeto: `D:\Desenvolver\Ar_Condicionado`
 - GitHub: `https://github.com/fabiodias345/Pmocsys`
 
-## Estado atual
+## Estado atual (19/09/2026)
 
 - Funda&ccedil;&atilde;o do projeto, dom&iacute;nio inicial e autentica&ccedil;&atilde;o conclu&iacute;dos.
 - PostgreSQL local ativo em `localhost:5434`.
 - Login conectado &agrave; API e painel inicial dispon&iacute;vel.
 - Cadastro de equipamentos implementado, com 877 equipamentos cadastrados.
-- Ordens de servi&ccedil;o corretivas, agenda operacional e cadastro da contratada implementados.
+- Ordens de serviço corretivas e especializadas (duto, exaustão, cortina de ar,
+  pressão, qualidade do ar e movimentação), agenda operacional e cadastro da contratada
+  implementados.
 - Cadastro da empresa inclui contrato, respons&aacute;vel t&eacute;cnico e engenheiro assinante do PMOC.
 
 ## Agenda operacional
@@ -35,4 +37,7 @@
 
 - Configurar a chave da IA para leitura assistida da solicita&ccedil;&atilde;o de servi&ccedil;o.
 - Cadastrar t&eacute;cnicos nas equipes.
-- Fase APK em andamento: login do t&eacute;cnico, rota do dia, checklist din&acirc;mico com foto e sincroniza&ccedil;&atilde;o com o ledger implementados; falta QR Code, GPS e assinatura antes da conclus&atilde;o.
+- Fase APK em andamento: login do técnico, rota do dia, checklist dinâmico, fotos,
+  GPS, assinatura quando aplicável, leitura e conferência de QR Code e sincronização
+  com o ledger implementados; falta homologação em aparelho real. Para qualidade do ar,
+  o APK também pode criar um link seguro para o laboratório.

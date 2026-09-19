@@ -1,7 +1,8 @@
 # ADR 0007: Agenda operacional (gerador di&aacute;rio de limpeza)
 
-> Atualização em 06/09/2026: migração 018 e API ampliam `service_orders` para
-> corretiva, duto, exaustão, pressão, qualidade do ar e movimentação. A exclusividade
+> Atualização em 19/09/2026: a API amplia `service_orders` para
+> corretiva, duto, exaustão, cortina de ar, pressão, qualidade do ar e movimentação.
+> A exclusividade
 > corretiva abaixo é histórica. Preventivas seguem em `agenda_services`.
 > Preços não constituem faturamento completo; ver [PRD](../../prd.md).
 
@@ -15,7 +16,7 @@ filtros, higienização e corretivas no AEHU, com apoio eventual ao HU.
 
 A limpeza anual da condensadora é um serviço preventivo independente, em visita
 separada da higienização da evaporadora. Chuva bloqueia somente essa visita externa.
-Dutos, movimentação e exaustão seguem como O.S.; pressão e QAI não entram no
+Dutos, movimentação, exaustão, cortina de ar, pressão e QAI seguem como O.S. e não entram no
 planejador automático desta fase.
 - Data: 2026-09-03
 
@@ -63,10 +64,16 @@ Equipamentos sem criticidade s&atilde;o tratados como BAIXA na agenda (higieniza
 - `teams`: equipe, estabelecimento, capacidade e papel (`general`, `filter`, `hygienization`, `corrective`).
 - `agenda_services`: servi&ccedil;os preventivos, com equipe, situa&ccedil;&atilde;o e datas de execu&ccedil;&atilde;o.
 - `agenda_alerts`: alertas de apoio entre estabelecimentos.
-- `service_orders`: exclusivamente para manuten&ccedil;&atilde;o corretiva.
-- Gatilho de prioridade corretiva (`corrective-trigger.js`): ao cadastrar uma O.S. corretiva (`POST /service-orders` com `serviceType: 'corrective'`), ela &eacute; atribu&iacute;da &agrave; equipe `corrective` do estabelecimento (preenche `team_name`) e as higieniza&ccedil;&otilde;es preventivas abertas dessa equipe s&atilde;o canceladas **na hora** (ficam `planned` sem equipe no pr&oacute;ximo dia &uacute;til, voltando &agrave; fila de reserva) — sem esperar regenerar a agenda. Quando a &uacute;ltima corretiva fecha, a equipe volta a ser eleg&iacute;vel na pr&oacute;xima gera&ccedil;&atilde;o.
+- `service_orders`: solicitações corretivas e serviços operacionais especializados;
+  o tipo é preservado e o administrador escolhe a equipe no cadastro.
+- O administrador escolhe a equipe no cadastro da O.S.; o tipo `corrective` não
+  dispara mais uma atribuição automática à Equipe 3. O roteamento preserva o tipo
+  informado e o checklist correspondente. Preventivas já abertas não são
+  redistribuídas por uma nova O.S. sem uma decisão explícita na agenda.
 
 ## Consequ&ecirc;ncias
 
 - A agenda cria base audit&aacute;vel para o faturamento por servi&ccedil;o conclu&iacute;do.
-- O APK complementar&aacute; a execu&ccedil;&atilde;o com QR Code, fotos, checklist e assinatura.
+- O APK complementa a execu&ccedil;&atilde;o com leitura de QR Code, fotos, GPS,
+  checklist e assinatura quando aplicável. A homologação em aparelho real continua
+  pendente.

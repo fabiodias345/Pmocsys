@@ -7,8 +7,8 @@ test('agenda inclui movimentacoes de ordens e preserva o tipo da OS', () => {
   const serviceOrders = fs.readFileSync('apps/api/src/service-orders.js', 'utf8');
 
   assert.equal((scheduler.match(/o\.service_type = 'movement'/g) || []).length, 2);
-  assert.equal((scheduler.match(/o\.service_type AS "serviceType"/g) || []).length, 2);
-  assert.match(scheduler, /o\.service_type IN \('corrective', 'movement'\)/);
+  assert.equal((scheduler.match(/o\.service_type AS "serviceType"/g) || []).length, 4);
+  assert.match(scheduler, /o\.service_type IN \('corrective', 'exhaust', 'air_quality', 'air_curtain', 'movement'\)/);
   assert.match(scheduler, /UPDATE service_orders o[\s\S]+SET status = 'completed'/);
   assert.match(serviceOrders, /o\.service_type/);
 });

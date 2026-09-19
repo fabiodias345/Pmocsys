@@ -9,16 +9,22 @@ Sistema de gestão de climatização/PMOC hospitalar, independente do legado App
 - [Resumo operacional](resumo.md): acompanhamento.
 - [Decisões arquiteturais](docs/adr/): histórico.
 - [Regras da agenda](docs/regras-agenda-operacional.md): planejamento e equipes.
+- [Estado atual](docs/estado-atual.md): entregas, pendências e verificações.
 
-## Estado atual
+## Estado atual (19/09/2026)
 
 Interface web e API para autenticação, frota HU/HE, contratada, agenda preventiva,
-equipes, usuários administrativos, ordens e preços de serviços. Agenda com reserva
-mensal, modos diários, bloqueios de calendário, redistribuição e clima informativo.
+equipes, usuários administrativos, ordens e preços de serviços. A agenda possui
+reserva mensal, modos diários, bloqueios de calendário, redistribuição e clima
+informativo. As O.S. aceitam corretiva, duto, exaustão, cortina de ar, pressão,
+qualidade do ar e movimentação, com equipe escolhida manualmente pelo administrador.
 Leitura assistida por IA depende de configuração e homologação externa.
 
-APK, evidências obrigatórias, emissão de PMOC e faturamento completo permanecem pendentes.
-O PRD registra limites de implementação/homologação; a Fase 0 já foi superada.
+O APK já executa checklists dinâmicos, fotos, GPS, assinatura quando aplicável,
+leitura e conferência de QR Code e sincronização idempotente; emissão de PMOC e
+faturamento completo permanecem pendentes. Qualidade do ar já possui geração de link seguro para
+laboratório, mas o retorno laboratorial e a homologação ponta a ponta ainda não estão
+concluídos. O PRD registra os limites de implementação e homologação.
 
 ## Estrutura
 

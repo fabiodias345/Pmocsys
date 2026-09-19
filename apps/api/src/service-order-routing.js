@@ -5,6 +5,7 @@ const ROUTING = {
   exhaust: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
   pressure: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
   air_quality: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
+  air_curtain: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
   movement: { hu: ['filter', 'hygienization'], aehu: ['general'] },
 };
 
@@ -37,4 +38,29 @@ async function routeOperationalOrder({ companyId, serviceOrderId, establishmentI
   return { assigned: true, teamId: team.id, teamName: team.name, capacityUsed: load, capacity: Number(team.capacity), dispatchStatus };
 }
 
-module.exports = { routeOperationalOrder };
+async function routeUnassignedOperationalOrders(companyId) {
+  const orders = (await pool.query(`
+    SELECT o.id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.service_type, o.priority
+    FROM service_orders o
+    LEFT JOIN establishments e ON e.id = o.establishment_id
+    LEFT JOIN units u ON u.id = o.unit_id
+    LEFT JOIN clients c ON c.id = u.client_id
+    WHERE (e.company_id = $1 OR c.company_id = $1)
+      AND team_id IS NULL
+      AND service_type IN ('exhaust', 'air_quality', 'air_curtain')
+      AND status IN ('planned', 'scheduled')
+    ORDER BY id
+  `, [companyId])).rows;
+  for (const order of orders) {
+    await routeOperationalOrder({
+      companyId,
+      serviceOrderId: order.id,
+      establishmentId: order.establishment_id,
+      serviceType: order.service_type,
+      priority: order.priority,
+    });
+  }
+  return orders.length;
+}
+
+module.exports = { routeOperationalOrder, routeUnassignedOperationalOrders };

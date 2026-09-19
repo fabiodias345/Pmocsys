@@ -27,6 +27,22 @@ void main() {
     expect(checklistRouteFilter('MOVIMENTAÇÃO'), 'movement');
   });
 
+  test('botao PRESSAO abre a rota de pressao', () {
+    expect(checklistRouteFilter('PRESSÃO'), 'pressure');
+  });
+
+  test('botao QUALIDADE DO AR abre a rota QAI', () {
+    expect(checklistRouteFilter('QUALIDADE DO AR'), 'air_quality');
+  });
+
+  test('botao EXAUSTAO abre a rota de exaustao', () {
+    expect(checklistRouteFilter('EXAUSTÃO'), 'exhaust');
+  });
+
+  test('botao CORTINA DE AR abre a rota de cortina de ar', () {
+    expect(checklistRouteFilter('CORTINA DE AR'), 'air_curtain');
+  });
+
   testWidgets('preventiva oferece etapas independentes', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

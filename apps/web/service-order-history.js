@@ -7,6 +7,11 @@
   const description = document.querySelector('textarea[name="serviceDescription"]');
   const form = document.querySelector('#order-form');
   if (!equipmentInput || !serviceType || !form) return;
+  for (const [value, label] of [['air_curtain', 'Cortina de ar']]) {
+    if (!serviceType.querySelector(`option[value="${value}"]`)) {
+      serviceType.append(new Option(label, value));
+    }
+  }
 
   let equipmentCache = null;
   let currentHistory = [];

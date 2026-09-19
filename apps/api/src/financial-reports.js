@@ -2,7 +2,7 @@ const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
 const { financialAdmin } = require('./access');
 
-const SERVICE_ORDER_TYPES = ['corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'movement'];
+const SERVICE_ORDER_TYPES = ['corrective', 'duct', 'exhaust', 'air_curtain', 'pressure', 'air_quality', 'movement'];
 const SERVICE_TYPES = ['filter_cleaning', 'hygienization', 'condenser_cleaning', ...SERVICE_ORDER_TYPES];
 const SERVICE_LABELS = {
   filter_cleaning: 'Limpeza de filtros',

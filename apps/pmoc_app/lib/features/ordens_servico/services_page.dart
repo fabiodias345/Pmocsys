@@ -18,6 +18,7 @@ String serviceTypeLabel(String type) {
     'exhaust' => 'Exaustão',
     'pressure' => 'Pressão',
     'air_quality' => 'Qualidade do ar',
+    'air_curtain' => 'Cortina de ar',
     'movement' => 'Movimentação',
     _ => type.isEmpty ? 'Serviço' : type,
   };
@@ -494,7 +495,7 @@ class RealServiceDetailPage extends StatelessWidget {
       MaterialPageRoute<String>(builder: (_) => const _QrScannerPage()),
     );
     if (!context.mounted || scannedQr == null) return;
-    if (scannedQr.trim().toLowerCase() != expectedQr.toLowerCase()) {
+    if (normalizeQr(scannedQr) != normalizeQr(expectedQr)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('QR Code não confere com a máquina da rota.'),

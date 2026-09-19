@@ -191,6 +191,11 @@ class DayRoute {
     for (final checklist in checklists) {
       if (checklist.serviceType == serviceType) return checklist;
     }
+    if (serviceType == 'exhaust' || serviceType == 'air_curtain') {
+      for (final checklist in checklists) {
+        if (checklist.serviceType == 'corrective') return checklist;
+      }
+    }
     return null;
   }
 }
@@ -331,6 +336,31 @@ class ApiClient {
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return SyncResult.fromJson(payload);
+  }
+
+  Future<String> createAirQualityLabLink({
+    required String token,
+    required int orderId,
+    required int equipmentId,
+    String? sampleId,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/air-quality/lab-link'),
+      headers: _headers(token, json: true),
+      body: jsonEncode({
+        'orderId': orderId,
+        'equipmentId': equipmentId,
+        if (sampleId != null && sampleId.trim().isNotEmpty)
+          'sampleId': sampleId.trim(),
+      }),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw ApiException(_messageFor(payload));
+    }
+    return (payload['labUrl'] as String?) ??
+        (payload['uploadUrl'] as String?) ??
+        '';
   }
 
   Future<RobotEvidenceSession> createRobotEvidenceSession({

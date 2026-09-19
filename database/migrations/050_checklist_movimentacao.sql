@@ -30,7 +30,7 @@ CROSS JOIN (VALUES
   (4, 'Estado do equipamento', 'status', true, NULL, 'Selecione Operacional, Com Defeito ou Para Manutenção.'),
   (5, 'Acessórios', 'text', false, NULL, 'Liste os acessórios que acompanham o equipamento.'),
   (6, 'Proteção para transporte realizada?', 'yes_no', true, NULL, 'Verifique o acondicionamento do equipamento.'),
-  (7, 'Isolamento necessário no destino?', 'yes_no', true, NULL, 'Verifique a infraestrutura do novo local.'),
+  (7, 'O equipamento pode ser instalado no destino sem realizar isolamento da área?', 'yes_no', true, NULL, 'Responda Não quando for necessário realizar isolamento da área.'),
   (8, 'Metros estimados de isolamento', 'number', false, 'm', 'Informe o quantitativo quando aplicavel.'),
   (9, 'Foto destino', 'photo', true, NULL, 'Registre o local de destino ou instalação.')
 ) AS v(ord, label, field_type, required, unit, help_text)

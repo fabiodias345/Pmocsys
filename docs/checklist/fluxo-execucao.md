@@ -33,21 +33,30 @@ No encerramento, o aplicativo registra:
 - data e hora de término;
 - GPS e demais evidências enviadas para a API.
 
-## Checklists específicos
+## Tipos atendidos
 
 Os campos da seção **Itens do checklist** são carregados da definição ativa da
-API conforme o tipo do serviço. Assim, filtros, preventivas e corretivas
-compartilham a identificação e as evidências, mas mantêm suas próprias
-perguntas técnicas.
-## Regra vigente para ordens de serviÃ§o
+API conforme o tipo do serviço. Assim, filtros, preventivas e O.S. especializadas
+compartilham a identificação e as evidências, mas mantêm suas próprias perguntas
+técnicas.
 
-O Admin deve escolher a equipe responsÃ¡vel antes de salvar qualquer O.S., sem
-equipe prÃ©-selecionada. A regra vale para corretivas, dutos e demais tipos.
+Os tipos de O.S. disponíveis na rota são corretiva, duto, exaustão, cortina de
+ar, pressão, qualidade do ar e movimentação. Para exaustão e cortina de ar, a
+rota pode reutilizar o checklist de manutenção corretiva quando não houver uma
+definição específica.
 
-- A equipe escolhida Ã© gravada na O.S. e enviada ao APK.
-- O tipo do serviÃ§o permanece separado da equipe e define o checklist aberto.
-- Corretiva nÃ£o Ã© mais enviada automaticamente para a Equipe 3.
-- O.S. concluÃ­da sai da fila operacional, mas permanece no histÃ³rico para
-  RelatÃ³rios e PMOC.
-- O patrimÃ´nio/FUEL Ã© lido somente como identificador numÃ©rico da linha
-  PatrimÃ´nio ou FUEL, preservando zeros Ã  esquerda.
+Para qualidade do ar, o aplicativo pode gerar um link seguro para o laboratório
+a partir da ordem. O laudo laboratorial não é recebido pelo APK nesta fase.
+
+## Regra vigente para ordens de serviço
+
+O Admin deve escolher a equipe responsável antes de salvar qualquer O.S., sem
+equipe pré-selecionada. A regra vale para corretivas, dutos e demais tipos.
+
+- A equipe escolhida é gravada na O.S. e enviada ao APK.
+- O tipo do serviço permanece separado da equipe e define o checklist aberto.
+- Corretiva não é mais enviada automaticamente para a Equipe 3.
+- O.S. concluída sai da fila operacional, mas permanece no histórico para
+  Relatórios e PMOC.
+- O patrimônio/FUEL é lido somente como identificador numérico da linha
+  Patrimônio ou FUEL, preservando zeros à esquerda.

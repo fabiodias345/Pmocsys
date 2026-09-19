@@ -95,6 +95,10 @@ String? checklistRouteFilter(String label) => switch (label) {
   'CORRETIVA' => 'corrective',
   'PREVENTIVA' => 'preventive',
   'MOVIMENTAÇÃO' => 'movement',
+  'PRESSÃO' => 'pressure',
+  'QUALIDADE DO AR' => 'air_quality',
+  'EXAUSTÃO' => 'exhaust',
+  'CORTINA DE AR' => 'air_curtain',
   _ => null,
 };
 
@@ -157,6 +161,26 @@ class ChecklistTypesPage extends StatelessWidget {
                               ) ==
                               'movement'
                         ? () => _openMovementRoute(context)
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'pressure'
+                        ? () => _openPressureRoute(context)
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'air_quality'
+                        ? () => _openAirQualityRoute(context)
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'exhaust'
+                        ? () => _openSpecializedRoute(context, 'exhaust')
+                        : checklistRouteFilter(
+                                checklistTypesInDisplayOrder[index].label,
+                              ) ==
+                              'air_curtain'
+                        ? () => _openSpecializedRoute(context, 'air_curtain')
                         : () => _showPreviewMessage(
                             context,
                             checklistTypesInDisplayOrder[index],
@@ -258,6 +282,34 @@ class ChecklistTypesPage extends StatelessWidget {
           api: api,
           session: session,
           serviceTypeFilter: 'movement',
+        ),
+      ),
+    );
+  }
+
+  void _openPressureRoute(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServicesPage(
+          api: api,
+          session: session,
+          serviceTypeFilter: 'pressure',
+        ),
+      ),
+    );
+  }
+
+  void _openAirQualityRoute(BuildContext context) {
+    _openSpecializedRoute(context, 'air_quality');
+  }
+
+  void _openSpecializedRoute(BuildContext context, String serviceType) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServicesPage(
+          api: api,
+          session: session,
+          serviceTypeFilter: serviceType,
         ),
       ),
     );

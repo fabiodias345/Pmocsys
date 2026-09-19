@@ -1,8 +1,20 @@
 # PRD — PMOCSYS
 
-Atualizado em 06/09/2026 a partir do código e dos documentos deste repositório.
+Atualizado em 19/09/2026 a partir do código e dos documentos deste repositório.
 “Implementado” significa presente no código; não significa homologado em produção
 nem confirma que todas as migrações foram aplicadas no banco local.
+
+Este documento descreve o produto que está sendo construído agora: um sistema web
+para administrar a frota e a agenda, uma API para centralizar as regras e um APK
+para registrar a execução em campo. O sistema substitui o fluxo operacional do
+legado, mas não migra nem altera o legado automaticamente.
+
+Use estes estados ao ler as tabelas:
+
+- **Implementado**: existe código e há teste ou evidência local correspondente
+- **Parcial**: existe código, mas falta integração, regra, migração ou homologação
+- **Planejado**: requisito definido, sem entrega funcional nesta versão
+- **Não iniciado**: ainda não há implementação identificável
 
 ## 1. Objetivo e contexto
 
@@ -23,7 +35,7 @@ Esses números não representam uma contagem ao vivo.
 | Administrador geral (`admin`) | Administração técnica, financeira e usuários administrativos |
 | Administrador técnico (`admin_technical`) | Frota, agenda, equipes e ordens; demais acessos conforme a rota |
 | Administrador financeiro (`admin_financial`) | Acesso web financeiro e tabela de preços |
-| Técnico e auxiliar | Cadastro/composição de equipes; execução pelo APK ainda pendente |
+| Técnico e auxiliar | Cadastro/composição de equipes; execução por checklist no APK |
 
 O login web admite os três perfis administrativos. A API deve verificar permissões e
 propriedade dos dados, além de ocultar menus. Preservar separação por empresa e
@@ -34,17 +46,17 @@ estabelecimento em consultas e alterações. A homologação completa por perfil
 | Área | Presente no código | Limite atual |
 |---|---|---|
 | Autenticação | Registro, login, token e restrição do login web | Segurança completa ainda precisa de homologação |
-| Frota | Consulta, inclusão, edição, FUEL, QR cadastral, marca, modelo, série, capacidade, setor e criticidade | Leitura física do QR não implementada |
+| Frota | Consulta, inclusão, edição, FUEL, QR cadastral, marca, modelo, série, capacidade, setor e criticidade | Leitura física do QR funciona no APK; falta homologação em aparelho e operação real |
 | Estabelecimentos | HU/HE, filtros e vínculo com unidade/cliente | Isolamento precisa ser validado em todos os fluxos |
 | Contratada | Empresa, contrato, local de execução e responsáveis técnicos/assinante | Emissão de PMOC assinado pendente |
 | Agenda | Reserva mensal, geração diária, modos, redistribuição, conclusão e limpeza | Conclusão web ainda sem evidências obrigatórias |
 | Equipes | Papéis, capacidade, técnicos, auxiliares, composição e certificações | Rotas individuais de técnicos incompletas; prontidão não bloqueia agenda |
 | Usuários | Listagem e criação de administradores com perfil e contato | Ciclo completo de gestão de contas não demonstrado |
-| Ordens | Cadastro/listagem, solicitante, local, prioridade, atribuição e precificação | Edição, encerramento e despacho completos não demonstrados |
-| IA | Leitura assistida de imagem de solicitação | Depende de configuração e validação externa |
-| Clima | Consulta informativa Open-Meteo, cache e tolerância a falha | Não reprograma nem bloqueia por chuva |
+| Ordens | Cadastro, edição, exclusão, solicitante, local, prioridade, equipe obrigatória, conclusão pelo fluxo de rota e precificação | Homologação completa do ciclo e do despacho ainda pendente |
+| IA | Botão web, colagem de print, envio ao backend e preenchimento para revisão humana | Depende de `DEEPSEEK_API_KEY`, modelo compatível e validação externa |
+| Clima | Consulta Open-Meteo, cache e tolerância a falha | Bloqueia somente a etapa externa da condensadora; não reprograma automaticamente todos os serviços |
 | Pagamentos | Tela de preços e valor estimado da OS | Não liquida pagamentos nem emite cobrança |
-| APK/evidências | Login do técnico, rota do dia, checklist dinâmico com foto e sincronização com o ledger (API `/app/*` + app Flutter) | QR Code, GPS e assinatura pendentes |
+| APK/evidências | Login do técnico, rota do dia, checklist dinâmico, leitura de QR Code, fotos, GPS, assinatura quando aplicável e sincronização com o ledger (API `/app/*` + app Flutter) | Falta homologação em aparelho real; qualidade do ar ainda depende do retorno laboratorial |
 | Relatórios/integrações | Direção de produto documentada | PMOC/PDF final, Meta/WhatsApp e auditoria completa pendentes |
 
 ## 4. Requisitos funcionais
@@ -74,16 +86,18 @@ A conclusão registrada fornece a base para o próximo ciclo.
 
 - Reservar higienizações devidas pelos dias úteis restantes do mês, dentro da capacidade.
 - Gerar a fatia diária sob demanda, priorizando atraso, criticidade e agrupamento por setor.
-- Equipes 1–2/HU: filtro primeiro; higienização excedente no final útil do mês.
-- Equipe 3/HU: higienização. Equipe 4/HU: corretiva; higienização quando livre de corretivas.
-- Equipe 4/AEHU: higienizações mensais primeiro, filtros depois.
+- HU: equipes com papel `filter` executam filtros primeiro; a equipe
+  `hygienization` executa higienizações; a equipe `corrective` pode apoiar a
+  higienização quando não há corretiva aberta no estabelecimento.
+- AEHU/HE: a equipe `general` executa higienizações mensais primeiro e filtros
+  depois. O nome exibido pode ser “Equipe AEHU — Fixa”, não “Equipe 4”.
 - Estimativas atuais: filtro 9,6 minutos e higienização 90 minutos; capacidade padrão
   de 480 minutos por equipe. Configuração individual das durações permanece pendente.
 - Permitir modo diário automático, filtro, higienização ou desativado. O modo é enviado
   na geração, vale para a data selecionada e não é persistido como configuração.
 - Redistribuir tarefas incompatíveis para equipes capazes do estabelecimento; rolar
   excedente para dia útil posterior, preservando o serviço.
-- Excluir fins de semana, datas do calendário automático e bloqueios manuais por empresa.
+- Excluir fins de semana, feriados calculados e bloqueios manuais por empresa.
   Carnaval e Corpus Christi são bloqueios operacionais atuais do código; este PRD
   não estabelece sua classificação jurídica/local.
 - Exibir motivo do bloqueio e rejeitar geração em data indisponível.
@@ -101,25 +115,33 @@ A conclusão registrada fornece a base para o próximo ciclo.
 
 ### RF-05 — Condensadora e condição climática
 
-- A limpeza da condensadora é preventiva, independente e anual, com visita separada.
-- A agenda consulta a previsão Open-Meteo; chuva prevista ou probabilidade igual ou superior a 50% impede a geração da visita externa naquele dia.
+- A limpeza da condensadora é uma etapa preventiva anual vinculada ao mesmo ciclo
+  da evaporadora. Ela pode ocorrer em data diferente e não gera uma segunda linha
+  cobravel para o mesmo ciclo.
+- A agenda consulta a previsão Open-Meteo; chuva prevista ou probabilidade igual
+  ou superior a 50% impede a execução da etapa externa naquele dia.
 - A higienização da evaporadora e demais serviços internos continuam elegíveis.
-- Dutos, movimentação e exaustão permanecem no fluxo de O.S.; pressão e QAI dependem dos prazos contratuais e não são planejados automaticamente.
+- Dutos, movimentação, exaustão, cortina de ar, pressão e QAI permanecem no
+  fluxo de O.S.; não entram na reserva preventiva automática.
 
-### RF-05 — Ordens e preços
+### RF-06 — Ordens e preços
 
 - Separar preventivas em `agenda_services` das solicitações em `service_orders`.
-- Além de corretiva, a implementação aceita duto, exaustão, pressão, qualidade do ar e
-  movimentação, ampliando a exclusividade corretiva originalmente descrita no ADR 0007.
+- Além de corretiva, a implementação aceita duto, exaustão, cortina de ar, pressão,
+  qualidade do ar e movimentação. O administrador escolhe a equipe manualmente; o
+  tipo da O.S. continua separado da equipe e define o checklist.
 - Exigir número, descrição, local, tipo faturável e preço ativo ao criar OS.
 - Registrar preço unitário e calcular estimativa pela quantidade na criação.
 - Restringir edição de preços ao financeiro e administrador geral.
-- A abertura de corretiva tenta atribuir a equipe corretiva e reprogramar suas
-  higienizações abertas. Falhas do gatilho são toleradas no cadastro atual; consistência
-  e recuperação precisam de validação operacional.
+- A criação da O.S. exige equipe ativa do mesmo estabelecimento. O sistema não
+  atribui automaticamente a corretiva à Equipe 3; a equipe escolhida fica
+  vinculada à ordem e à rota do APK.
 - Cadastro de preço não equivale a medição aprovada, cobrança ou pagamento realizado.
+- Qualidade do ar pode gerar um link seguro para o laboratório (`POST
+  /app/air-quality/lab-link`); o recebimento e a validação do laudo permanecem fora
+  desta entrega.
 
-### RF-06 — Pessoas e certificações
+### RF-07 — Pessoas e certificações
 
 - Cadastrar técnicos e auxiliares, vincular composição e registrar certificados.
 - Exibir situação de NR10, NR11, NR12 e NR35. São controles cadastrais do produto,
@@ -129,7 +151,7 @@ A conclusão registrada fornece a base para o próximo ciclo.
 - Corrigir o despacho de `/technicians/:id` e certificações: existem handlers, mas o
   roteador principal atual só encaminha `/technicians` sem identificador.
 
-### RF-07 — IA e clima
+### RF-08 — IA e clima
 
 - Leitura assistida deve preencher a solicitação para revisão humana, sem inventar campos.
 - Integração atual usa configuração `DEEPSEEK_API_KEY` e `DEEPSEEK_VISION_MODEL`;
@@ -137,11 +159,11 @@ A conclusão registrada fornece a base para o próximo ciclo.
 - Clima é informativo e pode retornar sem dados quando indisponível.
 - IA não aprova evidências, não libera faturamento e não substitui o motor determinístico.
 
-### RF-08 — Execução comprovada (planejada)
+### RF-09 — Execução comprovada
 
 Para concluir e tornar faturável um serviço no fluxo definitivo, exigir:
 
-1. Leitura do QR Code do equipamento.
+1. Leitura e conferência do QR Code do equipamento na rota do APK.
 2. Foto inicial.
 3. Execução do serviço.
 4. Foto final com equipamento funcionando.
@@ -150,16 +172,18 @@ Para concluir e tornar faturável um serviço no fluxo definitivo, exigir:
 
 Sem qualquer evidência, manter pendente/em andamento e impedir cobrança.
 Impedir cobrança duplicada por equipamento, serviço e competência.
-O APK já autentica o técnico, carrega a rota do dia, executa o checklist
-(com foto) e sincroniza a conclusão para o ledger via `/app/sync`;
-QR Code, GPS e assinatura ainda pendentes de implementação.
+O APK já autentica o técnico, carrega a rota do dia, lê e confere o QR Code,
+executa o checklist com fotos, GPS e assinatura quando aplicável e sincroniza a
+conclusão para o ledger via `/app/sync`. A fila offline persistente continua
+planejada; uma falha de rede mantém a tentativa pendente no fluxo atual, mas não
+representa ainda uma fila local completa.
 
 ## 5. Arquitetura e requisitos não funcionais
 
 - API HTTP Node.js/CommonJS em `apps/api`; HTML/CSS/JavaScript em `apps/web`.
 - Regras compartilhadas em `packages/shared`; PostgreSQL e migrações SQL versionadas.
 - Docker Compose para banco local; implantação reproduzível em Linux como objetivo.
-- API padrão 3000; telas atuais apontam para 3003; servidor web em 4173.
+- API padrão 3003, configurável por `PORT`; servidor web em 4173.
 - Segredos fora do Git e logs sem credenciais.
 - Validar entradas, propriedade por empresa, permissões, transações e idempotência.
 - Limite documental vigente de 350 linhas por arquivo novo/editado; há arquivos
@@ -176,7 +200,7 @@ QR Code, GPS e assinatura ainda pendentes de implementação.
 | CA-03 | Capacidade, papéis e modos respeitados | Testes de agenda e scheduler |
 | CA-04 | Bloqueios impedem geração e são pulados na rolagem | Testes de feriados e agenda |
 | CA-05 | Limpeza preserva concluídos | Testes de agenda e homologação real |
-| CA-06 | Falha do clima não interrompe planejamento | Testes de clima; integração externa pendente |
+| CA-06 | Falha do clima não interrompe o planejamento interno; chuva bloqueia somente a etapa externa | Testes de clima; integração externa pendente |
 | CA-07 | Perfil acessa apenas funções/dados autorizados | Homologação HTTP por perfil/empresa pendente |
 | CA-08 | OS exige preço ativo e mantém valor registrado | Teste integrado de OS/preços pendente |
 | CA-09 | Pessoas/composição/certificações funcionam ponta a ponta | Corrigir rotas e homologar |
@@ -191,18 +215,19 @@ instrumentação ainda não foram definidas.
 ## 7. Próximas entregas e riscos conhecidos
 
 1. Homologar migrações, permissões, pessoas, ordens/preços e telas do conjunto atual.
-2. Resolver rotas de técnicos, prontidão e consistência do gatilho corretivo.
+2. Homologar rotas de técnicos, prontidão, conclusão e despacho manual das O.S.
 3. Revisar isolamento do clima: a consulta da cidade usa a primeira unidade ativa sem
    filtrar empresa; não representa localização confiável em operação multiempresa.
 4. Organizar migrações: dois arquivos têm prefixo `016`; identificar por nome completo
    e revisar o versionamento antes de automatizar sua aplicação.
 5. Configurar/homologar IA e cadastrar a composição real das equipes.
-6. Completar APK: QR Code, GPS e assinatura digital; homologar em aparelho real.
+6. Homologar o APK com leitura de QR Code, GPS, assinatura e sincronização em aparelho real.
 7. Implementar medição/faturamento rastreável, relatórios PMOC e auditoria.
 8. Avaliar automação de agenda, regras de chuva e Meta/WhatsApp separadamente.
 
 Não inclui nesta entrega implantação em produção, migração automática do legado,
-pagamentos bancários, certificação legal ou entrega do aplicativo técnico.
+pagamentos bancários, certificação legal ou homologação produtiva do aplicativo
+técnico. O APK de execução já existe em versão de desenvolvimento.
 
 ## 8. Fontes e manutenção
 

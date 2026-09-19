@@ -15,10 +15,14 @@ Aplicativo Flutter para execução e auditoria de serviços PMOC.
   `/app/profile-status`.
 - Sessão persistida no aparelho (token + técnico + equipe) com logout.
 
-Pendência da fase APK: leitura de QR Code. O checklist já exige GPS e
-assinatura do responsável quando aplicáveis. Em serviços de dutos com robô,
+O APK lê e confere o QR Code da máquina antes de abrir o checklist. O checklist
+exige GPS e assinatura do responsável quando aplicáveis. Em serviços de dutos com robô,
 as fotos e o vídeo são enviados depois do checklist pela URL de evidências;
 sem esses arquivos, a sincronização fica pendente e não conclui a ordem.
+
+Ordens de pressão, qualidade do ar, exaustão, cortina de ar e movimentação também
+entram na rota do técnico. A qualidade do ar possui ação para gerar um link seguro
+de coleta laboratorial; o aplicativo não recebe nem valida o laudo nesta fase.
 
 ## Modo demonstração (opcional)
 

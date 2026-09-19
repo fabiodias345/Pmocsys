@@ -29,6 +29,7 @@ Os tipos de serviço utilizados no planejamento são:
 - Manutenção corretiva;
 - Movimentação;
 - Controle de pressão de salas;
+- Qualidade do ar interior e cortina de ar como O.S. especializadas;
 - QAI — Qualidade do Ar Interior;
 - Exaustão.
 
@@ -268,7 +269,8 @@ Não há configuração de operação do dia, nem geração mensal automática.
 
 O administrador define, para cada uma das quatro equipes, uma única atividade do
 dia: filtros, higienização, corretiva ou desabilitada. A escolha de corretiva
-não cria uma corretiva nova: corretivas nascem exclusivamente de O.S. abertas.
+não cria uma corretiva nova: corretivas e demais O.S. especializadas nascem de
+solicitações abertas com equipe escolhida manualmente pelo administrador.
 No manual, a Equipe 4 continua limitada ao AEHU.
 
 Ao escolher **higienização** no Manual, o administrador também informa a etapa:

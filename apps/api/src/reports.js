@@ -5,7 +5,7 @@ const { uploadPageUrl } = require('./robot-evidence');
 
 const SERVICE_LABELS = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
-  corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', pressure: 'Pressão', air_quality: 'Qualidade do ar', movement: 'Movimentação',
+  corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', air_curtain: 'Cortina de ar', pressure: 'Pressão', air_quality: 'Qualidade do ar', movement: 'Movimentação',
 };
 const REPORTS = new Set(['daily', 'monthly', 'equipment', 'team', 'corrective', 'audit']);
 const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;

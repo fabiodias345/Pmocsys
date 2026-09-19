@@ -1,6 +1,6 @@
 const apiUrl = 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
-const labels = { filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Preventiva - evaporadora e condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', pressure: 'Pressão', air_quality: 'Qualidade do ar', movement: 'Movimentação' };
+const labels = { filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Preventiva - evaporadora e condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', pressure: 'Pressão', air_quality: 'Qualidade do ar', air_curtain: 'Cortina de ar', movement: 'Movimentação' };
 const api = async (path, options = {}) => { const response = await fetch(apiUrl + path, { ...options, headers: { authorization: `Bearer ${token}`, ...(options.body ? { 'content-type': 'application/json' } : {}) } }); const data = await response.json().catch(() => ({})); if (!response.ok) throw Error(data.error || 'Não foi possível concluir.'); return data; };
 const money = (value) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const monthNow = () => new Date().toISOString().slice(0, 7);

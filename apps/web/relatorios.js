@@ -21,7 +21,9 @@ setTimeout(() => {
 const reportApi = 'http://localhost:3003';
 const reportToken = localStorage.getItem('pmocsys_token');
 const reportNames = { daily: ['Relatorio diario', 'Execucao por data'], monthly: ['Relatorio mensal', 'Medicao e pagamento'], equipment: ['Por maquina', 'Historico completo'], team: ['Por equipe', 'Producao e pendencias'], corrective: ['Corretivas', 'O.S. e diagnosticos'], audit: ['Auditoria', 'Evidencias e inconsistencias'] };
-const labels = { filter_cleaning: 'Filtros', hygienization: 'Higienizacao', condenser_cleaning: 'Condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustao', pressure: 'Pressao', air_quality: 'Qualidade do ar', movement: 'Movimentacao' };
+const labels = { filter_cleaning: 'Filtros', hygienization: 'Higienizacao', condenser_cleaning: 'Condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustao', air_curtain: 'Cortina de ar', pressure: 'Pressao', air_quality: 'Qualidade do ar', movement: 'Movimentacao' };
+const serviceTypeFilter = document.querySelector('select[name="serviceType"]');
+if (serviceTypeFilter && !serviceTypeFilter.querySelector('option[value="air_curtain"]')) serviceTypeFilter.append(new Option('Cortina de ar', 'air_curtain'));
 let reportType = new URLSearchParams(location.search).get('reportType') || 'monthly'; let currentData = null;
 const esc = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 async function request(path) { const response = await fetch(`${reportApi}${path}`, { headers: { authorization: `Bearer ${reportToken || ''}` } }); const data = await response.json().catch(() => ({})); if (!response.ok) throw Error(data.error || 'Nao foi possivel consultar o relatorio.'); return data; }

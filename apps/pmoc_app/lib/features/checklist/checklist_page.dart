@@ -71,6 +71,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool _submitting = false;
   bool _capturingGps = false;
   bool _workAtHeight = false;
+  bool _creatingAirQualityLabLink = false;
+  String? _airQualityLabUrl;
 
   late final DateTime _startedAt = DateTime.now();
 
@@ -81,6 +83,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
       widget.checklist?.serviceType == 'filter_cleaning';
   bool get _isDuctService => widget.checklist?.serviceType == 'duct';
   bool get _isMovementService => widget.checklist?.serviceType == 'movement';
+  bool get _isPressureService => widget.checklist?.serviceType == 'pressure';
+  bool get _isAirQualityService =>
+      widget.checklist?.serviceType == 'air_quality';
   bool get _isPreventiveService =>
       widget.checklist?.serviceType == 'hygienization' ||
       widget.checklist?.serviceType == 'condenser_cleaning';
@@ -109,6 +114,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
       'condenser_cleaning' => 'Limpeza de condensadora',
       'corrective' => 'Manutenção corretiva',
       'movement' => 'Movimentação',
+      'pressure' => 'Pressão',
+      'air_quality' => 'Qualidade do Ar Interior',
       _ => 'Checklist PMOC',
     };
   }
@@ -196,6 +203,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
                 )
               else
                 ..._buildFields(),
+              if (_isAirQualityService) _airQualityLabBlock(),
               if (_isDuctService) _ductFinalEvidenceBlock(),
               if (_isDuctService && _robotWasUsed) _robotEvidenceBlock(),
               if (_usesStandardEvidence &&
@@ -402,7 +410,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
             const SizedBox(height: 4),
             const Text('Registre as evidencias antes de iniciar o servico.'),
             const SizedBox(height: 12),
-            if (!_isPreventiveService && _initialPhoto != null) ...[
+            if (!_isPreventiveService &&
+                !_isAirQualityService &&
+                _initialPhoto != null) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Image.memory(
@@ -414,7 +424,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
               ),
               const SizedBox(height: 8),
             ],
-            if (!_isPreventiveService)
+            if (!_isPreventiveService && !_isAirQualityService)
               OutlinedButton.icon(
                 onPressed: _captureInitialPhoto,
                 icon: Icon(
@@ -461,12 +471,16 @@ class _ChecklistPageState extends State<ChecklistPage> {
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
             ],
-            if (!_isPreventiveService && _initialPhoto == null)
+            if (!_isPreventiveService &&
+                !_isAirQualityService &&
+                _initialPhoto == null)
               Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
                   _isFilterService
                       ? 'Foto do filtro sujo obrigatoria.'
+                      : _isPressureService
+                      ? 'Foto do local obrigatoria.'
                       : 'Foto inicial do equipamento obrigatoria.',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
@@ -525,6 +539,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
       ? 'Tirar foto do filtro sujo'
       : _isDuctService
       ? 'Tirar foto inicial do duto, acesso ou grelha'
+      : _isPressureService
+      ? 'Tirar foto do local'
       : 'Tirar foto inicial do equipamento';
 
   Future<void> _captureInitialPhoto() async {
@@ -649,7 +665,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       return _yesNoAnswerFor('trocadas') == true;
     }
     if (label.contains('metros de isolamento')) {
-      return _yesNoAnswerFor('isolamento da linha') == false;
+      return _yesNoAnswerFor('isolamento') == false;
     }
     return true;
   }
@@ -671,7 +687,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       return _yesNoAnswerFor('trocadas') == true;
     }
     if (label.contains('metros de isolamento')) {
-      return _yesNoAnswerFor('isolamento da linha') == false;
+      return _yesNoAnswerFor('isolamento') == false;
     }
     return field.required;
   }
@@ -690,47 +706,102 @@ class _ChecklistPageState extends State<ChecklistPage> {
     }
   }
 
-  Widget _filterBottomBar(bool completed, int answered, int nonConformities) =>
-      SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            boxShadow: const [BoxShadow(blurRadius: 12, color: Colors.black12)],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  completed
-                      ? '$nonConformities não conformidade(s) registrada(s)'
-                      : 'Itens pendentes: ${_fields.length - answered}',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
+  Widget _filterBottomBar(bool completed, int answered, int nonConformities) {
+    final pendingItems = _pendingChecklistItems();
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          boxShadow: const [BoxShadow(blurRadius: 12, color: Colors.black12)],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: completed
+                  ? Text(
+                      '$nonConformities não conformidade(s) registrada(s)',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Itens pendentes: ${pendingItems.length}',
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        if (pendingItems.isNotEmpty)
+                          Text(
+                            pendingItems.join(' · '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (pendingItems.isNotEmpty)
+                          TextButton(
+                            onPressed: () => _showPendingItems(pendingItems),
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text('Ver lista completa'),
+                          ),
+                      ],
+                    ),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.black,
+                foregroundColor: Colors.white,
               ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.black,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: completed && !_submitting
-                    ? _completeChecklist
-                    : null,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check),
-                label: Text(_submitting ? 'Enviando...' : 'Finalizar servico'),
-              ),
-            ],
+              onPressed: completed && !_submitting ? _completeChecklist : null,
+              icon: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check),
+              label: Text(_submitting ? 'Enviando...' : 'Finalizar servico'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showPendingItems(List<String> pendingItems) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Pendências para finalizar'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: pendingItems.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (_, index) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.warning_amber_outlined),
+              title: Text(pendingItems[index]),
+            ),
           ),
         ),
-      );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
 
   String _notes = '';
 
@@ -926,6 +997,113 @@ class _ChecklistPageState extends State<ChecklistPage> {
     ),
   );
 
+  Widget _airQualityLabBlock() => Card(
+    color: const Color(0xFFF7FAFF),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'AMOSTRA E LABORATÓRIO',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Gere o vínculo seguro para o laboratório informar o laudo desta amostra.',
+          ),
+          const SizedBox(height: 10),
+          Chip(
+            avatar: const Icon(Icons.hourglass_empty, size: 18),
+            label: Text(
+              _airQualityLabUrl == null
+                  ? 'Aguardando laudo'
+                  : 'Link gerado — aguardando laudo',
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (_airQualityLabUrl != null) ...[
+            SelectableText(_airQualityLabUrl!),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(
+                  ClipboardData(text: _airQualityLabUrl!),
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Link do laboratório copiado.'),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copiar link do laboratório'),
+            ),
+          ] else
+            OutlinedButton.icon(
+              onPressed: _creatingAirQualityLabLink
+                  ? null
+                  : _createAirQualityLabLink,
+              icon: _creatingAirQualityLabLink
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.qr_code_2),
+              label: Text(
+                _creatingAirQualityLabLink
+                    ? 'Gerando link...'
+                    : 'Gerar link do laboratório',
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _createAirQualityLabLink() async {
+    final submission = widget.submission;
+    final equipmentId = submission?.equipmentId;
+    if (submission == null || equipmentId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('A amostra precisa estar vinculada a uma ordem.'),
+        ),
+      );
+      return;
+    }
+    final sampleField = _fields.cast<ChecklistField?>().firstWhere(
+      (field) => field != null && field.label == 'ID da amostra microbiológica',
+      orElse: () => null,
+    );
+    final sampleId = sampleField == null
+        ? null
+        : _textAnswers[sampleField.id]?.trim();
+    setState(() => _creatingAirQualityLabLink = true);
+    try {
+      final url = await submission.api.createAirQualityLabLink(
+        token: submission.session.token,
+        orderId: submission.orderId,
+        equipmentId: equipmentId,
+        sampleId: sampleId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _airQualityLabUrl = url;
+        _creatingAirQualityLabLink = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _creatingAirQualityLabLink = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível gerar o link: $error')),
+      );
+    }
+  }
+
   Widget _robotEvidenceBlock() {
     final session = _robotEvidence;
     return Card(
@@ -1109,6 +1287,24 @@ class _ChecklistPageState extends State<ChecklistPage> {
     if (_isMovementService && field.label == 'Estado do equipamento') {
       return const ['Operacional', 'Com Defeito', 'Para Manutenção'];
     }
+    if (_isPressureService && field.label == 'Tipo de sala') {
+      return const ['Sala Positiva', 'Sala Negativa'];
+    }
+    if (_isPressureService && field.label == 'Status do filtro HEPA') {
+      return const ['OK', 'Sujo', 'Danificado', 'Sem Acesso'];
+    }
+    if (_isPressureService && field.label == 'Status da sala') {
+      return const ['Segura para uso', 'Risco de Contaminação', 'Restrita'];
+    }
+    if (_isAirQualityService && field.label == 'Tipo de coleta') {
+      return const ['Semestral de Rotina', 'Pós-Obras', 'Suspeita de Surto'];
+    }
+    if (_isAirQualityService && field.label == 'Material particulado') {
+      return const ['Limpo', 'Poeira em suspensão'];
+    }
+    if (_isAirQualityService && field.label == 'Status da qualidade') {
+      return const ['Dentro dos Padrões RE 09', 'Acima do Limite'];
+    }
     return filterServiceStatusOptions;
   }
 
@@ -1189,6 +1385,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool _allRequiredAnswered() {
     if (_usesStandardEvidence &&
         !_isPreventiveService &&
+        !_isAirQualityService &&
         !hasRequiredFilterStartEvidence(
           hasInitialPhoto: _initialPhoto != null,
           hasGps: _startPosition != null,
@@ -1247,6 +1444,52 @@ class _ChecklistPageState extends State<ChecklistPage> {
       _ => false,
     };
   }
+
+  List<String> _pendingChecklistItems() {
+    final pending = <String>[];
+    for (final field in _visibleFields) {
+      if (!_isFieldRequired(field)) continue;
+      final missingAnswer = !_isAnswered(field);
+      final missingNonConformityReason =
+          field.fieldType == 'yes_no' &&
+          _yesNoAnswers[field.id] == false &&
+          (_nonConformityDescriptions[field.id]?.trim().isEmpty ?? true);
+      if (missingAnswer || missingNonConformityReason) {
+        pending.add(
+          missingNonConformityReason
+              ? 'Justificativa: ${field.label}'
+              : field.label,
+        );
+      }
+    }
+    if (_usesStandardEvidence &&
+        !_isPreventiveService &&
+        !_isAirQualityService &&
+        _initialPhoto == null) {
+      pending.add(
+        _isPressureService ? 'Foto do local' : 'Foto inicial do equipamento',
+      );
+    }
+    if (_isDuctService && _finalPhoto == null) {
+      pending.add('Foto final do equipamento');
+    }
+    if (_usesStandardEvidence && _startPosition == null) {
+      pending.add('Localização GPS');
+    }
+    if (_usesStandardEvidence) {
+      for (final epi in requiredPpeForFilter(workAtHeight: _workAtHeight)) {
+        if (!_confirmedEpis.contains(epi)) pending.add('EPI: $epi');
+      }
+    }
+    if (_usesStandardEvidence &&
+        _requiresCycleSignature &&
+        _responsibleRecord?.isComplete != true) {
+      pending.add('Responsável do setor');
+    }
+    return pending;
+  }
+
+  int _pendingRequiredFields() => _pendingChecklistItems().length;
 
   Future<void> _completeChecklist() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -1425,7 +1668,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
 
   Future<bool> _confirmFilterSummary() async {
     final conformes = _yesNoAnswers.values.where((value) => value).length;
-    final pending = _visibleFields.where((field) => !_isAnswered(field)).length;
+    final pending = _pendingRequiredFields();
     final signaturePending =
         _usesStandardEvidence &&
         _requiresCycleSignature &&

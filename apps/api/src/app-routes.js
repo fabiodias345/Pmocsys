@@ -35,6 +35,11 @@ function sha256(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+function airQualityLabUrl(token) {
+  const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || 'http://localhost:4173';
+  return `${baseUrl.replace(/\/$/, '')}/qualidade-ar-laboratorio.html?token=${encodeURIComponent(token)}`;
+}
+
 async function operationalDate(companyId, date) {
   const year = Number(date.slice(0, 4));
   const excluded = nationalHolidaySet([year, year + 1]);
@@ -100,7 +105,7 @@ async function getRoute(request, response, user, date) {
      FROM service_orders o
      JOIN equipment eq ON eq.id = o.equipment_id
      JOIN units u ON u.id = eq.unit_id
-     WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'movement')
+       WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'pressure', 'air_quality', 'exhaust', 'air_curtain', 'movement')
        AND COALESCE(o.scheduled_for, o.request_date) <= $2
        AND o.status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY 8, 6`,
@@ -109,8 +114,12 @@ async function getRoute(request, response, user, date) {
 
   // 3. Checklists ativos para os tipos de serviço encontrados no dia
   const serviceTypes = [...new Set(orders.map((o) => o.serviceType))];
+  const checklistTypes = [...serviceTypes];
+  if (serviceTypes.some((type) => ['exhaust', 'air_curtain'].includes(type)) && !checklistTypes.includes('corrective')) {
+    checklistTypes.push('corrective');
+  }
   const checklists = [];
-  for (const st of serviceTypes) {
+  for (const st of checklistTypes) {
     const def = (await pool.query(
       `SELECT d.id, d.service_type, d.equipment_type, d.version,
               json_agg(json_build_object(
@@ -165,6 +174,53 @@ async function getRoute(request, response, user, date) {
     recentHistory,
     checklistVersion: Math.max(...checklists.map((c) => c.version), 0),
   }, request);
+}
+
+async function createAirQualityLabLink(request, response, user, body) {
+  const orderId = Number(body.orderId);
+  const equipmentId = Number(body.equipmentId);
+  const sampleId = String(body.sampleId || '').trim() || null;
+  if (!Number.isInteger(orderId) || !Number.isInteger(equipmentId)) {
+    return json(response, 400, { error: 'invalid_air_quality_context' }, request);
+  }
+
+  const order = (await pool.query(
+    `SELECT id, equipment_id, service_type, team_id, 'agenda' AS source_type
+     FROM agenda_services
+     WHERE id = $1 AND team_id = $2 AND service_type = 'air_quality'
+       AND status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
+     UNION ALL
+     SELECT id, equipment_id, service_type, team_id, 'service_order' AS source_type
+     FROM service_orders
+     WHERE id = $1 AND team_id = $2 AND service_type = 'air_quality'
+       AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
+     LIMIT 1`,
+    [orderId, user.teamId],
+  )).rows[0];
+  if (!order || Number(order.equipment_id) !== equipmentId) {
+    return json(response, 404, { error: 'air_quality_order_not_found' }, request);
+  }
+
+  const existing = (await pool.query(
+    `SELECT token, status, sample_id AS "sampleId", created_at AS "createdAt"
+     FROM air_quality_lab_links
+     WHERE source_type = $1 AND source_id = $2`,
+    [order.source_type, order.id],
+  )).rows[0];
+  if (existing) {
+    return json(response, 200, { ...existing, labUrl: airQualityLabUrl(existing.token) }, request);
+  }
+
+  const token = crypto.randomBytes(24).toString('base64url');
+  const result = await pool.query(
+    `INSERT INTO air_quality_lab_links
+      (company_id, source_id, source_type, equipment_id, technician_id, team_id, sample_id, token)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING token, status, sample_id AS "sampleId", created_at AS "createdAt"`,
+    [user.companyId, order.id, order.source_type, equipmentId, user.technicianId, user.teamId, sampleId, token],
+  );
+  const link = result.rows[0];
+  return json(response, 201, { ...link, labUrl: airQualityLabUrl(link.token) }, request);
 }
 
 // GET /app/equipment
@@ -266,7 +322,7 @@ async function syncServices(request, response, user, body) {
          WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
          UNION ALL
          SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, NULL::boolean, NULL::timestamptz, NULL::timestamptz, 'service_order' AS order_source FROM service_orders
-         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'movement')
+         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'pressure', 'air_quality', 'exhaust', 'air_curtain', 'movement')
            AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
         [orderId, tech.team_id],
@@ -558,6 +614,10 @@ async function handleAppRoutes(request, response, user, url) {
     if (request.method === 'POST' && url.pathname === '/app/robot-evidence/session') {
       const body = await readBody(request);
       return createSession(request, response, user, body);
+    }
+    if (request.method === 'POST' && url.pathname === '/app/air-quality/lab-link') {
+      const body = await readBody(request);
+      return createAirQualityLabLink(request, response, user, body);
     }
 
     if (request.method === 'GET' && url.pathname === '/app/route') {

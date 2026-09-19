@@ -23,6 +23,7 @@ const {
   toDayKey,
 } = require('./planner');
 const { weatherForCompany } = require('./weather');
+const { routeUnassignedOperationalOrders } = require('./service-order-routing');
 
 const TEAM_ROLE_LABELS = {
   general: 'Limpeza + higienização',
@@ -685,6 +686,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
 }
 
 async function listAgendaRows(client, companyId, date, establishmentId = null) {
+  await routeUnassignedOperationalOrders(companyId);
   const params = establishmentId ? [companyId, date, establishmentId] : [companyId, date];
   const scope = establishmentId ? ' AND COALESCE(eq.establishment_id, u.establishment_id) = $3' : '';
   const correctiveScope = establishmentId ? ' AND COALESCE(o.establishment_id, u.establishment_id) = $3' : '';
@@ -695,12 +697,13 @@ async function listAgendaRows(client, companyId, date, establishmentId = null) {
     const byId = new Map(meta.rows.map((row) => [String(row.id), row]));
     result.rows.forEach((row) => Object.assign(row, byId.get(String(row.id)) || {}));
   }
-  const corrective = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", 'corrective' AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type = 'corrective' AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
+  const corrective = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain') AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
   const movement = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type = 'movement' AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
   return [...result.rows, ...corrective.rows, ...movement.rows].sort((a, b) => String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || Number(a.teamId || 0) - Number(b.teamId || 0));
 }
 
 async function listAgenda({ companyId, date, teamId = null, establishmentId = null }) {
+  await routeUnassignedOperationalOrders(companyId);
   const params = [companyId, date];
   const clauses = [`c.company_id = $1`, `ag.scheduled_for <= $2`, `ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`];
   if (teamId) { params.push(teamId); clauses.push(`ag.team_id = $${params.length}`); }
@@ -713,18 +716,18 @@ async function listAgenda({ companyId, date, teamId = null, establishmentId = nu
     result.rows.forEach((row) => Object.assign(row, byId.get(String(row.id)) || {}));
   }
   const correctiveParams = [companyId, date];
-  const correctiveClauses = [`COALESCE(e.company_id, c.company_id) = $1`, `o.service_type = 'corrective'`, `COALESCE(o.scheduled_for, o.request_date) <= $2`, `o.status IN ('planned', 'scheduled', 'in_progress')`];
+  const correctiveClauses = [`COALESCE(e.company_id, c.company_id) = $1`, `o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain')`, `COALESCE(o.scheduled_for, o.request_date) <= $2`, `o.status IN ('planned', 'scheduled', 'in_progress')`];
   if (teamId) { correctiveParams.push(teamId); correctiveClauses.push(`o.team_id = $${correctiveParams.length}`); }
   else if (establishmentId) { correctiveParams.push(establishmentId); correctiveClauses.push(`COALESCE(o.establishment_id, u.establishment_id) = $${correctiveParams.length}`); }
-  const corrective = await pool.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", 'corrective' AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE ${correctiveClauses.join(' AND ')}`, correctiveParams);
-  const movement = await pool.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE ${correctiveClauses.filter((clause) => !clause.includes("o.service_type = 'corrective'")).join(' AND ')} AND o.service_type = 'movement'`, correctiveParams);
+  const corrective = await pool.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE ${correctiveClauses.join(' AND ')}`, correctiveParams);
+  const movement = await pool.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE ${correctiveClauses.filter((clause) => !clause.includes('o.service_type IN')).join(' AND ')} AND o.service_type = 'movement'`, correctiveParams);
   return [...result.rows, ...corrective.rows, ...movement.rows].sort((a, b) => String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || Number(a.teamId || 0) - Number(b.teamId || 0));
 }
 
 async function completeOrder({ companyId, orderId, teamId }) {
   const serviceOrder = await pool.query(`UPDATE service_orders o
     SET status = 'completed', started_at = COALESCE(o.started_at, now()), completed_at = now()
-    WHERE o.id = $1 AND o.service_type IN ('corrective', 'movement')
+    WHERE o.id = $1 AND o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain', 'movement')
       AND o.status IN ('planned', 'scheduled', 'in_progress')
       AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id = o.establishment_id AND e.company_id = $2)
         OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id = u.client_id WHERE u.id = o.unit_id AND c.company_id = $2))
@@ -739,7 +742,7 @@ async function completeOrder({ companyId, orderId, teamId }) {
 // Remove uma ordem de agenda ainda não executada (admin ou a própria equipe).
 async function removeAgendaService({ companyId, orderId, teamId }) {
   const corrective = await pool.query(`DELETE FROM service_orders o
-      WHERE o.id=$1 AND o.service_type IN ('corrective', 'movement') AND o.status IN ('planned','scheduled','in_progress')
+      WHERE o.id=$1 AND o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain', 'movement') AND o.status IN ('planned','scheduled','in_progress')
       AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id=o.establishment_id AND e.company_id=$2)
         OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=o.unit_id AND c.company_id=$2))
       AND ($3::bigint IS NULL OR o.team_id=$3) RETURNING o.id`, [orderId, companyId, teamId]);

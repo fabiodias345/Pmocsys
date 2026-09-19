@@ -42,6 +42,14 @@ void main() {
     expect(result?.id, 2);
   });
 
+  test('aceita espacos inseridos no QR cadastrado', () {
+    final result = findRouteOrderByQr([
+      order(id: 1, qrCode: 'QR - 1000'),
+    ], 'QR-1000');
+
+    expect(result?.id, 1);
+  });
+
   test('ordena a rota por setor e local para orientar o tecnico', () {
     final result = sortRouteOrders([
       order(id: 1, qrCode: 'A', sector: 'Maternidade', location: '3º andar'),

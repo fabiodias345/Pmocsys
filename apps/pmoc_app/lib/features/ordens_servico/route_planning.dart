@@ -1,6 +1,7 @@
 import '../../services/api_client.dart';
 
-String normalizeQr(String value) => value.trim().toLowerCase();
+String normalizeQr(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
 
 RouteOrder? findRouteOrderByQr(List<RouteOrder> orders, String scannedQr) {
   final normalized = normalizeQr(scannedQr);

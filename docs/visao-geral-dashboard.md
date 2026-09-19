@@ -60,6 +60,11 @@ Os nomes exibidos no aplicativo devem permanecer exatamente assim:
 6. Controle de pressão de salas
 7. QAI — Qualidade do Ar Interior
 8. Exaustão
+9. Cortina de ar
+
+Pressão e qualidade do ar possuem rotas e checklists próprios no aplicativo. A
+cortina de ar segue o fluxo de O.S. especializada e aparece nos relatórios e na
+tabela de preços.
 
 ## Responsividade
 
