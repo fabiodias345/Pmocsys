@@ -13,9 +13,14 @@ homologação em produção.
   qualidade do ar e movimentação.
 - Cadastro de O.S. com equipe escolhida manualmente; o tipo do serviço continua
   definindo o checklist e o tratamento operacional.
+- Escopo administrativo separado: `admin_technical` opera o HU, `admin_financial`
+  opera o AEHU e `admin` administra os dois estabelecimentos.
 - Aplicativo Flutter com login, rota do dia, checklists dinâmicos, fotos, GPS,
   assinatura quando aplicável e sincronização idempotente com o ledger.
 - Link seguro de coleta laboratorial para ordens de qualidade do ar.
+- Regra documental de QAI: quadrimestral em áreas críticas, semestral em áreas
+  semicríticas e não obrigatória em áreas não críticas ou administrativas. O
+  cálculo automático dessa periodicidade ainda não está implementado.
 
 ## Ainda não homologado ou incompleto
 

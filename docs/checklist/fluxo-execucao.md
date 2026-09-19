@@ -47,6 +47,9 @@ definição específica.
 
 Para qualidade do ar, o aplicativo pode gerar um link seguro para o laboratório
 a partir da ordem. O laudo laboratorial não é recebido pelo APK nesta fase.
+A periodicidade de QAI é quadrimestral para áreas críticas, semestral para áreas
+semicríticas e não obrigatória para áreas não críticas ou administrativas. Essa
+regra orienta a abertura da O.S.; o motor da agenda ainda não cria QAI sozinho.
 
 ## Regra vigente para ordens de serviço
 

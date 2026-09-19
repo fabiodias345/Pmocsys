@@ -32,14 +32,20 @@ Esses números não representam uma contagem ao vivo.
 
 | Perfil | Responsabilidade |
 |---|---|
-| Administrador geral (`admin`) | Administração técnica, financeira e usuários administrativos |
-| Administrador técnico (`admin_technical`) | Frota, agenda, equipes e ordens; demais acessos conforme a rota |
-| Administrador financeiro (`admin_financial`) | Acesso web financeiro e tabela de preços |
+| Administrador geral (`admin`) | Administração técnica, financeira e usuários administrativos em toda a empresa |
+| Administrador técnico (`admin_technical`) | Administração operacional exclusiva do HU: frota, agenda, equipes e ordens do HU |
+| Administrador financeiro (`admin_financial`) | Administração financeira exclusiva do AEHU: preços, pagamentos e relatórios do AEHU |
 | Técnico e auxiliar | Cadastro/composição de equipes; execução por checklist no APK |
 
-O login web admite os três perfis administrativos. A API deve verificar permissões e
-propriedade dos dados, além de ocultar menus. Preservar separação por empresa e
-estabelecimento em consultas e alterações. A homologação completa por perfil é pendente.
+O login web admite os três perfis administrativos. O administrador técnico opera
+somente o estabelecimento HU. O administrador financeiro opera somente o
+estabelecimento AEHU, identificado internamente pelo código legado `HE` quando
+aplicável. O administrador geral pode administrar os dois estabelecimentos e os
+usuários da empresa.
+
+A API deve verificar perfil, empresa, estabelecimento e propriedade dos dados em
+cada consulta e alteração. A interface também deve ocultar menus fora do escopo
+do perfil. A homologação completa dessas restrições ainda está pendente.
 
 ## 3. Escopo e estado atual
 
@@ -47,7 +53,7 @@ estabelecimento em consultas e alterações. A homologação completa por perfil
 |---|---|---|
 | Autenticação | Registro, login, token e restrição do login web | Segurança completa ainda precisa de homologação |
 | Frota | Consulta, inclusão, edição, FUEL, QR cadastral, marca, modelo, série, capacidade, setor e criticidade | Leitura física do QR funciona no APK; falta homologação em aparelho e operação real |
-| Estabelecimentos | HU/HE, filtros e vínculo com unidade/cliente | Isolamento precisa ser validado em todos os fluxos |
+| Estabelecimentos | HU/AEHU, filtros e vínculo com unidade/cliente | `HE` é o código legado usado internamente para o AEHU; isolamento precisa ser validado em todos os fluxos |
 | Contratada | Empresa, contrato, local de execução e responsáveis técnicos/assinante | Emissão de PMOC assinado pendente |
 | Agenda | Reserva mensal, geração diária, modos, redistribuição, conclusão e limpeza | Conclusão web ainda sem evidências obrigatórias |
 | Equipes | Papéis, capacidade, técnicos, auxiliares, composição e certificações | Rotas individuais de técnicos incompletas; prontidão não bloqueia agenda |
@@ -81,6 +87,25 @@ estabelecimento em consultas e alterações. A homologação completa por perfil
 Os intervalos acima sucedem a proposta inicial do ADR 0006.
 O ciclo mensal de planejamento não transforma intervalos em dias em meses de calendário.
 A conclusão registrada fornece a base para o próximo ciclo.
+
+### Periodicidade da qualidade do ar interior
+
+A avaliação de qualidade do ar interior (QAI) segue a criticidade sanitária do
+ambiente, e não a criticidade cadastrada do equipamento:
+
+| Área | Periodicidade de QAI |
+|---|---|
+| Áreas críticas: UTI, Centro Cirúrgico (CC), Central de Material e Esterilização (CME) e isolamento | Quadrimestral |
+| Áreas semicríticas: enfermarias, emergência e laboratórios | Semestral |
+| Áreas não críticas ou administrativas | Não obrigatória |
+
+“Não obrigatória” significa que a rotina não gera avaliação periódica automática.
+Uma solicitação contratual, sanitária ou da Comissão de Controle de Infecção
+Hospitalar (CCIH) ainda pode abrir uma O.S. de QAI para qualquer área.
+
+QAI permanece como O.S. especializada, fora da reserva automática da agenda
+preventiva. A periodicidade orienta a triagem e a programação administrativa; ela
+ainda não é calculada automaticamente pelo motor da agenda.
 
 ### RF-03 — Planejamento e equipes
 
@@ -122,7 +147,8 @@ A conclusão registrada fornece a base para o próximo ciclo.
   ou superior a 50% impede a execução da etapa externa naquele dia.
 - A higienização da evaporadora e demais serviços internos continuam elegíveis.
 - Dutos, movimentação, exaustão, cortina de ar, pressão e QAI permanecem no
-  fluxo de O.S.; não entram na reserva preventiva automática.
+  fluxo de O.S.; não entram na reserva preventiva automática. A QAI usa a
+  periodicidade por criticidade da área definida na seção RF-02.
 
 ### RF-06 — Ordens e preços
 

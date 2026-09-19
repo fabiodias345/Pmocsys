@@ -175,14 +175,19 @@ class _ChecklistPageState extends State<ChecklistPage> {
             children: [
               if (_usesStandardEvidence) _filterHeader(answered),
               if (_usesStandardEvidence) _filterStartEvidenceBlock(),
-              if (_usesStandardEvidence) _filterSafetyBlock(),
-              Text(
-                'Itens do checklist',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
+              if (_usesStandardEvidence && !_isAirQualityService)
+                _filterSafetyBlock(),
+              if (_isAirQualityService)
+                ..._buildAirQualityBody()
+              else ...[
+                Text(
+                  'Itens do checklist',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+              ],
               if (!_hasChecklist)
                 Card(
                   child: const Padding(
@@ -201,7 +206,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
                     ),
                   ),
                 )
-              else
+              else if (!_isAirQualityService)
                 ..._buildFields(),
               if (_isAirQualityService) _airQualityLabBlock(),
               if (_isDuctService) _ductFinalEvidenceBlock(),
@@ -298,6 +303,41 @@ class _ChecklistPageState extends State<ChecklistPage> {
             style: const TextStyle(color: Colors.white70),
           ),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _buildAirQualityBody() {
+    final fields = _visibleFields;
+    final identification = fields.where((field) => field.id <= 3).toList();
+    final measurements = fields
+        .where((field) => field.id >= 4 && field.id <= 8)
+        .toList();
+    return [
+      _airQualitySection('IDENTIFICAÇÃO DA COLETA', identification),
+      _airQualitySection('MEDIÇÕES AMBIENTAIS', measurements),
+    ];
+  }
+
+  Widget _airQualitySection(String title, List<ChecklistField> fields) {
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+            const SizedBox(height: 8),
+            for (final field in fields) ...[
+              Text(field.label, style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 4),
+              _fieldControl(field),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -805,6 +845,18 @@ class _ChecklistPageState extends State<ChecklistPage> {
 
   String _notes = '';
 
+  Widget _fieldControl(ChecklistField field) {
+    return switch (field.fieldType) {
+      'yes_no' => _yesNoSelector(field),
+      'text' => _textInput(field),
+      'number' => _numberInput(field),
+      'status' => _statusSelector(field),
+      'photo' => _photoCapture(field),
+      'signature' => _responsibleRecordField(),
+      _ => const Text('Campo em fase de implementação.'),
+    };
+  }
+
   Widget _fieldCard(ChecklistField field) {
     final helpText = field.helpText;
     final nonConformity = _nonConformityDescriptions[field.id];
@@ -998,9 +1050,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
   );
 
   Widget _airQualityLabBlock() => Card(
-    color: const Color(0xFFF7FAFF),
+    color: Colors.white,
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1013,6 +1065,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
             'Gere o vínculo seguro para o laboratório informar o laudo desta amostra.',
           ),
           const SizedBox(height: 10),
+          for (final field in _visibleFields.where(
+            (field) => field.id == 9 || field.id == 10,
+          )) ...[
+            Text(field.label, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 4),
+            _fieldControl(field),
+            const SizedBox(height: 8),
+          ],
           Chip(
             avatar: const Icon(Icons.hourglass_empty, size: 18),
             label: Text(

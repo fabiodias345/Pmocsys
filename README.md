@@ -18,6 +18,8 @@ equipes, usuários administrativos, ordens e preços de serviços. A agenda poss
 reserva mensal, modos diários, bloqueios de calendário, redistribuição e clima
 informativo. As O.S. aceitam corretiva, duto, exaustão, cortina de ar, pressão,
 qualidade do ar e movimentação, com equipe escolhida manualmente pelo administrador.
+O escopo administrativo separa o `admin_technical` no HU, o `admin_financial` no
+AEHU e mantém o `admin` com visão da empresa inteira.
 Leitura assistida por IA depende de configuração e homologação externa.
 
 O APK já executa checklists dinâmicos, fotos, GPS, assinatura quando aplicável,
