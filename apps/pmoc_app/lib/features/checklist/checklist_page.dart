@@ -366,11 +366,24 @@ class _ChecklistPageState extends State<ChecklistPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(field.label, style: const TextStyle(fontSize: 12)),
+        Text(
+          _airQualityDisplayLabel(field),
+          style: const TextStyle(fontSize: 12),
+        ),
         const SizedBox(height: 4),
         _fieldControl(field),
       ],
     );
+  }
+
+  String _airQualityDisplayLabel(ChecklistField field) {
+    final label = field.label.toLowerCase();
+    if (_isAirQualityService &&
+        label.contains('sala') &&
+        (label.contains('fuel') || label.contains('qrcode'))) {
+      return 'Código QRCODE/Sala';
+    }
+    return field.label;
   }
 
   Widget _airQualityHeader(int answered) {
@@ -1735,7 +1748,11 @@ class _ChecklistPageState extends State<ChecklistPage> {
   String? _airQualityHint(ChecklistField field) {
     if (!_isAirQualityService) return null;
     return switch (field.label) {
-      'Código QRCODE/Sala' => 'Ex.: QR-001 / Sala 203',
+      _
+          when field.label.toLowerCase().contains('sala') &&
+              (field.label.toLowerCase().contains('fuel') ||
+                  field.label.toLowerCase().contains('qrcode')) =>
+        'Ex.: QR-001 / Sala 203',
       'Ponto de coleta' => 'Ex.: Centro da sala',
       'CO₂ (ppm)' => 'Ex.: 800',
       'Umidade relativa (%)' => 'Ex.: 50',
