@@ -21,7 +21,7 @@ test('QAI exige foto da sala e usa o nome Qrcode/Sala', () => {
   assert.match(page, /air_quality_room/);
   assert.match(page, /Adicionar amostra/);
   assert.match(page, /sampleKey: sample\.clientKey/);
-  assert.match(migration, /Qrcode\/Sala/);
+  assert.match(migration, /QRCODE\/Sala/);
   assert.match(samplesMigration, /source_type, source_id, sample_key/);
   assert.match(routes, /body\.sampleKey/);
 });

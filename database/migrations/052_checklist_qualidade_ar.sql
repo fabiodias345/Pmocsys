@@ -17,7 +17,7 @@ INSERT INTO service_checklist_fields
 SELECT d.id, v.ord, v.label, v.field_type, v.required, v.unit, v.help_text
 FROM service_checklist_defs d
 CROSS JOIN (VALUES
-  (1, 'Código FUEL / Sala', 'text', true, NULL, 'Informe o código FUEL e a identificação da sala.'),
+  (1, 'Código QRCODE/Sala', 'text', true, NULL, 'Informe o código QRCODE e a identificação da sala.'),
   (2, 'Ponto de coleta', 'text', true, NULL, 'Informe o ponto exato de coleta.'),
   (3, 'Tipo de coleta', 'status', true, NULL, 'Selecione Semestral de Rotina, Pós-Obras ou Suspeita de Surto.'),
   (4, 'CO₂ (ppm)', 'number', true, 'ppm', 'Informe a concentração de dióxido de carbono.'),

@@ -1735,7 +1735,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
   String? _airQualityHint(ChecklistField field) {
     if (!_isAirQualityService) return null;
     return switch (field.label) {
-      'Código Qrcode/Sala' => 'Ex.: QR-001 / Sala 203',
+      'Código QRCODE/Sala' => 'Ex.: QR-001 / Sala 203',
       'Ponto de coleta' => 'Ex.: Centro da sala',
       'CO₂ (ppm)' => 'Ex.: 800',
       'Umidade relativa (%)' => 'Ex.: 50',
