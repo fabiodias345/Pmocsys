@@ -343,6 +343,7 @@ class ApiClient {
     required int orderId,
     required int equipmentId,
     String? sampleId,
+    String? sampleKey,
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/app/air-quality/lab-link'),
@@ -352,6 +353,8 @@ class ApiClient {
         'equipmentId': equipmentId,
         if (sampleId != null && sampleId.trim().isNotEmpty)
           'sampleId': sampleId.trim(),
+        if (sampleKey != null && sampleKey.trim().isNotEmpty)
+          'sampleKey': sampleKey.trim(),
       }),
     );
     final payload = _decode(response);

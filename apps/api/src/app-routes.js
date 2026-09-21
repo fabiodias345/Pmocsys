@@ -180,6 +180,7 @@ async function createAirQualityLabLink(request, response, user, body) {
   const orderId = Number(body.orderId);
   const equipmentId = Number(body.equipmentId);
   const sampleId = String(body.sampleId || '').trim() || null;
+  const sampleKey = String(body.sampleKey || '').trim() || 'legacy';
   if (!Number.isInteger(orderId) || !Number.isInteger(equipmentId)) {
     return json(response, 400, { error: 'invalid_air_quality_context' }, request);
   }
@@ -202,10 +203,10 @@ async function createAirQualityLabLink(request, response, user, body) {
   }
 
   const existing = (await pool.query(
-    `SELECT token, status, sample_id AS "sampleId", created_at AS "createdAt"
+    `SELECT token, status, sample_id AS "sampleId", sample_key AS "sampleKey", created_at AS "createdAt"
      FROM air_quality_lab_links
-     WHERE source_type = $1 AND source_id = $2`,
-    [order.source_type, order.id],
+     WHERE source_type = $1 AND source_id = $2 AND sample_key = $3`,
+    [order.source_type, order.id, sampleKey],
   )).rows[0];
   if (existing) {
     return json(response, 200, { ...existing, labUrl: airQualityLabUrl(existing.token) }, request);
@@ -214,10 +215,10 @@ async function createAirQualityLabLink(request, response, user, body) {
   const token = crypto.randomBytes(24).toString('base64url');
   const result = await pool.query(
     `INSERT INTO air_quality_lab_links
-      (company_id, source_id, source_type, equipment_id, technician_id, team_id, sample_id, token)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING token, status, sample_id AS "sampleId", created_at AS "createdAt"`,
-    [user.companyId, order.id, order.source_type, equipmentId, user.technicianId, user.teamId, sampleId, token],
+      (company_id, source_id, source_type, equipment_id, technician_id, team_id, sample_id, sample_key, token)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      RETURNING token, status, sample_id AS "sampleId", sample_key AS "sampleKey", created_at AS "createdAt"`,
+    [user.companyId, order.id, order.source_type, equipmentId, user.technicianId, user.teamId, sampleId, sampleKey, token],
   );
   const link = result.rows[0];
   return json(response, 201, { ...link, labUrl: airQualityLabUrl(link.token) }, request);
@@ -377,6 +378,7 @@ async function syncServices(request, response, user, body) {
         team_name: tech.team_name,
         technician_id: String(tech.id),
         checklistAnswers: checklistAnswers || [],
+        samples: Array.isArray(record.samples) ? record.samples : [],
         photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
         gps,
         ppe: ppe || null,

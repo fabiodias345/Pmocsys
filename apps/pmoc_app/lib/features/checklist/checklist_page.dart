@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../services/api_client.dart';
 import '../ordens_servico/services_page.dart';
+import 'air_quality_samples.dart';
 import 'checklist_support.dart';
 
 /// Dados para enviar a conclusão ao servidor (POST /app/sync).
@@ -74,6 +75,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool _workAtHeight = false;
   bool _creatingAirQualityLabLink = false;
   String? _airQualityLabUrl;
+  final _airQualitySamples = <AirQualitySampleDraft>[
+    AirQualitySampleDraft(clientKey: 'sample-1'),
+  ];
+  int _airQualitySampleSequence = 1;
 
   late final DateTime _startedAt = DateTime.now();
 
@@ -1302,7 +1307,102 @@ class _ChecklistPageState extends State<ChecklistPage> {
     ),
   );
 
-  Widget _airQualityLabBlock() => Card(
+  Widget _airQualityLabBlock() => _airQualitySamplesBlock();
+
+  Widget _airQualitySamplesBlock() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var index = 0; index < _airQualitySamples.length; index++)
+        _airQualitySampleCard(_airQualitySamples[index], index),
+      OutlinedButton.icon(
+        onPressed: () => setState(() {
+          _airQualitySampleSequence++;
+          _airQualitySamples.add(
+            AirQualitySampleDraft(
+              clientKey: 'sample-$_airQualitySampleSequence',
+            ),
+          );
+        }),
+        icon: const Icon(Icons.add),
+        label: const Text('Adicionar amostra'),
+      ),
+    ],
+  );
+
+  Widget _airQualitySampleCard(AirQualitySampleDraft sample, int index) => Card(
+    color: Colors.white,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'AMOSTRA ${index + 1}',
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
+              ),
+              if (_airQualitySamples.length > 1)
+                IconButton(
+                  tooltip: 'Remover amostra',
+                  onPressed: () => setState(() {
+                    _airQualitySamples.remove(sample);
+                  }),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+            ],
+          ),
+          TextFormField(
+            key: ValueKey('${sample.clientKey}-id'),
+            initialValue: sample.textAnswers[9],
+            decoration: const InputDecoration(
+              labelText: 'ID da amostra microbiolÃ³gica',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            onChanged: (value) => sample.textAnswers[9] = value,
+          ),
+          const SizedBox(height: 8),
+          if (sample.photo != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.memory(
+                sample.photo!,
+                height: 140,
+                fit: BoxFit.cover,
+              ),
+            ),
+          OutlinedButton.icon(
+            onPressed: () => _captureAirQualitySamplePhoto(sample),
+            icon: Icon(
+              sample.photo == null ? Icons.camera_alt_outlined : Icons.refresh,
+            ),
+            label: Text(
+              sample.photo == null
+                  ? 'Foto da coleta'
+                  : 'Tirar novamente foto da coleta',
+            ),
+          ),
+          if (sample.labUrl != null)
+            SelectableText(sample.labUrl!)
+          else
+            OutlinedButton.icon(
+              onPressed: sample.isComplete
+                  ? () => _createAirQualitySampleLabLink(sample)
+                  : null,
+              icon: const Icon(Icons.qr_code_2),
+              label: const Text('Gerar link do laboratÃ³rio'),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  // Kept temporarily for compatibility with the previous single-sample flow.
+  // ignore: unused_element
+  Widget _legacyAirQualityLabBlock() => Card(
     color: Colors.white,
     child: Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
@@ -1416,6 +1516,57 @@ class _ChecklistPageState extends State<ChecklistPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Não foi possível gerar o link: $error')),
       );
+    }
+  }
+
+  Future<void> _captureAirQualitySamplePhoto(
+    AirQualitySampleDraft sample,
+  ) async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 80,
+      maxWidth: 1600,
+    );
+    if (!mounted || picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    if (bytes.length > 5 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A foto deve ter no maximo 5 MB.')),
+      );
+      return;
+    }
+    setState(() => sample.photo = bytes);
+  }
+
+  Future<void> _createAirQualitySampleLabLink(
+    AirQualitySampleDraft sample,
+  ) async {
+    final submission = widget.submission;
+    final equipmentId = submission?.equipmentId;
+    if (submission == null || equipmentId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('A amostra precisa estar vinculada a uma ordem.'),
+        ),
+      );
+      return;
+    }
+    try {
+      final url = await submission.api.createAirQualityLabLink(
+        token: submission.session.token,
+        orderId: submission.orderId,
+        equipmentId: equipmentId,
+        sampleId: sample.textAnswers[9],
+        sampleKey: sample.clientKey,
+      );
+      if (mounted) setState(() => sample.labUrl = url);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('NÃ£o foi possÃ­vel gerar o link: $error')),
+        );
+      }
     }
   }
 
@@ -1747,6 +1898,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
       return false;
     }
     if (_isAirQualityService && _airQualityRoomPhoto == null) return false;
+    if (_isAirQualityService &&
+        !_airQualitySamples.any((sample) => sample.isComplete)) {
+      return false;
+    }
     if (_usesStandardEvidence &&
         !_isAirQualityService &&
         _requiresCycleSignature &&
@@ -1762,6 +1917,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       return false;
     }
     for (final field in _visibleFields) {
+      if (_isAirQualitySampleField(field)) continue;
       if (!_isFieldRequired(field)) continue;
       switch (field.fieldType) {
         case 'yes_no':
@@ -1786,6 +1942,12 @@ class _ChecklistPageState extends State<ChecklistPage> {
     return true;
   }
 
+  bool _isAirQualitySampleField(ChecklistField field) {
+    if (!_isAirQualityService) return false;
+    final label = field.label.toLowerCase();
+    return label.contains('amostra microbiol') || label == 'foto da coleta';
+  }
+
   bool _isAnswered(ChecklistField field) {
     return switch (field.fieldType) {
       'yes_no' => _yesNoAnswers.containsKey(field.id),
@@ -1803,7 +1965,12 @@ class _ChecklistPageState extends State<ChecklistPage> {
     if (_isAirQualityService && _airQualityRoomPhoto == null) {
       pending.add('Foto da sala');
     }
+    if (_isAirQualityService &&
+        !_airQualitySamples.any((sample) => sample.isComplete)) {
+      pending.add('Pelo menos uma amostra completa');
+    }
     for (final field in _visibleFields) {
+      if (_isAirQualitySampleField(field)) continue;
       if (!_isFieldRequired(field)) continue;
       final missingAnswer = !_isAnswered(field);
       final missingNonConformityReason =
@@ -1929,6 +2096,19 @@ class _ChecklistPageState extends State<ChecklistPage> {
       final photos = _photos.values.map((bytes) {
         return {'data': base64Encode(bytes), 'mimeType': 'image/jpeg'};
       }).toList();
+      final samples = _airQualitySamples
+          .where((sample) => sample.isComplete)
+          .map((sample) => sample.toJson())
+          .toList();
+      for (final sample in _airQualitySamples) {
+        if (sample.photo != null) {
+          photos.add({
+            'kind': 'air_quality_sample:${sample.clientKey}',
+            'data': base64Encode(sample.photo!),
+            'mimeType': 'image/jpeg',
+          });
+        }
+      }
       if (_initialPhoto != null) {
         photos.insert(0, {
           'kind': _isFilterService ? 'dirty_filter' : 'initial_equipment',
@@ -1974,6 +2154,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
               'confirmedAt': DateTime.now().toUtc().toIso8601String(),
             },
             'checklistAnswers': checklistAnswers,
+            'samples': samples,
             'photos': photos,
             'notes': _notes.isEmpty ? null : _notes,
             'signature': _signature == null ? null : base64Encode(_signature!),
