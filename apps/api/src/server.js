@@ -12,6 +12,7 @@ const { handleAppRoutes } = require('./app-routes');
 const { handleDashboardSummary } = require('./dashboard-summary');
 const { handleReports } = require('./reports');
 const { handleFinancialReports } = require('./financial-reports');
+const { handleRoomEvaluations } = require('./room-evaluations');
 const { handleGmailEmail } = require('./gmail-email');
 const { fullAdmin, technicalAdmin } = require('./access');
 const { uploadFiles, serveFile } = require('./robot-evidence');
@@ -38,6 +39,7 @@ function createServer() {
     if (url.pathname === '/dashboard/summary' && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleDashboardSummary(request, response, user, url); }
     if ((url.pathname === '/financial/monthly-summary' || url.pathname === '/financial/monthly-summary/pdf') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); return handleFinancialReports(request, response, user, url); }
     if ((url.pathname === '/reports' || url.pathname.match(/^\/reports\/[^/]+\/pdf$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); response.setHeader('access-control-allow-origin', corsOrigin(request)); return handleReports(request, response, user, url); }
+    if (url.pathname.startsWith('/room-evaluations')) { const user = serviceOrderUser(request); const handled = await handleRoomEvaluations(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname.startsWith('/app')) { const user = appUser(request); return handleAppRoutes(request, response, user, url); }
     if (url.pathname.match(/^\/evidence-upload\/[A-Z2-9]{8}$/)) return uploadFiles(request, response, url.pathname.split('/').pop());
     if (url.pathname.match(/^\/evidence-files\/[A-Z2-9]{8}\/\d+$/)) return serveFile(request, response, url.pathname.split('/')[2], url.pathname.split('/')[3]);

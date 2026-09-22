@@ -18,8 +18,10 @@ setTimeout(() => {
   };
 }, 10);
 
+function renderLabLinks(details) { const samples = Array.isArray(details?.samples) ? details.samples : []; const links = samples.filter((sample) => sample?.labUrl).map((sample, index) => `<li><b>Amostra ${esc(sample.sampleId || sample.clientKey || index + 1)}</b> — <a href="${esc(sample.labUrl)}" target="_blank" rel="noopener">Abrir link do laboratório</a></li>`); return links.length ? `<h3>Links do laboratório</h3><ul>${links.join('')}</ul>` : ''; }
 const reportApi = 'http://localhost:3003';
 const reportToken = localStorage.getItem('pmocsys_token');
+setTimeout(() => { const reportOpenAuditWithLab = openAudit; openAudit = (index) => { reportOpenAuditWithLab(index); const row = currentData?.rows?.[index]; const content = document.querySelector('#audit-content'); if (row?.service_type === 'air_quality' && content) content.insertAdjacentHTML('beforeend', renderLabLinks(row.details || {})); }; }, 20);
 const reportNames = { daily: ['Relatorio diario', 'Execucao por data'], monthly: ['Relatorio mensal', 'Medicao e pagamento'], equipment: ['Por maquina', 'Historico completo'], team: ['Por equipe', 'Producao e pendencias'], corrective: ['Corretivas', 'O.S. e diagnosticos'], audit: ['Auditoria', 'Evidencias e inconsistencias'] };
 const labels = { filter_cleaning: 'Filtros', hygienization: 'Higienizacao', condenser_cleaning: 'Condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustao', air_curtain: 'Cortina de ar', pressure: 'Pressao', air_quality: 'Qualidade do ar', movement: 'Movimentacao' };
 const serviceTypeFilter = document.querySelector('select[name="serviceType"]');

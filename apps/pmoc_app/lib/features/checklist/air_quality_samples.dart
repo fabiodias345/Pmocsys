@@ -15,5 +15,6 @@ class AirQualitySampleDraft {
     'clientKey': clientKey,
     'sampleId': textAnswers[9]?.trim(),
     'collectionPoint': textAnswers[2]?.trim(),
+    if (labUrl != null) 'labUrl': labUrl,
   };
 }

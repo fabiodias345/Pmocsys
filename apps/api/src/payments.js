@@ -1,6 +1,6 @@
 const { pool } = require('./db');
 const { financialAdmin, technicalAdmin } = require('./access');
-const TYPES = ['filter_cleaning', 'hygienization', 'condenser_cleaning', 'corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement'];
+const TYPES = ['filter_cleaning', 'hygienization', 'condenser_cleaning', 'corrective', 'duct', 'exhaust', 'air_curtain', 'movement'];
 const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, PUT, OPTIONS' }); response.end(JSON.stringify(body)); };
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 async function handlePayments(request, response, user, url) {

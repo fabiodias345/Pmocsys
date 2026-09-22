@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { enrichChecklistAnswers } = require('../src/reports');
+const { enrichChecklistAnswers, mergeAirQualityLabLinks } = require('../src/reports');
 
 test('relatorio recupera o nome da pergunta pelo fieldId', () => {
   const result = enrichChecklistAnswers(
@@ -15,4 +15,16 @@ test('relatorio recupera o nome da pergunta pelo fieldId', () => {
   assert.equal(result[0].fieldType, 'yes_no');
   assert.equal(result[1].label, 'Foto do filtro limpo e reinstalado');
   assert.equal(result[1].value, 'Foto ou evidência anexada');
+});
+
+test('relatorio preserva o link do laboratorio por amostra', () => {
+  const details = mergeAirQualityLabLinks(
+    { samples: [{ clientKey: 'sample-1', sampleId: 'LAB-001' }] },
+    [{ sampleKey: 'sample-1', sampleId: 'LAB-001', token: 'token-abc' }],
+  );
+
+  assert.equal(
+    details.samples[0].labUrl,
+    'http://localhost:4173/qualidade-ar-laboratorio.html?token=token-abc',
+  );
 });

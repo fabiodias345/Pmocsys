@@ -3,9 +3,9 @@ try { sessionUser = JSON.parse(localStorage.getItem('pmocsys_user') || 'null'); 
 const role = sessionUser?.role;
 const isGeneralAdmin = role === 'admin' && !sessionUser?.establishment_id && !sessionUser?.establishmentId;
 const allowed = {
-  admin: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'empresas.html', 'equipes.html', 'usuarios.html', 'pagamentos.html', 'relatorios.html'],
-  admin_technical: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'equipes.html', 'relatorios.html'],
-  admin_financial: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'equipes.html', 'relatorios.html'],
+  admin: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'empresas.html', 'equipes.html', 'usuarios.html', 'pagamentos.html', 'relatorios.html'],
+  admin_technical: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html'],
+  admin_financial: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html'],
 };
 const accessPage = location.pathname.split('/').pop() || 'index.html';
 if (!sessionUser || !allowed[role]?.includes(accessPage)) location.replace('./dashboard.html');
@@ -46,6 +46,14 @@ function applyAccess() {
       localStorage.removeItem('pmocsys_user');
       window.location.replace('./');
     });
+  });
+  document.querySelectorAll('.topnav, .nav').forEach((nav) => {
+    if (!nav.querySelector('a[href*="avaliacoes-salas.html"]')) {
+      const evaluationsLink = document.createElement('a');
+      evaluationsLink.href = './avaliacoes-salas.html';
+      evaluationsLink.textContent = 'Avaliações de salas';
+      nav.insertBefore(evaluationsLink, nav.querySelector('a[href*="empresas.html"]') || null);
+    }
   });
   document.querySelectorAll('.topnav, .nav').forEach((nav) => {
     if (!isGeneralAdmin || nav.querySelector('a[href*="usuarios.html"]')) return;

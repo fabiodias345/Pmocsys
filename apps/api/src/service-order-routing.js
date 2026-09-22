@@ -3,8 +3,6 @@ const { pool } = require('./db');
 const ROUTING = {
   duct: { hu: ['hygienization', 'corrective'], aehu: ['general'] },
   exhaust: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
-  pressure: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
-  air_quality: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
   air_curtain: { hu: ['corrective', 'hygienization'], aehu: ['general'] },
   movement: { hu: ['filter', 'hygienization'], aehu: ['general'] },
 };

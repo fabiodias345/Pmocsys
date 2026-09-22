@@ -39,7 +39,7 @@ function establishmentScope(user) {
 async function listManagement(user) {
   const companyId = user.companyId;
   const scope = establishmentScope(user);
-  const result = await pool.query(`SELECT t.id, t.name, t.role, t.is_fixed, e.code AS establishment_code,
+  const result = await pool.query(`SELECT t.id, t.name, t.role, t.is_fixed, t.nr_required, t.lab_responsible_name, t.lab_responsible_rg, t.lab_responsible_phone, t.lab_responsible_email, e.code AS establishment_code,
     tech.id AS technician_id, tech.full_name AS technician_name, tech.login AS technician_login,
     tech.photo_data AS technician_photo_data, tech.photo_mime_type AS technician_photo_mime_type, tech.photo_sha256 AS technician_photo_sha256,
     ass.id AS assistant_id, ass.full_name AS assistant_name, ass.photo_data AS assistant_photo_data, ass.photo_mime_type AS assistant_photo_mime_type, ass.photo_sha256 AS assistant_photo_sha256
@@ -62,7 +62,7 @@ async function listManagement(user) {
     const certifications = Object.fromEntries(TYPES.map((type) => [type, technicianList.find((item) => item.certification_type === type) || { certification_type: type, ...certificationStatus(null) }]));
     const assistantCertifications = Object.fromEntries(TYPES.map((type) => [type, assistantList.find((item) => item.certification_type === type) || { certification_type: type, ...certificationStatus(null) }]));
     const invalidRequired = (list) => ['NR10', 'NR35'].some((type) => ['missing', 'expired'].includes(list[type].state));
-    const blocked = !team.technician_id || !team.assistant_id || invalidRequired(certifications) || invalidRequired(assistantCertifications);
+    const blocked = team.nr_required && (!team.technician_id || !team.assistant_id || invalidRequired(certifications) || invalidRequired(assistantCertifications));
     return { ...team, establishment_label: team.establishment_code === 'HE' ? 'AEHU' : team.establishment_code, certifications, assistant_certifications: assistantCertifications, ready: !blocked };
   });
 }
@@ -243,8 +243,9 @@ async function handleTeamManagement(request, response, user, url) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const owner = await client.query('SELECT id FROM teams WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(team[1]), user.companyId]);
+        const owner = await client.query('SELECT id, is_fixed FROM teams WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(team[1]), user.companyId]);
         if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'team_not_found' }, request); }
+        if (owner.rows[0].is_fixed) { await client.query('ROLLBACK'); return json(response, 409, { error: 'fixed_team_cannot_be_deleted' }, request); }
         await client.query('UPDATE users SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
         await client.query('UPDATE agenda_services SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
         await client.query('DELETE FROM team_compositions WHERE team_id=$1', [Number(team[1])]);

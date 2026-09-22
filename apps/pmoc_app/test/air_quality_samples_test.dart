@@ -15,4 +15,12 @@ void main() {
     expect(first.isComplete, isFalse);
     expect(second.isComplete, isFalse);
   });
+
+  test('sample draft persists the laboratory link in the report payload', () {
+    final sample = AirQualitySampleDraft(clientKey: 'sample-1')
+      ..textAnswers[9] = 'LAB-001'
+      ..labUrl = 'http://localhost:4173/qualidade-ar-laboratorio.html?token=abc';
+
+    expect(sample.toJson()['labUrl'], contains('token=abc'));
+  });
 }

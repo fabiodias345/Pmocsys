@@ -21,6 +21,7 @@ class ChecklistSubmission {
     required this.orderId,
     required this.equipmentId,
     required this.serviceType,
+    this.roomEvaluationId,
     this.preventiveFinal = true,
   });
 
@@ -29,6 +30,7 @@ class ChecklistSubmission {
   final int orderId;
   final int? equipmentId;
   final String serviceType;
+  final int? roomEvaluationId;
   final bool preventiveFinal;
 }
 
@@ -220,6 +222,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
               else if (!_isAirQualityService)
                 ..._buildFields(),
               if (_isAirQualityService) _airQualityLabBlock(),
+              if (_isAirQualityService) _airQualityResponsibleBlock(),
               if (_isDuctService) _ductFinalEvidenceBlock(),
               if (_isDuctService && _robotWasUsed) _robotEvidenceBlock(),
               if (_usesStandardEvidence &&
@@ -1228,6 +1231,24 @@ class _ChecklistPageState extends State<ChecklistPage> {
     );
   }
 
+  Widget _airQualityResponsibleBlock() => Card(
+    color: Colors.white,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Assinatura do encarregado',
+            style: TextStyle(fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 8),
+          _responsibleRecordField(),
+        ],
+      ),
+    ),
+  );
+
   Future<void> _openResponsibleRecord() async {
     final record = await ResponsibleRecordDialog.show(
       context,
@@ -1398,9 +1419,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
                   : 'Tirar novamente foto da coleta',
             ),
           ),
-          if (sample.labUrl != null)
-            SelectableText(sample.labUrl!)
-          else
+          if (sample.labUrl != null) ...[
+            SelectableText(sample.labUrl!),
+            OutlinedButton.icon(
+              onPressed: () => _copyAirQualityLabLink(sample.labUrl!),
+              icon: const Icon(Icons.copy_outlined),
+              label: const Text('Copiar link'),
+            ),
+          ] else
             OutlinedButton.icon(
               onPressed: sample.isComplete
                   ? () => _createAirQualitySampleLabLink(sample)
@@ -1412,6 +1438,14 @@ class _ChecklistPageState extends State<ChecklistPage> {
       ),
     ),
   );
+
+  Future<void> _copyAirQualityLabLink(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Link do laboratório copiado.')),
+    );
+  }
 
   // Kept temporarily for compatibility with the previous single-sample flow.
   // ignore: unused_element
@@ -1919,6 +1953,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
         !_airQualitySamples.any((sample) => sample.isComplete)) {
       return false;
     }
+    if (_isAirQualityService && _responsibleRecord?.isComplete != true) {
+      return false;
+    }
     if (_usesStandardEvidence &&
         !_isAirQualityService &&
         _requiresCycleSignature &&
@@ -1985,6 +2022,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
     if (_isAirQualityService &&
         !_airQualitySamples.any((sample) => sample.isComplete)) {
       pending.add('Pelo menos uma amostra completa');
+    }
+    if (_isAirQualityService && _responsibleRecord?.isComplete != true) {
+      pending.add('Assinatura do encarregado');
     }
     for (final field in _visibleFields) {
       if (_isAirQualitySampleField(field)) continue;
@@ -2151,6 +2191,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
         records: [
           {
             'orderId': submission.orderId,
+            if (submission.roomEvaluationId != null)
+              'roomEvaluationId': submission.roomEvaluationId,
             'equipmentId': submission.equipmentId,
             'serviceType': submission.serviceType,
             'startedAt': _startedAt.toUtc().toIso8601String(),

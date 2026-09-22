@@ -151,3 +151,35 @@ test('rotas de técnico exigem perfil técnico (financeiro recebe 403)', async (
   const remove = await api(base, financialToken, `/technicians/${fixture.techId}`, 'DELETE');
   assert.equal(remove.status, 403);
 });
+test('DELETE /teams/:id preserva equipe fixa e permite apagar equipe criada', async (t) => {
+  const fixture = await seed();
+  const { base, adminToken } = await start(t, fixture);
+  await pool.query('UPDATE teams SET is_fixed=true WHERE id=$1', [fixture.teamId]);
+  const fixed = await api(base, adminToken, `/teams/${fixture.teamId}`, 'DELETE');
+  assert.equal(fixed.status, 409);
+  await pool.query('UPDATE teams SET is_fixed=false WHERE id=$1', [fixture.teamId]);
+  const removable = await api(base, adminToken, `/teams/${fixture.teamId}`, 'DELETE');
+  assert.equal(removable.status, 200);
+  assert.equal(removable.deleted, true);
+});
+test('POST /teams cria laboratório para avaliações de salas', async (t) => {
+  const fixture = await seed();
+  const { base, adminToken } = await start(t, fixture);
+  const result = await api(base, adminToken, '/teams', 'POST', {
+    establishmentId: fixture.huId,
+    name: 'Laboratório de Avaliações',
+    role: 'room_evaluations',
+    capacityMinutes: 480,
+    responsibleName: 'Maria da Coleta',
+    responsibleRg: '1234567',
+    responsiblePhone: '(43) 99999-0000',
+    responsibleEmail: 'maria.coleta@laboratorio.test',
+    nrRequired: false,
+  });
+  assert.equal(result.status, 201);
+  assert.equal(result.team.role, 'room_evaluations');
+  assert.equal(result.team.nr_required, false);
+  const incomplete = await api(base, adminToken, '/teams', 'POST', { establishmentId: fixture.huId, name: 'Laboratório incompleto', role: 'room_pressure', capacityMinutes: 480 });
+  assert.equal(incomplete.status, 400);
+  assert.equal(incomplete.error, 'laboratory_responsible_required');
+});

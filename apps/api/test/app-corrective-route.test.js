@@ -6,7 +6,9 @@ test('rota do app inclui ordens corretivas e identifica a origem da ordem', () =
   const source = fs.readFileSync('apps/api/src/app-routes.js', 'utf8');
   const serviceOrdersSource = fs.readFileSync('apps/api/src/service-orders.js', 'utf8');
   assert.match(source, /FROM service_orders o/);
-  assert.match(source, /service_type IN \('corrective', 'duct', 'pressure', 'air_quality', 'exhaust', 'air_curtain', 'movement'\)/);
+  assert.match(source, /serviceTypes\.includes\('air_curtain'\).*checklistTypes\.includes\('exhaust'\)/s);
+  assert.doesNotMatch(source, /service_type IN \('corrective', 'duct', 'pressure', 'air_quality', 'exhaust', 'air_curtain', 'movement'\)/);
+  assert.match(source, /room_evaluation_tasks/);
   assert.match(source, /order_source/);
   assert.match(serviceOrdersSource, /service_orders o/);
   assert.match(serviceOrdersSource, /status NOT IN \('completed', 'cancelled'\)/);

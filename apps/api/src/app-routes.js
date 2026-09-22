@@ -105,7 +105,7 @@ async function getRoute(request, response, user, date) {
      FROM service_orders o
      JOIN equipment eq ON eq.id = o.equipment_id
      JOIN units u ON u.id = eq.unit_id
-       WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'pressure', 'air_quality', 'exhaust', 'air_curtain', 'movement')
+       WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'air_curtain', 'movement')
        AND COALESCE(o.scheduled_for, o.request_date) <= $2
        AND o.status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY 8, 6`,
@@ -113,8 +113,25 @@ async function getRoute(request, response, user, date) {
   )).rows;
 
   // 3. Checklists ativos para os tipos de serviço encontrados no dia
+  const roomEvaluations = (await pool.query(
+    `SELECT t.id, t.room_id AS "roomId", t.evaluation_type AS "evaluationType", t.status,
+            to_char(t.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
+            r.code AS "roomCode", r.name AS "roomName", r.sector, r.classification,
+            c.id AS "campaignId"
+     FROM room_evaluation_tasks t
+     JOIN room_evaluation_rooms r ON r.id = t.room_id
+     JOIN room_evaluation_campaigns c ON c.id = t.campaign_id
+     WHERE t.team_id = $1 AND t.scheduled_for = $2
+       AND t.status IN ('scheduled', 'sent', 'in_progress', 'incomplete')
+     ORDER BY r.sector, r.name`,
+    [tech.team_id, routeDate],
+  )).rows;
   const serviceTypes = [...new Set(orders.map((o) => o.serviceType))];
+  roomEvaluations.forEach((item) => { if (!serviceTypes.includes(item.evaluationType)) serviceTypes.push(item.evaluationType); });
   const checklistTypes = [...serviceTypes];
+  if (serviceTypes.includes('air_curtain') && !checklistTypes.includes('exhaust')) {
+    checklistTypes.push('exhaust');
+  }
   if (serviceTypes.some((type) => ['exhaust', 'air_curtain'].includes(type)) && !checklistTypes.includes('corrective')) {
     checklistTypes.push('corrective');
   }
@@ -172,6 +189,7 @@ async function getRoute(request, response, user, date) {
     checklists,
     equipment: equipmentDetails,
     recentHistory,
+    roomEvaluations,
     checklistVersion: Math.max(...checklists.map((c) => c.version), 0),
   }, request);
 }
@@ -313,7 +331,25 @@ async function syncServices(request, response, user, body) {
     await client.query('BEGIN');
 
     for (const record of body.records) {
-      const { orderId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode, preventiveFinal = false } = record;
+      const { orderId, roomEvaluationId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode, preventiveFinal = false } = record;
+
+      const roomTaskId = Number(roomEvaluationId || (['pressure', 'air_quality'].includes(serviceType) ? orderId : 0));
+      if (Number.isInteger(roomTaskId) && roomTaskId > 0 && ['pressure', 'air_quality'].includes(serviceType)) {
+        const roomTask = (await client.query(
+          `SELECT t.id, t.evaluation_type, t.status
+           FROM room_evaluation_tasks t
+           WHERE t.id=$1 AND t.company_id=$2 AND t.team_id=$3
+             AND t.evaluation_type=$4 AND t.status IN ('scheduled','sent','in_progress','incomplete')`,
+          [roomTaskId, tech.company_id, tech.team_id, serviceType],
+        )).rows[0];
+        if (!roomTask) { results.push({ orderId: roomTaskId, status: 'rejected', reason: 'room_evaluation_not_found_or_not_yours' }); continue; }
+        const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature, responsible });
+        if (evidenceReason) { results.push({ orderId: roomTaskId, status: 'rejected', reason: evidenceReason }); continue; }
+        const details = { team_id: String(tech.team_id), team_name: tech.team_name, technician_id: String(tech.id), checklistAnswers: checklistAnswers || [], samples: Array.isArray(record.samples) ? record.samples : [], photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })), gps, ppe: ppe || null, responsible: responsible || null, signature, notes: record.notes || null, startedAt, completedAt, syncTime: new Date().toISOString() };
+        await client.query(`UPDATE room_evaluation_tasks SET status='completed', started_at=COALESCE($2::timestamptz, started_at), completed_at=COALESCE($3::timestamptz, now()), result=$4::jsonb WHERE id=$1`, [roomTaskId, startedAt, completedAt, JSON.stringify(details)]);
+        results.push({ orderId: roomTaskId, status: 'synced' });
+        continue;
+      }
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
@@ -323,7 +359,7 @@ async function syncServices(request, response, user, body) {
          WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
          UNION ALL
          SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, NULL::boolean, NULL::timestamptz, NULL::timestamptz, 'service_order' AS order_source FROM service_orders
-         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'pressure', 'air_quality', 'exhaust', 'air_curtain', 'movement')
+         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'exhaust', 'air_curtain', 'movement')
            AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
         [orderId, tech.team_id],

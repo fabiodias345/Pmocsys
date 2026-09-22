@@ -3,7 +3,8 @@ const { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAge
 const { weatherForCompany } = require('./weather');
 const { technicalAdmin, fullAdmin } = require('./access');
 
-const TEAM_ROLES = ['general', 'filter', 'hygienization', 'corrective'];
+const TEAM_ROLES = ['general', 'filter', 'hygienization', 'corrective', 'room_pressure', 'room_air_quality', 'room_evaluations'];
+const ROOM_EVALUATION_ROLES = ['room_pressure', 'room_air_quality', 'room_evaluations'];
 const DEFAULT_AGENDA_STANDARD = { filterCleaning: 30, hygienization: 5 };
 
 function json(response, status, body, request) {
@@ -19,6 +20,8 @@ async function readBody(request) {
 }
 
 const nullable = (value) => String(value ?? '').trim() || null;
+const laboratoryRole = (role) => ROOM_EVALUATION_ROLES.includes(role);
+const validLaboratoryResponsible = (body) => laboratoryRole(nullable(body.role)) && nullable(body.responsibleName) && nullable(body.responsibleRg) && nullable(body.responsiblePhone) && nullable(body.responsibleEmail);
 const admin = (user) => technicalAdmin(user);
 const generalAdmin = (user) => fullAdmin(user);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -282,9 +285,11 @@ async function handleAgenda(request, response, user, url) {
       const role = nullable(body.role) || 'general';
       if (!name || !establishmentId) return invalid(response, 'name_and_establishment_required');
       if (!TEAM_ROLES.includes(role)) return invalid(response, 'invalid_team_role');
+      if (laboratoryRole(role) && !validLaboratoryResponsible(body)) return invalid(response, 'laboratory_responsible_required');
       const establishment = await pool.query('SELECT id FROM establishments WHERE id = $1 AND company_id = $2', [establishmentId, user.companyId]);
       if (!establishment.rows[0]) return invalid(response, 'establishment_not_found');
-      const result = await pool.query('INSERT INTO teams (company_id, establishment_id, name, capacity_minutes, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, role, capacity_minutes', [user.companyId, establishmentId, name, capacityMinutes, role]);
+      const nrRequired = body.nrRequired === undefined ? !laboratoryRole(role) : Boolean(body.nrRequired);
+      const result = await pool.query('INSERT INTO teams (company_id, establishment_id, name, capacity_minutes, role, nr_required, lab_responsible_name, lab_responsible_rg, lab_responsible_phone, lab_responsible_email) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, name, role, capacity_minutes, nr_required', [user.companyId, establishmentId, name, capacityMinutes, role, nrRequired, nullable(body.responsibleName), nullable(body.responsibleRg), nullable(body.responsiblePhone), nullable(body.responsibleEmail)]);
       return json(response, 201, { team: result.rows[0] }, request);
     }
     const teamMatch = url.pathname.match(/^\/teams\/(\d+)$/);

@@ -83,9 +83,7 @@ final checklistTypesInDisplayOrder = <ChecklistType>[
   checklistTypes[3],
   checklistTypes[1],
   checklistTypes[4],
-  checklistTypes[5],
   checklistTypes[7],
-  checklistTypes[6],
   checklistTypes[8],
 ];
 

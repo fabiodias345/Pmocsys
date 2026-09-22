@@ -96,6 +96,43 @@ class RouteOrder {
   );
 }
 
+class RoomEvaluationTask {
+  const RoomEvaluationTask({
+    required this.id,
+    required this.roomId,
+    required this.evaluationType,
+    required this.status,
+    required this.scheduledFor,
+    required this.roomCode,
+    required this.roomName,
+    required this.sector,
+    required this.classification,
+  });
+
+  final int id;
+  final int roomId;
+  final String evaluationType;
+  final String status;
+  final String scheduledFor;
+  final String roomCode;
+  final String roomName;
+  final String? sector;
+  final String? classification;
+
+  factory RoomEvaluationTask.fromJson(Map<String, dynamic> json) =>
+      RoomEvaluationTask(
+        id: _asInt(json['id']) ?? 0,
+        roomId: _asInt(json['roomId']) ?? 0,
+        evaluationType: json['evaluationType'] as String? ?? '',
+        status: json['status'] as String? ?? 'scheduled',
+        scheduledFor: json['scheduledFor'] as String? ?? '',
+        roomCode: json['roomCode'] as String? ?? '',
+        roomName: json['roomName'] as String? ?? '',
+        sector: json['sector'] as String?,
+        classification: json['classification'] as String?,
+      );
+}
+
 /// Campo do dicionário de checklists (service_checklist_fields).
 class ChecklistField {
   const ChecklistField({
@@ -163,6 +200,7 @@ class DayRoute {
     required this.technician,
     required this.orders,
     required this.checklists,
+    this.roomEvaluations = const [],
   });
 
   final String date;
@@ -170,6 +208,7 @@ class DayRoute {
   final Map<String, dynamic> technician;
   final List<RouteOrder> orders;
   final List<RouteChecklist> checklists;
+  final List<RoomEvaluationTask> roomEvaluations;
 
   factory DayRoute.fromJson(Map<String, dynamic> json) => DayRoute(
     date: (json['date'] as String?) ?? '',
@@ -185,11 +224,20 @@ class DayRoute {
         .whereType<Map<String, dynamic>>()
         .map(RouteChecklist.fromJson)
         .toList(),
+    roomEvaluations: (json['roomEvaluations'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(RoomEvaluationTask.fromJson)
+        .toList(),
   );
 
   RouteChecklist? checklistFor(String serviceType) {
     for (final checklist in checklists) {
       if (checklist.serviceType == serviceType) return checklist;
+    }
+    if (serviceType == 'air_curtain') {
+      for (final checklist in checklists) {
+        if (checklist.serviceType == 'exhaust') return checklist;
+      }
     }
     if (serviceType == 'exhaust' || serviceType == 'air_curtain') {
       for (final checklist in checklists) {

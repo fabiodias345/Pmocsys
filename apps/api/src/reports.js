@@ -12,6 +12,27 @@ const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
 const text = (value) => String(value ?? '').trim() || null;
 const iso = (value, fallback) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : fallback;
 const today = () => new Date().toISOString().slice(0, 10);
+function airQualityLabUrl(token) {
+  const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || 'http://localhost:4173';
+  return `${baseUrl.replace(/\/$/, '')}/qualidade-ar-laboratorio.html?token=${encodeURIComponent(token)}`;
+}
+
+function mergeAirQualityLabLinks(details, links) {
+  if (!details || !links.length) return details;
+  const samples = Array.isArray(details.samples) ? details.samples : [];
+  const merged = [...samples];
+  for (const link of links) {
+    const index = merged.findIndex((sample) =>
+      (link.sampleKey && sample.clientKey === link.sampleKey) ||
+      (link.sampleId && sample.sampleId === link.sampleId),
+    );
+    const sample = { sampleId: link.sampleId, clientKey: link.sampleKey, labUrl: airQualityLabUrl(link.token) };
+    if (index >= 0) merged[index] = { ...merged[index], ...sample };
+    else merged.push(sample);
+  }
+  return { ...details, samples: merged };
+}
+
 function temperatureSummary(details) {
   const answers = Array.isArray(details?.checklistAnswers) ? details.checklistAnswers : [];
   return answers
@@ -113,15 +134,32 @@ async function queryReport(user, url) {
     ? await pool.query(`SELECT f.id, f.label, f.field_type AS "fieldType"
        FROM service_checklist_fields f
        JOIN service_checklist_defs d ON d.id = f.checklist_id
-       WHERE d.company_id = $1 AND d.service_type = ANY($2::text[]) AND d.active = true`, [user.companyId, serviceTypes])
+     WHERE d.company_id = $1 AND d.service_type = ANY($2::text[]) AND d.active = true`, [user.companyId, serviceTypes])
     : { rows: [] };
   const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field]));
+  const airQualityRows = result.rows.filter((row) => row.service_type === 'air_quality' && row.source_id && row.equipment_id);
+  const labLinks = airQualityRows.length
+    ? await pool.query(
+      `SELECT source_id AS "sourceId", equipment_id AS "equipmentId", sample_id AS "sampleId", sample_key AS "sampleKey", token
+       FROM air_quality_lab_links
+       WHERE company_id = $1 AND source_id = ANY($2::bigint[]) AND equipment_id = ANY($3::bigint[])`,
+      [user.companyId, airQualityRows.map((row) => row.source_id), airQualityRows.map((row) => row.equipment_id)],
+    )
+    : { rows: [] };
+  const linksByRecord = new Map();
+  for (const link of labLinks.rows) {
+    const key = `${link.sourceId}:${link.equipmentId}`;
+    linksByRecord.set(key, [...(linksByRecord.get(key) || []), link]);
+  }
   const sessionIds = result.rows.map((row) => row.robot_evidence_session_id).filter(Boolean);
   const evidenceFiles = sessionIds.length ? await pool.query('SELECT session_id, id, original_name AS name, mime_type AS "mimeType", size_bytes AS size FROM robot_evidence_files WHERE session_id = ANY($1::bigint[]) ORDER BY id', [sessionIds]) : { rows: [] };
   const filesBySession = new Map();
   evidenceFiles.rows.forEach((file) => filesBySession.set(file.session_id, [...(filesBySession.get(file.session_id) || []), file]));
   const enriched = result.rows.map((row) => {
-    const details = row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details;
+    let details = row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details;
+    if (row.service_type === 'air_quality') {
+      details = mergeAirQualityLabLinks(details, linksByRecord.get(`${row.source_id}:${row.equipment_id}`) || []);
+    }
     const robotEvidence = row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null;
     return { ...row, details, robotEvidence, temperature_summary: temperatureSummary(details) };
   });
@@ -244,7 +282,7 @@ async function handleReports(request, response, user, url) {
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports, enrichChecklistAnswers, consolidatePreventiveRows, preventiveAggregateStatus, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+module.exports = { handleReports, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
   const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
@@ -278,6 +316,13 @@ function pdfBufferWithRobotEvidence(type, data, user) {
         doc.fontSize(7).fillColor('#145f4b').text(`${robot.label} | Sessao ${robot.code} | Status: ${robot.status}`);
         if (robot.files.length) robot.files.forEach((file) => doc.fontSize(7).fillColor('#145f4b').text(file.name, { link: file.url, underline: true }));
         else doc.fontSize(7).fillColor('#8a5a00').text('Arquivos ainda nao enviados.');
+      }
+      if (row.service_type === 'air_quality') {
+        const samples = Array.isArray(row.details?.samples) ? row.details.samples : [];
+        samples.filter((sample) => sample?.labUrl).forEach((sample, index) => {
+          const label = sample.sampleId || sample.clientKey || index + 1;
+          doc.fontSize(7).fillColor('#145f4b').text(`Link laboratorio - amostra ${label}`, { link: sample.labUrl, underline: true });
+        });
       }
     });
     const range = doc.bufferedPageRange();

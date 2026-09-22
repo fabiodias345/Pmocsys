@@ -10,7 +10,8 @@ FROM companies c
 CROSS JOIN (VALUES
   ('filter_cleaning', '*'),
   ('hygienization', '*'),
-  ('corrective', '*')
+  ('corrective', '*'),
+  ('exhaust', '*')
 ) AS d(service_type, equipment_type)
 WHERE NOT EXISTS (
   SELECT 1 FROM service_checklist_defs s
@@ -19,20 +20,46 @@ WHERE NOT EXISTS (
 );
 
 -- Campos do checklist: LIMPEZA DE FILTRO (ETP itens 14/15 — Split/Piso-Teto/K7 e Fancoil/VRF)
-INSERT INTO service_checklist_fields (checklist_id, field_order, label, field_type, required, help_text)
-SELECT d.id, v.ord, v.label, v.ftype, v.req, v.help
+INSERT INTO service_checklist_fields (checklist_id, field_order, label, field_type, required, min_value, max_value, unit, help_text)
+SELECT d.id, v.ord, v.label, v.ftype, v.req, v.minv, v.maxv, v.unit, v.help
 FROM service_checklist_defs d
 CROSS JOIN (VALUES
-  (1, 'Filtro retirado com cuidado (sem danificar aletas)', 'yes_no', true, 'Desligue o equipamento antes de abrir. Empurre o filtro no sentido da seta e levante devagar para não quebrar as travas.'),
-  (2, 'Filtro lavado com água e produto ANVISA', 'yes_no', true, 'Lave com água corrente no sentido contrário ao do fluxo de ar. Use produto registrado ANVISA na diluição indicada pelo fabricante.'),
-  (3, 'Filtro seco completamente antes de recolocar', 'yes_no', true, 'Secagem à sombra ou com ar comprimido. Nunca recoloque filtro úmido — favorece mofo.'),
-  (4, 'Filtro sem rompimentos ou deformações (integridade OK)', 'yes_no', true, 'Contra a luz, procure furos, telas soltas ou moldura quebrada. Se danificado, registre na corretiva e comunique o admin.'),
-  (5, 'Filtro reinstalado com vedação adequada', 'yes_no', true, 'Encaixe até o fim e confira se não ficou fresta nas laterais.'),
-  (6, 'Equipamento ligado e funcionando após o serviço', 'yes_no', true, 'Ligue e confirme operação normal (ar saindo, sem ruído anormal).'),
-  (7, 'Foto do filtro limpo reinstalado', 'photo', true, 'Fotografe o filtro já montado no equipamento, com a etiqueta/FUEL visível se possível.'),
-  (8, 'Assinatura do responsável do setor', 'signature', true, 'Peça para o responsável do setor assinar na tela ao terminar (exigência do contrato).')
-) AS v(ord, label, ftype, req, help)
+  (1, 'Equipamento desligado antes da limpeza?', 'yes_no', true, NULL, NULL, NULL, 'Confirme o desligamento antes de iniciar.'),
+  (2, 'Filtro lavado com água corrente?', 'yes_no', true, NULL, NULL, NULL, 'Lave com água corrente no sentido contrário ao do fluxo de ar.'),
+  (3, 'Limpeza com escova realizada?', 'yes_no', true, NULL, NULL, NULL, 'Utilize escova macia sem danificar a malha.'),
+  (4, 'Secagem completa antes da recolocação?', 'yes_no', true, NULL, NULL, NULL, 'Nunca recoloque filtro úmido.'),
+  (5, 'Integridade física do filtro verificada?', 'yes_no', true, NULL, NULL, NULL, 'Verifique furos, telas soltas ou moldura quebrada.'),
+  (6, 'Limpeza externa do gabinete realizada?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (7, 'Filtro recolocado corretamente?', 'yes_no', true, NULL, NULL, NULL, 'Encaixe até o fim e confira a vedação.'),
+  (8, 'Dreno desobstruído?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (9, 'Temperatura de entrada', 'number', true, 0, 50, '°C', 'Medição no retorno do ar.'),
+  (10, 'Temperatura de saída', 'number', true, 0, 50, '°C', 'Medição na saída do ar.'),
+  (11, 'Foto do filtro limpo e reinstalado', 'photo', true, NULL, NULL, NULL, 'Fotografe o filtro já montado no equipamento.'),
+  (12, 'Status geral', 'status', true, NULL, NULL, NULL, 'Selecione OK, Pendente ou Reprovado.'),
+  (13, 'Assinatura do responsável do setor', 'signature', true, NULL, NULL, NULL, 'Peça para o responsável do setor assinar na tela ao terminar.')
+) AS v(ord, label, ftype, req, minv, maxv, unit, help)
 WHERE d.service_type = 'filter_cleaning' AND d.version = 1
+  AND NOT EXISTS (SELECT 1 FROM service_checklist_fields f WHERE f.checklist_id = d.id);
+
+-- Campos do checklist: EXAUSTÃO
+INSERT INTO service_checklist_fields (checklist_id, field_order, label, field_type, required, min_value, max_value, unit, help_text)
+SELECT d.id, v.ord, v.label, v.ftype, v.req, v.minv, v.maxv, v.unit, v.help
+FROM service_checklist_defs d
+CROSS JOIN (VALUES
+  (1, 'Limpeza do rotor realizada?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (2, 'Correias em bom estado?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (3, 'Lubrificação realizada?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (4, 'Equipamento sem vibração ou ruído anormal?', 'yes_no', true, NULL, NULL, NULL, 'Marque Não quando houver vibração ou ruído anormal e registre a justificativa.'),
+  (5, 'Sensor de acionamento verificado?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (6, 'Filtros e telas limpos?', 'yes_no', true, NULL, NULL, NULL, NULL),
+  (7, 'Tensão (V)', 'number', true, 0, NULL, 'V', 'Registre a tensão medida.'),
+  (8, 'Corrente (A)', 'number', true, 0, NULL, 'A', 'Registre a corrente medida.'),
+  (9, 'Velocidade do ar (m/s)', 'number', true, 0, NULL, 'm/s', 'Registre a velocidade do ar medida.'),
+  (10, 'Foto do serviço realizado', 'photo', true, NULL, NULL, NULL, 'Fotografe o serviço concluído.'),
+  (11, 'Status geral', 'status', true, NULL, NULL, NULL, 'Selecione OK, Pendente ou Reprovado.'),
+  (12, 'Assinatura do responsável do setor', 'signature', true, NULL, NULL, NULL, 'Peça para o responsável do setor assinar na tela ao terminar.')
+) AS v(ord, label, ftype, req, minv, maxv, unit, help)
+WHERE d.service_type = 'exhaust' AND d.version = 1
   AND NOT EXISTS (SELECT 1 FROM service_checklist_fields f WHERE f.checklist_id = d.id);
 
 -- Campos do checklist: HIGIENIZAÇÃO / PREVENTIVA (ETP itens 20/21)

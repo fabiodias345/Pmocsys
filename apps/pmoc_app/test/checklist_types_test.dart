@@ -43,6 +43,24 @@ void main() {
     expect(checklistRouteFilter('CORTINA DE AR'), 'air_curtain');
   });
 
+  test('cortina de ar usa a checklist de exaustao', () {
+    const exhaustChecklist = RouteChecklist(
+      id: 10,
+      serviceType: 'exhaust',
+      version: 1,
+      fields: [],
+    );
+    const route = DayRoute(
+      date: '2026-09-21',
+      team: {},
+      technician: {},
+      orders: [],
+      checklists: [exhaustChecklist],
+    );
+
+    expect(route.checklistFor('air_curtain'), same(exhaustChecklist));
+  });
+
   testWidgets('preventiva oferece etapas independentes', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

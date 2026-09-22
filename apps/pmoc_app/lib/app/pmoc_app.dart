@@ -6,6 +6,7 @@ import '../features/dashboard/dashboard_page.dart';
 import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
 import '../features/maquinas/machines_page.dart';
+import '../features/avaliacoes/room_evaluations_page.dart';
 import '../services/api_client.dart';
 import '../services/biometric_auth_service.dart';
 import '../services/session_storage.dart';
@@ -196,6 +197,7 @@ class _AppShellState extends State<AppShell> {
         onLogout: widget.onLogout,
       ),
       ServicesPage(api: widget.api, session: widget.session),
+      RoomEvaluationsPage(api: widget.api, session: widget.session),
       TeamPage(api: widget.api, session: widget.session, remote: widget.remote),
       const FeaturePlaceholderPage(
         title: 'Mais',
@@ -226,6 +228,11 @@ class _AppShellState extends State<AppShell> {
                   icon: Icon(Icons.assignment_outlined),
                   selectedIcon: Icon(Icons.assignment),
                   label: 'Servicos',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.speed_outlined),
+                  selectedIcon: Icon(Icons.speed),
+                  label: 'Avaliações',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.groups_outlined),
