@@ -12,10 +12,13 @@
   </head>
   <body>
     <main class="login-shell">
+      <canvas id="login-snow" aria-hidden="true"></canvas>
       <section class="login-panel" aria-labelledby="welcome-title">
-<div class="company-name">Hospital<br />Universitário<br />de Londrina</div>
+        <div class="company-name">Hospital<br />Universitário<br />de Londrina</div>
         <div class="divider" aria-hidden="true"></div>
-        <h1 id="welcome-title">Bem-vindo ao PmocSys</h1>
+        <div class="login-brand" aria-hidden="true"><span>❄</span> PMOCSYS</div>
+        <h1 id="welcome-title">Bem-vindo!</h1>
+        <p class="login-subtitle">Acesso seguro para cuidar dos ambientes.</p>
 
         <form id="login-form" novalidate>
           <label class="field">
@@ -26,11 +29,12 @@
             <span>Senha</span>
             <input name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="8" required />
           </label>
-          <button type="submit">ACESSAR</button>
+          <button type="submit">Entrar <span aria-hidden="true">→</span></button>
           <p id="form-message" class="form-message" role="status" aria-live="polite"></p>
         </form>
 
         <a class="forgot-link" href="#forgot">Esqueceu a senha?</a>
+        <p class="login-hospital">Hospital Universitário de Londrina</p>
       </section>
     </main>
     <script src="./app.js"></script>

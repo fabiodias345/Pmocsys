@@ -2,6 +2,13 @@ const form = document.querySelector('#login-form');
 const message = document.querySelector('#form-message');
 const panel = document.querySelector('.login-panel');
 const apiUrl = 'http://localhost:3003';
+const forgotLink = document.querySelector('.forgot-link');
+
+forgotLink.addEventListener('click', (event) => {
+  event.preventDefault();
+  message.className = 'form-message success';
+  message.textContent = 'Para recuperar o acesso, solicite a redefinição à supervisão técnica.';
+});
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -19,7 +26,7 @@ form.addEventListener('submit', async (event) => {
 
   const button = form.querySelector('button');
   button.disabled = true;
-  button.textContent = 'ENTRANDO...';
+  button.textContent = 'Entrando...';
   try {
     const response = await fetch(`${apiUrl}/auth/web-login`, {
       method: 'POST',
@@ -38,7 +45,7 @@ form.addEventListener('submit', async (event) => {
     showError('API indisponível. Inicie o backend e tente novamente.');
   } finally {
     button.disabled = false;
-    button.textContent = 'ACESSAR';
+    button.innerHTML = 'Entrar <span aria-hidden="true">→</span>';
   }
 });
 
@@ -46,4 +53,41 @@ function showError(text) {
   message.textContent = text;
   void panel.offsetWidth;
   panel.classList.add('shake');
+}
+
+const snowCanvas = document.querySelector('#login-snow');
+if (snowCanvas) {
+  const canvasContext = snowCanvas.getContext('2d');
+  let canvasWidth = 0;
+  let canvasHeight = 0;
+  let canvasTime = 0;
+
+  function resizeCanvas() {
+    canvasWidth = snowCanvas.width = window.innerWidth * devicePixelRatio;
+    canvasHeight = snowCanvas.height = window.innerHeight * devicePixelRatio;
+    snowCanvas.style.width = `${window.innerWidth}px`;
+    snowCanvas.style.height = `${window.innerHeight}px`;
+    canvasContext.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    canvasWidth = window.innerWidth;
+    canvasHeight = window.innerHeight;
+  }
+
+  function animateCanvas() {
+    canvasTime += .004;
+    canvasContext.clearRect(0, 0, canvasWidth, canvasHeight);
+    canvasContext.strokeStyle = 'rgba(117, 224, 218, .20)';
+    canvasContext.lineWidth = 1;
+    for (let index = 0; index < 4; index += 1) {
+      const radius = Math.min(canvasWidth, canvasHeight) * (.48 + index * .075);
+      const drift = Math.sin(canvasTime + index) * 18;
+      canvasContext.beginPath();
+      canvasContext.arc(canvasWidth * .08 + drift, canvasHeight * 1.04, radius, Math.PI * 1.1, Math.PI * 1.68);
+      canvasContext.stroke();
+    }
+    requestAnimationFrame(animateCanvas);
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+  animateCanvas();
 }
