@@ -246,7 +246,9 @@ body:has(.login-shell) { background: #05090b; }
 
 @media (min-width: 901px) {
   .login-panel {
-    width: clamp(360px, 25vw, 480px);
+    width: 480px !important;
+    max-width: calc(100vw - 40px);
+    min-width: 0;
     padding: 48px clamp(42px, 3.3vw, 64px);
   }
   .login-brand,
@@ -255,4 +257,23 @@ body:has(.login-shell) { background: #05090b; }
   .login-panel form,
   .login-panel .forgot-link,
   .login-hospital { width: 100%; }
+}
+
+/* A fotografia ocupa toda a tela; o acesso permanece sobre ela. */
+.login-shell {
+  background: url("./assets/hospital-universitario-londrina-atual.png") center / cover no-repeat;
+}
+
+.login-panel {
+  background: transparent;
+  box-shadow: none;
+}
+
+.login-brand,
+.login-panel h1,
+.login-subtitle,
+.login-panel .field span,
+.login-panel .forgot-link,
+.login-hospital {
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .72);
 }
