@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
+const { hasCompleteEvidence, completedPmocRecords } = require('./pmoc-eligibility');
 
 const serviceLabels = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
@@ -19,8 +20,9 @@ function previousPeriod(date = new Date().toISOString().slice(0, 10)) {
 
 function buildConformanceSummary({ expected = [], records = [] }) {
   const expectedIds = new Set(expected.map((row) => String(row.equipmentId || row.equipment_id)));
-  const executedIds = new Set(records.map((row) => String(row.equipment_id)).filter((id) => expectedIds.has(id)));
-  const incomplete = records.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps);
+  const eligibleRecords = completedPmocRecords(records);
+  const executedIds = new Set(eligibleRecords.map((row) => String(row.equipment_id)).filter((id) => expectedIds.has(id)));
+  const incomplete = records.filter((row) => !hasCompleteEvidence(row));
   return { totals: { expected: expectedIds.size, executed: executedIds.size, pending: Math.max(0, expectedIds.size - executedIds.size), incomplete: incomplete.length }, pendingEquipmentIds: [...expectedIds].filter((id) => !executedIds.has(id)).map(Number), incompleteEquipmentIds: incomplete.map((row) => Number(row.equipment_id)) };
 }
 
@@ -191,8 +193,15 @@ async function periodRows(companyId, establishmentId, period) {
   const [records, expected] = await Promise.all([
     pool.query(`SELECT r.id, r.equipment_id, r.record_type, r.performed_at, r.performed_by, r.details, eq.tag, eq.qr_code, eq.location, eq.sector,
       eq.model, eq.manufacturer, eq.serial_number, eq.capacity_label, eq.criticality,
-      (r.details ? 'checklistAnswers' OR r.details ? 'checklist') AS has_checklist, (r.details ? 'photos') AS has_photos,
-      (r.details ? 'signature') AS has_signature, (r.details ? 'gps') AS has_gps
+      (CASE WHEN jsonb_typeof(r.details->'checklistAnswers')='array' THEN jsonb_array_length(r.details->'checklistAnswers') > 0
+        WHEN jsonb_typeof(r.details->'checklist')='array' THEN jsonb_array_length(r.details->'checklist') > 0
+        WHEN jsonb_typeof(r.details->'checklist')='object' THEN r.details->'checklist' <> '{}'::jsonb ELSE false END) AS has_checklist,
+      (CASE WHEN jsonb_typeof(r.details->'photos')='array' THEN jsonb_array_length(r.details->'photos') > 0
+        WHEN jsonb_typeof(r.details->'photos')='object' THEN r.details->'photos' <> '{}'::jsonb ELSE false END) AS has_photos,
+      (CASE WHEN jsonb_typeof(r.details->'signature')='string' THEN r.details->>'signature' <> ''
+        WHEN jsonb_typeof(r.details->'signature')='object' THEN r.details->'signature' <> '{}'::jsonb ELSE false END) AS has_signature,
+      (CASE WHEN jsonb_typeof(r.details->'gps')='object' THEN r.details->'gps' <> '{}'::jsonb
+        WHEN jsonb_typeof(r.details->'gps')='array' THEN jsonb_array_length(r.details->'gps') > 0 ELSE false END) AS has_gps
       FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
       WHERE r.company_id=$1 AND r.establishment_id=$2 AND to_char(r.performed_at,'YYYY-MM')=$3 ORDER BY eq.tag, r.performed_at`, [companyId, establishmentId, period]),
     pool.query(`SELECT DISTINCT ag.equipment_id, eq.tag, eq.qr_code, eq.location, eq.sector,
@@ -244,15 +253,15 @@ async function sendToAssinafy({ pdf, filename, signer, recipients, period, estab
 async function createMonthlyDossier(companyId, period, { force = false } = {}) {
   const context = await huContext(companyId); const existing = (await pool.query('SELECT * FROM pmoc_dossiers WHERE establishment_id=$1 AND period=$2 ORDER BY revision DESC LIMIT 1', [context.id, period])).rows[0];
   if (!force && !shouldCreateDossier(existing)) return existing;
-  const { records, expected } = await periodRows(companyId, context.id, period); const conformance = buildConformanceSummary({ expected, records });
+  const { records, expected } = await periodRows(companyId, context.id, period); const eligibleRecords = completedPmocRecords(records); const conformance = buildConformanceSummary({ expected, records });
   const fields = await pool.query('SELECT f.id, f.label FROM service_checklist_fields f JOIN service_checklist_defs d ON d.id=f.checklist_id WHERE d.company_id=$1', [companyId]);
   const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field.label]));
-  const complete = await completePdf(context.code, period, expected, records, conformance, fieldMap);
+  const complete = await completePdf(context.code, period, expected, eligibleRecords, conformance, fieldMap);
   const dir = path.join(storageRoot(), String(companyId), period); fs.mkdirSync(dir, { recursive: true });
   const completePath = path.join(dir, `PMOC_${context.code}_${period}_completo.pdf`); fs.writeFileSync(completePath, complete);
   const revision = existing ? Number(existing.revision) + 1 : 0; const inserted = await pool.query(`INSERT INTO pmoc_dossiers (company_id, establishment_id, period, revision, parent_dossier_id, status, record_ids, record_count, pdf_path, pdf_hash, conformance_pdf_path, conformance_pdf_hash, signer_name, signer_registry, recipient_emails)
-    VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,NULL,NULL,$10,$11,$12) RETURNING *`, [companyId, context.id, period, revision, existing?.id || null, records.map((row) => row.id), records.length, completePath, sha256(complete), context.signer_name, context.signer_registry, context.recipients]);
-  const dossier = inserted.rows[0]; await pool.query('UPDATE pmoc_records SET dossier_id=COALESCE(dossier_id,$1) WHERE id=ANY($2::bigint[])', [dossier.id, records.map((row) => row.id)]);
+    VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,NULL,NULL,$10,$11,$12) RETURNING *`, [companyId, context.id, period, revision, existing?.id || null, eligibleRecords.map((row) => row.id), eligibleRecords.length, completePath, sha256(complete), context.signer_name, context.signer_registry, context.recipients]);
+  const dossier = inserted.rows[0]; await pool.query('UPDATE pmoc_records SET dossier_id=COALESCE(dossier_id,$1) WHERE id=ANY($2::bigint[])', [dossier.id, eligibleRecords.map((row) => row.id)]);
   try { const result = await sendToAssinafy({ pdf: complete, filename: path.basename(completePath), signer: { name: context.signer_name, email: context.signer_email }, recipients: context.recipients, period, establishment: context.code }); await pool.query("UPDATE pmoc_dossiers SET status='sent', assinafy_id=$1, assinafy_status='pending_signature' WHERE id=$2", [result.documentId, dossier.id]); await pool.query("INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,'sent',$2)", [dossier.id, JSON.stringify(result)]); return { ...dossier, status: 'sent', assinafy_id: result.documentId }; }
   catch (error) { await pool.query("UPDATE pmoc_dossiers SET status='failed', assinafy_status=$1 WHERE id=$2", [error.message, dossier.id]); await pool.query("INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,'failed',$2)", [dossier.id, JSON.stringify({ error: error.message })]); throw error; }
 }
@@ -265,12 +274,13 @@ async function generateEstablishmentPreview(companyId, period, code = 'HU', { co
   if (!['HU', 'AEHU'].includes(code)) throw new Error('invalid_establishment_code');
   const context = await establishmentContext(companyId, code, { requireContacts: false });
   const { records, expected: scheduled } = await periodRows(companyId, context.id, period);
-  const completedIds = new Set(records.map((record) => String(record.equipment_id)));
+  const eligibleRecords = completedPmocRecords(records);
+  const completedIds = new Set(eligibleRecords.map((record) => String(record.equipment_id)));
   const expected = completedOnly ? scheduled.filter((item) => completedIds.has(String(item.equipment_id))) : scheduled;
   const summary = buildConformanceSummary({ expected, records });
   const fields = await pool.query('SELECT f.id, f.label FROM service_checklist_fields f JOIN service_checklist_defs d ON d.id=f.checklist_id WHERE d.company_id=$1', [companyId]);
   const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field.label]));
-  const complete = await completePdf(context.code, period, expected, records, summary, fieldMap, { demo: true });
+  const complete = await completePdf(context.code, period, expected, eligibleRecords, summary, fieldMap, { demo: true });
   const dir = path.join(storageRoot(), completedOnly ? 'demo' : 'preview', String(companyId), period); fs.mkdirSync(dir, { recursive: true });
   const suffix = completedOnly ? 'DEMONSTRACAO_concluidas' : 'completo';
   const completePath = path.join(dir, `PMOC_${context.code}_${period}_${suffix}.pdf`); fs.writeFileSync(completePath, complete);

@@ -23,8 +23,8 @@ test('resume executadas, pendentes e evidências incompletas', () => {
       { equipment_id: 2, has_checklist: false, has_photos: true, has_signature: true, has_gps: true },
     ],
   });
-  assert.deepEqual(result.totals, { expected: 3, executed: 2, pending: 1, incomplete: 1 });
-  assert.deepEqual(result.pendingEquipmentIds, [3]);
+  assert.deepEqual(result.totals, { expected: 3, executed: 1, pending: 2, incomplete: 1 });
+  assert.deepEqual(result.pendingEquipmentIds, [2, 3]);
   assert.deepEqual(result.incompleteEquipmentIds, [2]);
 });
 

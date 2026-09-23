@@ -2,6 +2,7 @@ const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
 const { fullAdmin, webAdmin } = require('./access');
 const { uploadPageUrl } = require('./robot-evidence');
+const { isCompletedReportRow } = require('./pmoc-eligibility');
 
 const SERVICE_LABELS = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
@@ -80,7 +81,7 @@ async function queryReport(user, url) {
     SELECT r.company_id, r.establishment_id, r.equipment_id, NULLIF(r.details->>'team_id', '')::bigint AS team_id, NULLIF(r.details->>'technician_id', '')::bigint AS technician_id,
       r.record_type AS service_type, r.performed_at, 'completed' AS status, eq.qr_code, eq.tag AS fuel, eq.serial_number,
       eq.sector, eq.location, NULL::text AS request_number, r.performed_by AS technician_name, NULL::text AS team_name,
-      r.details, NULL::text AS service_description, r.source_type, r.source_id,
+      r.details, NULL::text AS service_description, r.source_type, r.source_id, true AS execution_completed,
       rs.session_code AS robot_evidence_code, rs.status AS robot_evidence_status,
       rs.duct_section AS robot_duct_section, rs.robot_id AS robot_id, rs.id AS robot_evidence_session_id
     FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
@@ -91,7 +92,8 @@ async function queryReport(user, url) {
     SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.equipment_id, o.team_id, o.assigned_to,
       o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz, o.request_date::timestamptz, o.created_at),
       o.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, COALESCE(eq.location, o.execution_location), o.request_number, o.technician_name, o.team_name,
-      COALESCE(pe.details, jsonb_build_object('notes', o.notes, 'robotEvidenceSessionCode', rs.session_code)), o.service_description, 'service_order', o.id, rs.session_code, rs.status, rs.duct_section, rs.robot_id, rs.id
+      COALESCE(pe.details, jsonb_build_object('notes', o.notes, 'robotEvidenceSessionCode', rs.session_code)), o.service_description, 'service_order', o.id,
+      (o.status='completed' AND o.completed_at IS NOT NULL) AS execution_completed, rs.session_code, rs.status, rs.duct_section, rs.robot_id, rs.id
     FROM service_orders o LEFT JOIN establishments e ON e.id=o.establishment_id LEFT JOIN units u ON u.id=o.unit_id LEFT JOIN clients c ON c.id=u.client_id LEFT JOIN equipment eq ON eq.id=o.equipment_id
     LEFT JOIN robot_evidence_sessions rs ON o.service_type='duct' AND rs.source_id=o.id AND rs.equipment_id=o.equipment_id AND rs.company_id=COALESCE(e.company_id, c.company_id)
     LEFT JOIN app_pending_executions pe ON pe.source_type='service_order' AND pe.source_id=o.id
@@ -104,9 +106,10 @@ async function queryReport(user, url) {
       )
     UNION ALL
     SELECT c.company_id, COALESCE(eq.establishment_id, u.establishment_id), ag.equipment_id, ag.team_id, NULL::bigint,
-      ag.service_type, ag.scheduled_for::timestamptz, ag.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, eq.location,
+      ag.service_type, COALESCE(ag.completed_at, ag.scheduled_for::timestamptz), ag.status, eq.qr_code, eq.tag, eq.serial_number, eq.sector, eq.location,
       NULL::text, NULL::text, t.name,
       jsonb_build_object('preventiveCycleId', ag.preventive_cycle_id, 'preventiveStage', ag.preventive_stage, 'condenserDue', pc.condenser_due, 'weatherReason', ag.weather_reason), NULL::text, 'agenda', ag.id,
+      (ag.status='completed' AND ag.completed_at IS NOT NULL) AS execution_completed,
       NULL::text, NULL::text, NULL::text, NULL::text, NULL::bigint
     FROM agenda_services ag
     JOIN equipment eq ON eq.id = ag.equipment_id
@@ -121,10 +124,15 @@ async function queryReport(user, url) {
   )
   SELECT x.*, e.code AS establishment_code,
     COALESCE(t.name, x.team_name) AS resolved_team_name, u.name AS unit_name,
-    CASE WHEN x.details ? 'checklistAnswers' OR x.details ? 'checklist' THEN true ELSE false END AS has_checklist,
-    CASE WHEN x.details ? 'photos' THEN true ELSE false END AS has_photos,
-    CASE WHEN x.details ? 'signature' THEN true ELSE false END AS has_signature,
-    CASE WHEN x.details ? 'gps' THEN true ELSE false END AS has_gps,
+    (CASE WHEN jsonb_typeof(x.details->'checklistAnswers')='array' THEN jsonb_array_length(x.details->'checklistAnswers') > 0
+      WHEN jsonb_typeof(x.details->'checklist')='array' THEN jsonb_array_length(x.details->'checklist') > 0
+      WHEN jsonb_typeof(x.details->'checklist')='object' THEN x.details->'checklist' <> '{}'::jsonb ELSE false END) AS has_checklist,
+    (CASE WHEN jsonb_typeof(x.details->'photos')='array' THEN jsonb_array_length(x.details->'photos') > 0
+      WHEN jsonb_typeof(x.details->'photos')='object' THEN x.details->'photos' <> '{}'::jsonb ELSE false END) AS has_photos,
+    (CASE WHEN jsonb_typeof(x.details->'signature')='string' THEN x.details->>'signature' <> ''
+      WHEN jsonb_typeof(x.details->'signature')='object' THEN x.details->'signature' <> '{}'::jsonb ELSE false END) AS has_signature,
+    (CASE WHEN jsonb_typeof(x.details->'gps')='object' THEN x.details->'gps' <> '{}'::jsonb
+      WHEN jsonb_typeof(x.details->'gps')='array' THEN jsonb_array_length(x.details->'gps') > 0 ELSE false END) AS has_gps,
     COALESCE(x.details->>'notes', '') AS notes
   FROM x LEFT JOIN establishments e ON e.id=x.establishment_id LEFT JOIN teams t ON t.id=x.team_id
     LEFT JOIN equipment eq ON eq.id=x.equipment_id LEFT JOIN units u ON u.id=eq.unit_id
@@ -241,6 +249,7 @@ function mergePpe(first, second) {
 }
 
 function reportRows(reportType, rows) {
+  if (reportType === 'monthly') return rows.filter(isCompletedReportRow);
   if (reportType === 'corrective') return rows.filter((row) => row.service_type === 'corrective');
   if (reportType === 'audit') return rows.filter((row) => row.status !== 'completed' || !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps || !row.team_id);
   if (reportType === 'equipment') return rows;
@@ -282,7 +291,7 @@ async function handleReports(request, response, user, url) {
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+module.exports = { handleReports, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
   const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
