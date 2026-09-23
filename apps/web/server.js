@@ -7,8 +7,14 @@ const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 
 http.createServer((request, response) => {
   const requested = request.url === '/' ? '/index.html' : request.url.split('?')[0];
-  const file = path.resolve(root, `.${requested}`);
+  let file = path.resolve(root, `.${requested}`);
   if (!file.startsWith(root) || !fs.existsSync(file)) {
+    response.writeHead(404);
+    response.end('Not found');
+    return;
+  }
+  if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+  if (!fs.existsSync(file)) {
     response.writeHead(404);
     response.end('Not found');
     return;

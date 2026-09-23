@@ -42,7 +42,7 @@ function invalid(response, error, status = 400) {
 
 async function visibilityEstablishmentId(user) {
   if (generalAdmin(user) || !['admin_technical', 'admin_financial'].includes(user.role)) return user.establishmentId || null;
-  const code = user.role === 'admin_financial' ? 'HE' : 'HU';
+  const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
   return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
 }
 

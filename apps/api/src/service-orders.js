@@ -9,7 +9,7 @@ const admin = (user) => fullAdmin(user);
 const readBody = async (request) => { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; };
 function establishmentHint(body) {
   const text = `${body.requestingOrg || ''} ${body.executionLocation || ''}`.toUpperCase();
-  if (/\bAEHU\b|\bHE\b/.test(text)) return 'HE';
+  if (/\bAEHU\b|\bHE\b/.test(text)) return 'AEHU';
   if (/\bHU\b/.test(text)) return 'HU';
   return null;
 }
@@ -21,7 +21,7 @@ function input(body) {
 async function scope(user, establishmentId) {
   const params = [user.companyId]; const clauses = ['(c.company_id = $1 OR oe.company_id = $1)'];
   if (!admin(user)) {
-    const code = user.role === 'admin_financial' ? 'HE' : 'HU';
+    const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
     const visible = user.establishmentId || (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id;
     params.push(visible); clauses.push(`COALESCE(o.establishment_id, u.establishment_id) = $${params.length}`);
   }

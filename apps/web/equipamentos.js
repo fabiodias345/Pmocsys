@@ -49,14 +49,14 @@ async function loadEquipment() {
     renderSectors(selectedSector);
     render();
   } catch (error) {
-    list.innerHTML = `<tr class="empty-row"><td colspan="10"><div class="empty-state"><strong>${escapeHtml(error.message)}</strong><span>Verifique se a API está em execução.</span></div></td></tr>`;
+    list.innerHTML = `<tr class="empty-row"><td colspan="11"><div class="empty-state"><strong>${escapeHtml(error.message)}</strong><span>Verifique se a API está em execução.</span></div></td></tr>`;
   }
 }
 
 function renderEstablishments() {
   if (user.role !== 'admin') return;
   const selected = establishmentFilter.value;
-  establishmentFilter.innerHTML = '<option value="">Todos</option>' + establishments.map((item) => `<option value="${item.id}">${escapeHtml(item.code)} — ${escapeHtml(item.name)}</option>`).join('');
+  establishmentFilter.innerHTML = '<option value="">Todos</option>' + establishments.map((item) => `<option value="${item.id}">${escapeHtml(establishmentLabel(item.code))}</option>`).join('');
   establishmentFilter.value = selected;
 }
 
@@ -78,7 +78,7 @@ function render() {
   const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
   document.querySelector('#equipment-total').textContent = `${filtered.length} equipamentos em ordem alfabética por FUEL`;
   document.querySelector('#pagination-summary').textContent = filtered.length ? `Mostrando ${(page - 1) * pageSize + 1} a ${Math.min(page * pageSize, filtered.length)} de ${filtered.length} equipamentos` : '0 equipamentos cadastrados';
-  list.innerHTML = rows.length ? rows.map(renderRow).join('') : '<tr class="empty-row"><td colspan="10"><div class="empty-state"><strong>Nenhum equipamento encontrado</strong><span>Ajuste os filtros para consultar a frota.</span></div></td></tr>';
+  list.innerHTML = rows.length ? rows.map(renderRow).join('') : '<tr class="empty-row"><td colspan="11"><div class="empty-state"><strong>Nenhum equipamento encontrado</strong><span>Ajuste os filtros para consultar a frota.</span></div></td></tr>';
   renderPagination(totalPages);
 }
 
@@ -91,14 +91,14 @@ function renderPagination(totalPages) {
 }
 
 function renderRow(item) {
-  const establishment = item.establishment_code ? `${item.establishment_code} — ${item.establishment_name}` : 'Não informado';
-  const sector = item.sector || 'Setor não informado';
-  return `<tr><td><strong>${escapeHtml(item.fuel || '')}</strong></td><td>${escapeHtml(item.qr_code || '')}</td><td>${escapeHtml(item.model || 'Não informado')}</td><td><b>${escapeHtml(item.manufacturer || 'Marca não informada')}</b></td><td>${escapeHtml(item.serial_number || '')}</td><td>${escapeHtml(item.capacity_label || '')}</td><td>${escapeHtml(establishment)}</td><td><b>${escapeHtml(sector)}</b><small>${escapeHtml(item.location || item.unit_name || '')}</small></td><td><span class="badge ${criticalityClass(item.criticality)}">${escapeHtml(item.criticality || 'Não informada')}</span></td><td><button class="row-action" type="button" data-action="view" data-id="${item.id}">Ver</button><button class="row-action" type="button" data-action="edit" data-id="${item.id}">Editar</button></td></tr>`;
+  const establishment = item.establishment_code ? establishmentLabel(item.establishment_code) : 'Não informado';
+  return `<tr><td><strong>${escapeHtml(item.fuel || '')}</strong></td><td>${escapeHtml(item.qr_code || '')}</td><td>${escapeHtml(item.model || 'Não informado')}</td><td><b>${escapeHtml(item.manufacturer || 'Marca não informada')}</b></td><td>${escapeHtml(item.serial_number || '')}</td><td>${escapeHtml(item.capacity_label || '')}</td><td>${escapeHtml(establishment)}</td><td>${escapeHtml(item.location || 'Local não informado')}</td><td>${escapeHtml(item.sector || 'Setor não informado')}</td><td><span class="badge ${criticalityClass(item.criticality)}">${escapeHtml(item.criticality || 'Não informada')}</span></td><td><button class="row-action" type="button" data-action="view" data-id="${item.id}">Ver</button><button class="row-action" type="button" data-action="edit" data-id="${item.id}">Editar</button></td></tr>`;
 }
 
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]); }
+function establishmentLabel(code) { return String(code || '').toUpperCase() === 'HE' ? 'AEHU' : String(code || '').toUpperCase() === 'HU' ? 'HU' : code; }
 function criticalityClass(value) { const level = String(value || '').toLocaleLowerCase('pt-BR'); return level === 'alta' ? 'high' : level === 'media' || level === 'média' ? 'medium' : 'low'; }
-function fillUnits(selectedId) { const select = form.elements.unitId; select.innerHTML = units.map((unit) => `<option value="${unit.id}">${escapeHtml(unit.establishment_code || '')} — ${escapeHtml(unit.client_name)} - ${escapeHtml(unit.name)}</option>`).join(''); if (selectedId) select.value = String(selectedId); }
+function fillUnits(selectedId) { const select = form.elements.unitId; select.innerHTML = units.map((unit) => `<option value="${unit.id}">${escapeHtml(establishmentLabel(unit.establishment_code))} — ${escapeHtml(unit.client_name)} - ${escapeHtml(unit.name)}</option>`).join(''); if (selectedId) select.value = String(selectedId); }
 function setViewMode(viewMode) { [...form.querySelectorAll('input, select')].forEach((field) => { if (field.name !== 'id') { field.readOnly = viewMode; field.disabled = viewMode && field.tagName === 'SELECT'; } }); saveButton.hidden = viewMode; }
 function openModal(mode, item = null) { form.reset(); formMessage.textContent = ''; fillUnits(item?.unit_id || units[0]?.id); form.elements.id.value = item?.id || ''; form.elements.fuel.value = item?.fuel || ''; form.elements.qrCode.value = item?.qr_code || ''; form.elements.model.value = item?.model || ''; form.elements.manufacturer.value = item?.manufacturer || ''; form.elements.serialNumber.value = item?.serial_number || ''; form.elements.capacityLabel.value = item?.capacity_label || ''; form.elements.location.value = item?.location || ''; form.elements.criticality.value = item?.criticality || ''; form.elements.sector.value = item?.sector || ''; const viewMode = mode === 'view'; modalTitle.textContent = viewMode ? 'Dados do equipamento' : item ? 'Editar equipamento' : 'Novo equipamento'; setViewMode(viewMode); modal.hidden = false; }
 function closeModal() { modal.hidden = true; }

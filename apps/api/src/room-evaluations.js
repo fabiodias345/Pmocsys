@@ -36,7 +36,7 @@ async function body(request) { let raw = ''; for await (const chunk of request) 
 function nullable(value) { const text = String(value ?? '').trim(); return text || null; }
 function isType(value) { return evaluationTypes.includes(value); }
 function isClassification(value) { return roomClassifications.includes(value); }
-function isValidRoom(item) { return Boolean(item.establishmentId && item.code && item.name && isClassification(item.classification)); }
+function isValidRoom(item) { return Boolean(item.establishmentId && item.code && item.sector && isClassification(item.classification)); }
 function scope(user, alias = 'r') {
   return { clause: ` AND ${alias}.company_id = $1`, params: [user.companyId] };
 }
@@ -71,7 +71,8 @@ async function handleRoomEvaluations(request, response, user, url) {
     const item = await body(request);
     if (!isValidRoom(item)) return json(response, 400, { error: 'room_fields_required' }, request);
     if (item.pressureFrequency || item.airQualityFrequency) validateOverride({ frequency: item.pressureFrequency || item.airQualityFrequency, justification: item.frequencyJustification });
-    const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id, establishment_id, unit_id, code, name, sector, classification, pressure_enabled, air_quality_enabled, pressure_frequency, air_quality_frequency, frequency_justification) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [user.companyId, Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name), nullable(item.sector), item.classification, Boolean(item.pressureEnabled), Boolean(item.airQualityEnabled), nullable(item.pressureFrequency), nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
+    const sector = nullable(item.sector);
+    const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id, establishment_id, unit_id, code, name, sector, classification, pressure_enabled, air_quality_enabled, pressure_frequency, air_quality_frequency, frequency_justification) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [user.companyId, Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.pressureEnabled), Boolean(item.airQualityEnabled), nullable(item.pressureFrequency), nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
     return json(response, 201, { room: result.rows[0] }, request);
   }
 
@@ -80,7 +81,8 @@ async function handleRoomEvaluations(request, response, user, url) {
     const item = await body(request);
     if (!isValidRoom(item)) return json(response, 400, { error: 'room_fields_required' }, request);
     if (item.pressureFrequency || item.airQualityFrequency) validateOverride({ frequency: item.pressureFrequency || item.airQualityFrequency, justification: item.frequencyJustification });
-    const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1, unit_id=$2, code=$3, name=$4, sector=$5, classification=$6, pressure_enabled=$7, air_quality_enabled=$8, pressure_frequency=$9, air_quality_frequency=$10, frequency_justification=$11, updated_at=now() WHERE id=$12 AND company_id=$13 RETURNING *`, [Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name), nullable(item.sector), item.classification, Boolean(item.pressureEnabled), Boolean(item.airQualityEnabled), nullable(item.pressureFrequency), nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
+    const sector = nullable(item.sector);
+    const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1, unit_id=$2, code=$3, name=$4, sector=$5, classification=$6, pressure_enabled=$7, air_quality_enabled=$8, pressure_frequency=$9, air_quality_frequency=$10, frequency_justification=$11, updated_at=now() WHERE id=$12 AND company_id=$13 RETURNING *`, [Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.pressureEnabled), Boolean(item.airQualityEnabled), nullable(item.pressureFrequency), nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
     return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
   }
 

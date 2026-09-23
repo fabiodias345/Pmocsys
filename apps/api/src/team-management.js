@@ -33,7 +33,7 @@ function certificationStatus(row) {
 }
 function establishmentScope(user) {
   if (user.role === 'admin_technical') return " AND e.code = 'HU'";
-  if (user.role === 'admin_financial') return " AND e.code IN ('HE', 'AEHU')";
+  if (user.role === 'admin_financial') return " AND e.code IN ('AEHU', 'HE')";
   return '';
 }
 async function listManagement(user) {
@@ -63,7 +63,7 @@ async function listManagement(user) {
     const assistantCertifications = Object.fromEntries(TYPES.map((type) => [type, assistantList.find((item) => item.certification_type === type) || { certification_type: type, ...certificationStatus(null) }]));
     const invalidRequired = (list) => ['NR10', 'NR35'].some((type) => ['missing', 'expired'].includes(list[type].state));
     const blocked = team.nr_required && (!team.technician_id || !team.assistant_id || invalidRequired(certifications) || invalidRequired(assistantCertifications));
-    return { ...team, establishment_label: team.establishment_code === 'HE' ? 'AEHU' : team.establishment_code, certifications, assistant_certifications: assistantCertifications, ready: !blocked };
+    return { ...team, establishment_label: ['HE', 'AEHU'].includes(team.establishment_code) ? 'AEHU' : team.establishment_code, certifications, assistant_certifications: assistantCertifications, ready: !blocked };
   });
 }
 async function listPeople(companyId, table) {
@@ -109,9 +109,9 @@ async function applyRotation(request, response, user) {
   try {
     await client.query('BEGIN');
     // O AEHU/HE fica fora da rotação: é uma operação fixa e distante da sede HU.
-    const teamResult = await client.query("SELECT t.id, t.sort FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('HE','AEHU') ORDER BY t.sort, t.id", [user.companyId]);
+    const teamResult = await client.query("SELECT t.id, t.sort FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('AEHU','HE') ORDER BY t.sort, t.id", [user.companyId]);
     if (teamResult.rows.length < 2) { await client.query('ROLLBACK'); return json(response, 400, { error: 'at_least_two_active_teams_required' }, request); }
-    const composition = await client.query("SELECT tc.team_id, tc.technician_id, tc.assistant_id FROM team_compositions tc JOIN teams t ON t.id=tc.team_id JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('HE','AEHU')", [user.companyId]);
+    const composition = await client.query("SELECT tc.team_id, tc.technician_id, tc.assistant_id FROM team_compositions tc JOIN teams t ON t.id=tc.team_id JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('AEHU','HE')", [user.companyId]);
     const byTeam = new Map(composition.rows.map((row) => [Number(row.team_id), row]));
     if (teamResult.rows.some((team) => !byTeam.get(Number(team.id))?.technician_id || !byTeam.get(Number(team.id))?.assistant_id)) { await client.query('ROLLBACK'); return json(response, 400, { error: 'all_active_teams_need_technician_and_assistant_before_rotation' }, request); }
     const cycle = await client.query('INSERT INTO team_rotation_cycles (company_id, starts_on, ends_on, created_by) VALUES ($1,$2,$3,$4) RETURNING id, starts_on, ends_on, status', [user.companyId, start, end, user.userId]);

@@ -9,7 +9,7 @@ const ROUTING = {
 
 async function routeOperationalOrder({ companyId, serviceOrderId, establishmentId, serviceType, priority }) {
   const establishment = (await pool.query('SELECT code FROM establishments WHERE id=$1 AND company_id=$2', [establishmentId, companyId])).rows[0];
-  const roles = ROUTING[serviceType]?.[String(establishment?.code || '').toUpperCase() === 'HE' ? 'aehu' : 'hu'];
+  const roles = ROUTING[serviceType]?.[['HE', 'AEHU'].includes(String(establishment?.code || '').toUpperCase()) ? 'aehu' : 'hu'];
   if (!roles) return { assigned: false, reason: 'service_type_keeps_manual_triage' };
   const teams = (await pool.query(`
     SELECT t.id, t.name, t.role, t.capacity_minutes AS capacity,

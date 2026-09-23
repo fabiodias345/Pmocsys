@@ -23,8 +23,9 @@ test('permite somente os dois tipos de avaliação e classificações conhecidas
   assert.deepEqual(roomClassifications, ['critical', 'semicritical', 'non_critical']);
 });
 
-test('permite cadastrar sala sem programa ativo', () => {
-  assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', name: 'Sala 01', classification: 'critical', pressureEnabled: false, airQualityEnabled: false }), true);
+test('permite cadastrar um setor sem nome de sala e sem programa ativo', () => {
+  assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', sector: 'UTI', classification: 'critical', pressureEnabled: false, airQualityEnabled: false }), true);
+  assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', classification: 'critical' }), false);
 });
 
 test('override exige justificativa', () => {

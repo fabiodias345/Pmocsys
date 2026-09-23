@@ -48,7 +48,7 @@ function json(response, status, body, request) {
 
 async function visibleEstablishment(user) {
   if (fullAdmin(user)) return null;
-  const code = user.role === 'admin_financial' ? 'HE' : 'HU';
+  const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
   return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
 }
 

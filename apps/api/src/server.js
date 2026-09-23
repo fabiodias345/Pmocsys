@@ -16,6 +16,7 @@ const { handleRoomEvaluations } = require('./room-evaluations');
 const { handleGmailEmail } = require('./gmail-email');
 const { fullAdmin, technicalAdmin } = require('./access');
 const { uploadFiles, serveFile } = require('./robot-evidence');
+const { handlePmocClosing, createMonthlyDossier, previousPeriod } = require('./pmoc-closing');
 
 const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173'];
 function corsOrigin(request) { return ALLOWED_ORIGINS.includes(request.headers.origin) ? request.headers.origin : 'http://localhost:4173'; }
@@ -41,11 +42,26 @@ function createServer() {
     if ((url.pathname === '/reports' || url.pathname.match(/^\/reports\/[^/]+\/pdf$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); response.setHeader('access-control-allow-origin', corsOrigin(request)); return handleReports(request, response, user, url); }
     if (url.pathname.startsWith('/room-evaluations')) { const user = serviceOrderUser(request); const handled = await handleRoomEvaluations(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname.startsWith('/app')) { const user = appUser(request); return handleAppRoutes(request, response, user, url); }
+    if (url.pathname.startsWith('/pmoc/') || url.pathname === '/webhooks/assinafy') { const user = serviceOrderUser(request); return handlePmocClosing(request, response, user, url); }
     if (url.pathname.match(/^\/evidence-upload\/[A-Z2-9]{8}$/)) return uploadFiles(request, response, url.pathname.split('/').pop());
     if (url.pathname.match(/^\/evidence-files\/[A-Z2-9]{8}\/\d+$/)) return serveFile(request, response, url.pathname.split('/')[2], url.pathname.split('/')[3]);
     return handle(request, response);
   });
 }
 
-if (require.main === module) { const port = Number(process.env.PORT || 3003); createServer().listen(port, () => console.log(`pmocsys-api listening on ${port}`)); }
+async function automaticMonthlyClosing() {
+  const now = new Date();
+  if (now.getDate() !== 1) return;
+  const companyIds = (await require('./db').pool.query('SELECT id FROM companies WHERE active=true')).rows;
+  for (const company of companyIds) {
+    try { await createMonthlyDossier(company.id, previousPeriod()); }
+    catch (error) { console.error('PMOC_MONTHLY_CLOSE_ERROR', { companyId: company.id, error: error.message }); }
+  }
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3003);
+  createServer().listen(port, () => { console.log(`pmocsys-api listening on ${port}`); automaticMonthlyClosing().catch((error) => console.error('PMOC_MONTHLY_CLOSE_BOOT_ERROR', error.message)); });
+  setInterval(() => automaticMonthlyClosing().catch((error) => console.error('PMOC_MONTHLY_CLOSE_TIMER_ERROR', error.message)), 60 * 60 * 1000).unref();
+}
 module.exports = { createServer };
