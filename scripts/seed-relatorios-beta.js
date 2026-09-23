@@ -12,7 +12,7 @@ async function main() {
     const company = (await client.query("SELECT id FROM companies ORDER BY id LIMIT 1")).rows[0];
     if (!company) throw new Error('Nenhuma empresa encontrada.');
     const teams = (await client.query("SELECT t.id,t.name,t.role,t.establishment_id,e.code FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND t.name !~* '(^|[^0-9])equipe\\s*5($|[^0-9])'", [company.id])).rows;
-    const teamFor = (establishmentId, role) => teams.find((team) => team.establishment_id === establishmentId && team.role === role) || teams.find((team) => team.establishment_id === establishmentId && team.code === 'HE');
+    const teamFor = (establishmentId, role) => teams.find((team) => team.establishment_id === establishmentId && team.role === role) || teams.find((team) => team.establishment_id === establishmentId && ['AEHU', 'HE'].includes(team.code));
     const equipment = (await client.query(`SELECT e.id,e.establishment_id,e.unit_id FROM equipment e JOIN units u ON u.id=e.unit_id JOIN clients c ON c.id=u.client_id WHERE c.company_id=$1 AND e.active=true ORDER BY e.id`, [company.id])).rows;
     if (!equipment.length) throw new Error('Nenhuma máquina encontrada.');
     let inserted = 0;
