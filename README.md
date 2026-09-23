@@ -13,7 +13,7 @@ Sistema de gestão de climatização/PMOC hospitalar, independente do legado App
 
 ## Estado atual (19/09/2026)
 
-Interface web e API para autenticação, frota HU/HE, contratada, agenda preventiva,
+Interface web e API para autenticação, frota HU/AEHU, contratada, agenda preventiva,
 equipes, usuários administrativos, ordens e preços de serviços. A agenda possui
 reserva mensal, modos diários, bloqueios de calendário, redistribuição e clima
 informativo. As O.S. aceitam corretiva, duto, exaustão, cortina de ar, pressão,

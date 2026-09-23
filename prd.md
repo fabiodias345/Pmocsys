@@ -24,8 +24,8 @@ histórico; preparar medição financeira baseada em execução comprovada.
 
 O PMOCSYS possui banco, autenticação, interface e implantação independentes do legado
 Apps Script. Legado e contratos são referências de negócio, não dependências de execução.
-O escopo inicial atende HU e HE, também identificado como AEHU/HE-HU nos documentos.
-A carga de referência documentada contém 786 equipamentos HU e 91 HE, total de 877.
+O escopo inicial atende HU e AEHU.
+A carga de referência documentada contém 786 equipamentos HU e 91 AEHU, total de 877.
 Esses números não representam uma contagem ao vivo.
 
 ## 2. Usuários e permissões
@@ -39,8 +39,7 @@ Esses números não representam uma contagem ao vivo.
 
 O login web admite os três perfis administrativos. O administrador técnico opera
 somente o estabelecimento HU. O administrador financeiro opera somente o
-estabelecimento AEHU, identificado internamente pelo código legado `HE` quando
-aplicável. O administrador geral pode administrar os dois estabelecimentos e os
+estabelecimento AEHU. O administrador geral pode administrar os dois estabelecimentos e os
 usuários da empresa.
 
 A API deve verificar perfil, empresa, estabelecimento e propriedade dos dados em
@@ -53,7 +52,7 @@ do perfil. A homologação completa dessas restrições ainda está pendente.
 |---|---|---|
 | Autenticação | Registro, login, token e restrição do login web | Segurança completa ainda precisa de homologação |
 | Frota | Consulta, inclusão, edição, FUEL, QR cadastral, marca, modelo, série, capacidade, setor e criticidade | Leitura física do QR funciona no APK; falta homologação em aparelho e operação real |
-| Estabelecimentos | HU/AEHU, filtros e vínculo com unidade/cliente | `HE` é o código legado usado internamente para o AEHU; isolamento precisa ser validado em todos os fluxos |
+| Estabelecimentos | HU/AEHU, filtros e vínculo com unidade/cliente | O código interno do AEHU é `AEHU`; o isolamento precisa ser validado em todos os fluxos |
 | Contratada | Empresa, contrato, local de execução e responsáveis técnicos/assinante | Emissão de PMOC assinado pendente |
 | Agenda | Reserva mensal, geração diária, modos, redistribuição, conclusão e limpeza | Conclusão web ainda sem evidências obrigatórias |
 | Equipes | Papéis, capacidade, técnicos, auxiliares, composição e certificações | Rotas individuais de técnicos incompletas; prontidão não bloqueia agenda |
@@ -73,7 +72,7 @@ do perfil. A homologação completa dessas restrições ainda está pendente.
 - Separar marca e modelo, mantendo criticidade e setor visíveis na frota.
 - Associar equipamento à unidade e ao estabelecimento, preservando identificadores.
 - Separar dados contratuais e responsáveis dos usuários de acesso.
-- Importar frota com destino explícito por script, sem misturar HU e HE.
+- Importar frota com destino explícito por script, sem misturar HU e AEHU.
 
 ### RF-02 — Periodicidade preventiva
 
@@ -114,7 +113,7 @@ ainda não é calculada automaticamente pelo motor da agenda.
 - HU: equipes com papel `filter` executam filtros primeiro; a equipe
   `hygienization` executa higienizações; a equipe `corrective` pode apoiar a
   higienização quando não há corretiva aberta no estabelecimento.
-- AEHU/HE: a equipe `general` executa higienizações mensais primeiro e filtros
+- AEHU: a equipe `general` executa higienizações mensais primeiro e filtros
   depois. O nome exibido pode ser “Equipe AEHU — Fixa”, não “Equipe 4”.
 - Estimativas atuais: filtro 9,6 minutos e higienização 90 minutos; capacidade padrão
   de 480 minutos por equipe. Configuração individual das durações permanece pendente.
@@ -132,7 +131,7 @@ ainda não é calculada automaticamente pelo motor da agenda.
 - Higienização reservada ou concluída no mês suprime o filtro do equipamento nesse mês.
 - Sem histórico, manter elegibilidade do filtro até existir reserva de higienização.
 - Regenerar agenda não deve duplicar tarefas abertas ou reservas mensais.
-- Alertar quando demanda HE exceder capacidade; apoio HU depende de aprovação administrativa.
+- Alertar quando demanda AEHU exceder capacidade; apoio HU depende de aprovação administrativa.
 - Permitir excluir tarefa aberta, limpar um dia ou toda a agenda aberta.
 - Preservar serviços concluídos. Conclusão web registra data, mas não constitui liberação
   de faturamento comprovado conforme os requisitos futuros de evidências.

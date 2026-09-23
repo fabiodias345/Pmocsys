@@ -28,7 +28,7 @@
 - `agenda_services` atende servi&ccedil;os preventivos; `service_orders` permanece exclusiva para corretivas.
 - Equipamentos sem criticidade s&atilde;o tratados como BAIXA (higieniza&ccedil;&atilde;o anual).
 - Anti-duplica&ccedil;&atilde;o: m&aacute;quina com higieniza&ccedil;&atilde;o reservada/feita no m&ecirc;s n&atilde;o recebe limpeza de filtro (1 servi&ccedil;o por m&ecirc;s); sem hist&oacute;rico mant&eacute;m o filtro at&eacute; a 1&ordf; higieniza&ccedil;&atilde;o ser agendada.
-- Alerta de apoio ao HE quando a reserva mensal n&atilde;o comporta as higieniza&ccedil;&otilde;es devidas, com aprova&ccedil;&atilde;o do admin para transferir.
+- Alerta de apoio ao AEHU quando a reserva mensal n&atilde;o comporta as higieniza&ccedil;&otilde;es devidas, com aprova&ccedil;&atilde;o do admin para transferir.
 - Admin pode limpar a agenda (remover uma ordem, um dia ou tudo) pela tela, preservando o hist&oacute;rico de conclu&iacute;dos.
 - Modo da equipe no dia (s&oacute; para a data da gera&ccedil;&atilde;o, n&atilde;o persistido): Autom&aacute;tico segue o papel; Filtro/Higieniza&ccedil;&atilde;o for&ccedil;am o tipo; Desativado tira a equipe do dia. As ordens da equipe desativada s&atilde;o redistribu&iacute;das &agrave;s equipes ativas capazes ou roladas para o pr&oacute;ximo dia &uacute;til, sem duplicar.
 - Dias n&atilde;o &uacute;teis: feriados nacionais calculados em c&oacute;digo (fixos + m&oacute;veis via P&aacute;scoa) e bloqueios manuais por empresa (tabela `non_working_days`, gest&atilde;o em **Dias n&atilde;o &uacute;teis** na aba Agenda). Motor, reserva mensal e rolagem pulam essas datas; a tela avisa o motivo quando a data consultada n&atilde;o &eacute; &uacute;til.
