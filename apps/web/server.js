@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = __dirname;
-const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 http.createServer((request, response) => {
   const requested = request.url === '/' ? '/index.html' : request.url.split('?')[0];
@@ -19,7 +19,9 @@ http.createServer((request, response) => {
     response.end('Not found');
     return;
   }
-  response.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store, max-age=0' });
+  const contentType = types[path.extname(file)] || 'application/octet-stream';
+  const cacheControl = path.extname(file) === '.html' ? 'no-store' : 'public, max-age=300';
+  response.writeHead(200, { 'content-type': contentType, 'cache-control': cacheControl });
   if (path.extname(file) === '.html') {
     const apiBaseUrl = JSON.stringify(process.env.API_BASE_URL || 'http://localhost:3003');
     const html = fs.readFileSync(file, 'utf8').replace('</head>', `<script>window.PMOC_API_BASE_URL=${apiBaseUrl};</script></head>`);

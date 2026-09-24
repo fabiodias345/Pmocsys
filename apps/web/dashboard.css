@@ -28,8 +28,8 @@ button, select, a { -webkit-tap-highlight-color: transparent; touch-action: mani
 .logout:hover { background: var(--overview-lime); color: var(--overview-deep); }
 .logout:focus-visible, .refresh-btn:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--overview-lime); outline-offset: 3px; }
 
-.overview-main { padding: 34px clamp(24px, 4vw, 64px) 54px; }
-.banner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(460px, 1fr); height: 355px; min-height: 0; overflow: hidden; border: 1px solid #0b6670; border-radius: 12px; background: var(--overview-deep); box-shadow: var(--overview-shadow); }
+.overview-main { padding: 24px clamp(24px, 4vw, 64px) 40px; }
+.banner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(460px, 1fr); height: 300px; min-height: 0; overflow: hidden; border: 1px solid #0b6670; border-radius: 12px; background: var(--overview-deep); box-shadow: var(--overview-shadow); }
 .banner-left { display: flex; flex-direction: column; justify-content: center; padding: 28px clamp(28px, 4vw, 64px); background: linear-gradient(112deg, #0a4249 0%, #0b6670 72%, #0d7d78 100%); }
 .banner-left small { color: var(--overview-lime); font-size: 11px; font-weight: 800; letter-spacing: .24em; }
 .banner-left h1 { max-width: 600px; margin: 10px 0 8px; color: #f5fcf9; font-family: Georgia, "Times New Roman", serif; font-size: clamp(3rem, 4.6vw, 5rem); font-weight: 500; letter-spacing: -.08em; line-height: .95; text-wrap: balance; }
@@ -39,10 +39,10 @@ button, select, a { -webkit-tap-highlight-color: transparent; touch-action: mani
 .filter-select select { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .filter-label { flex: 1; }
 .filter-select .chevron { color: var(--overview-muted); }
-.banner-right { display: flex; height: 355px; min-height: 0; flex-direction: column; justify-content: flex-end; overflow: hidden; background: #cfc1b1; }
+.banner-right { display: flex; height: 300px; min-height: 0; flex-direction: column; justify-content: flex-end; overflow: hidden; background: #cfc1b1; }
 .banner-photo { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: 52% center; background: #cfc1b1; }
 
-.grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(420px, .9fr); gap: 24px; margin-top: 26px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(420px, .9fr); gap: 22px; margin-top: 22px; }
 .overview-panel { min-width: 0; border: 1px solid var(--overview-line); border-radius: 2px; background: rgba(255,255,255,.94); box-shadow: var(--overview-shadow); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 22px; min-height: 78px; margin: 0 26px; border-bottom: 1px solid var(--overview-line); }
 .panel-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -77,6 +77,18 @@ button, select, a { -webkit-tap-highlight-color: transparent; touch-action: mani
 .refresh-btn:hover { border-color: var(--overview-teal); background: #f1f7f3; }
 .refresh-btn:disabled { cursor: wait; opacity: .6; }
 .menu-toggle { display: none; }
+
+@media (max-width: 1100px) {
+  .top { gap: 16px; padding-inline: 20px; }
+  .brand { min-width: 0; font-size: 18px; }
+  .nav { display: none; }
+  .user { margin-left: auto; }
+  .user #user-name, .logout { display: none; }
+  .menu-toggle { display: inline-grid; gap: 4px; width: 40px; height: 40px; margin-left: auto; padding: 9px; border: 1px solid var(--overview-deep); border-radius: 4px; background: #fff; cursor: pointer; }
+  .menu-toggle span { display: block; height: 2px; background: var(--overview-deep); }
+  .top.menu-open .nav { display: grid; position: absolute; top: 100%; left: 0; right: 0; z-index: 25; height: auto; max-height: calc(100vh - 84px); padding: 12px 20px; background: #fff; box-shadow: var(--overview-shadow); }
+  .top.menu-open .nav a { min-height: 44px; border-bottom: 1px solid var(--overview-line); }
+}
 
 @media (max-width: 1280px) { .nav { gap: 10px; } .nav a { font-size: 12px; } .grid { grid-template-columns: 1fr; } }
 @media (max-width: 900px) {
