@@ -1,7 +1,7 @@
 (() => {
   const attachment = document.querySelector('.attachment');
   const form = document.querySelector('#order-form');
-  const apiUrl = 'http://localhost:3003';
+  const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
   const token = localStorage.getItem('pmocsys_token');
   if (!attachment || !form) return;
 

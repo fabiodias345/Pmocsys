@@ -1,4 +1,4 @@
-const apiUrl = 'http://localhost:3003';
+const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const agendaMessage = () => document.querySelector('#agenda-message');
 function announce(message) { const node = agendaMessage(); if (node) { node.textContent = message; node.classList.add('success'); } }
 const token = localStorage.getItem('pmocsys_token');

@@ -1,4 +1,4 @@
-const apiUrl = 'http://localhost:3003';
+const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
 const form = document.querySelector('#pmoc-form');
 const message = document.querySelector('#pmoc-message');

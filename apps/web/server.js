@@ -20,6 +20,12 @@ http.createServer((request, response) => {
     return;
   }
   response.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store, max-age=0' });
+  if (path.extname(file) === '.html') {
+    const apiBaseUrl = JSON.stringify(process.env.API_BASE_URL || 'http://localhost:3003');
+    const html = fs.readFileSync(file, 'utf8').replace('</head>', `<script>window.PMOC_API_BASE_URL=${apiBaseUrl};</script></head>`);
+    response.end(html);
+    return;
+  }
   fs.createReadStream(file).pipe(response);
 }).listen(Number(process.env.WEB_PORT || 4173), () => {
   console.log(`pmocsys-web listening on ${process.env.WEB_PORT || 4173}`);

@@ -1,7 +1,7 @@
 const form = document.querySelector('#login-form');
 const message = document.querySelector('#form-message');
 const panel = document.querySelector('.login-panel');
-const apiUrl = 'http://localhost:3003';
+const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const forgotLink = document.querySelector('.forgot-link');
 
 forgotLink.addEventListener('click', (event) => {

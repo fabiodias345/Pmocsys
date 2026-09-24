@@ -1,7 +1,7 @@
 const token = localStorage.getItem('pmocsys_token');
 let currentUser = null;
 try { currentUser = JSON.parse(localStorage.getItem('pmocsys_user') || 'null'); } catch { currentUser = null; }
-const apiUrl = 'http://localhost:3003';
+const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const emailInput = document.querySelector('[name="email"]');
 const institutionalEmail = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@uel\.br$/;
 const emailMessage = 'Use seu e-mail institucional da UEL (@uel.br).';

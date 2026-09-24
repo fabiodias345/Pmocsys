@@ -1,4 +1,4 @@
-const api = 'http://localhost:3003';
+const api = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const code = new URLSearchParams(location.search).get('code') || '';
 const maxFileBytes = 50 * 1024 * 1024;
 const maxVideoSeconds = 45;

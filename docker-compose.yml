@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-pmocsys}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pmocsys_local_only}
     ports:
-      - "${POSTGRES_PORT:-5434}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
       - pmocsys_postgres:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +37,7 @@ services:
       PMOC_EVIDENCE_DIR: /data/robot-evidence
       PMOC_STORAGE_DIR: /data/pmoc
     ports:
-      - "3003:3003"
+      - "127.0.0.1:3003:3003"
     volumes:
       - pmocsys_robot_evidence:/data/robot-evidence
       - pmocsys_pmoc_storage:/data/pmoc
@@ -59,7 +59,7 @@ services:
     environment:
       WEB_PORT: 4173
     ports:
-      - "4173:4173"
+      - "127.0.0.1:4173:4173"
     depends_on:
       api:
         condition: service_healthy

@@ -1,4 +1,4 @@
-const API = 'http://localhost:3003';
+const API = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
 const labels = { pressure: 'Pressão', air_quality: 'Qualidade do ar' };
 const classificationLabels = { critical: 'Crítica', semicritical: 'Semicrítica', non_critical: 'Não crítica' };

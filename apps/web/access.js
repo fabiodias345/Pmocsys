@@ -103,7 +103,7 @@ function applyAccess() {
     try {
       const type = document.querySelector('.report-card.active')?.dataset.type || 'monthly';
       const params = new URLSearchParams(new FormData(document.querySelector('#filters'))); params.set('reportType', type);
-      const response = await fetch(`http://localhost:3003/reports/${type}/pdf?${params}`, { headers: { authorization: `Bearer ${localStorage.getItem('pmocsys_token') || ''}` } });
+      const response = await fetch(`${window.PMOC_API_BASE_URL || 'http://localhost:3003'}/reports/${type}/pdf?${params}`, { headers: { authorization: `Bearer ${localStorage.getItem('pmocsys_token') || ''}` } });
       if (!response.ok) throw new Error('Não foi possível gerar o PDF.');
       const link = document.createElement('a'); link.href = URL.createObjectURL(await response.blob()); link.download = `PMOCSYS_relatorio_${type}.pdf`; link.click();
     } catch (error) { alert(error.message); }

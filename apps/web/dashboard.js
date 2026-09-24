@@ -1,4 +1,4 @@
-const apiUrl = 'http://localhost:3003';
+const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
 let user = null;
 try { user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null'); } catch { user = null; }
