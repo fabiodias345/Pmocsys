@@ -23,7 +23,7 @@ http.createServer((request, response) => {
   const cacheControl = path.extname(file) === '.html' ? 'no-store' : 'public, max-age=300';
   response.writeHead(200, { 'content-type': contentType, 'cache-control': cacheControl });
   if (path.extname(file) === '.html') {
-    const apiBaseUrl = JSON.stringify(process.env.API_BASE_URL || 'http://localhost:3003');
+    const apiBaseUrl = JSON.stringify(process.env.API_BASE_URL || (process.env.NODE_ENV === 'production' ? '/api' : 'http://localhost:3003'));
     const html = fs.readFileSync(file, 'utf8').replace('</head>', `<script>window.PMOC_API_BASE_URL=${apiBaseUrl};</script></head>`);
     response.end(html);
     return;

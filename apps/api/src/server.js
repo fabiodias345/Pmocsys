@@ -18,7 +18,7 @@ const { fullAdmin, technicalAdmin } = require('./access');
 const { uploadFiles, serveFile } = require('./robot-evidence');
 const { handlePmocClosing, createMonthlyDossier, previousPeriod } = require('./pmoc-closing');
 
-const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173'];
+const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173'];
 function corsOrigin(request) { return ALLOWED_ORIGINS.includes(request.headers.origin) ? request.headers.origin : 'http://localhost:4173'; }
 function serviceOrderUser(request) { const header = request.headers.authorization || ''; return verifyToken(header.startsWith('Bearer ') ? header.slice(7) : null); }
 function appUser(request) { return serviceOrderUser(request); }

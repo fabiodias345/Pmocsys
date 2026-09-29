@@ -1,0 +1,65 @@
+:root { --shell-sidebar: #07343b; --shell-deep: #052b32; --shell-lime: #c5ed43; --shell-ink: #102942; --shell-muted: #708296; --shell-line: #dfe9e8; }
+body:has(.app-sidebar) { min-height: 100vh; background: #f2f7f5; color: var(--shell-ink); font-family: "DM Sans", "Segoe UI", Arial, sans-serif; }
+.app-sidebar { position: fixed !important; z-index: 50; inset: 0 auto 0 0; display: flex !important; width: 252px !important; height: 100vh !important; min-height: 0 !important; flex-direction: column !important; align-items: stretch !important; gap: 0 !important; padding: 24px 8px 20px !important; overflow-y: auto; background: linear-gradient(180deg, var(--shell-sidebar), var(--shell-deep)) !important; border: 0 !important; box-shadow: 8px 0 28px rgba(4, 36, 42, .08) !important; }
+.app-sidebar .brand { display: flex !important; flex: 0 0 68px; align-items: center; min-width: 0 !important; height: 68px !important; padding: 0 22px; color: #f4fbf8 !important; font-size: 23px !important; font-weight: 800 !important; letter-spacing: -.055em; text-decoration: none; }
+.app-sidebar .brand::first-letter { color: var(--shell-lime); }
+.app-sidebar .brand .plus { margin-right: 5px; color: var(--shell-lime); font-size: 30px; }
+.app-sidebar .topnav, .app-sidebar .nav { display: flex !important; flex: 1 1 auto !important; flex-direction: column !important; align-items: stretch !important; justify-content: flex-start !important; gap: 2px !important; width: 100%; height: auto !important; margin-top: 12px; overflow: visible !important; }
+.app-sidebar .nav-group { margin: 16px 12px 7px; color: #a8c2bf; font-size: 10px; font-weight: 800; letter-spacing: .19em; text-transform: uppercase; }
+.app-sidebar .nav-group:not(:first-child) { margin-top: 20px; padding-top: 17px; border-top: 1px solid rgba(213, 238, 231, .23); }
+.app-sidebar .topnav a, .app-sidebar .nav a { display: flex !important; align-items: center; gap: 13px; width: 100%; min-height: 46px; height: auto !important; padding: 9px 12px !important; border: 0 !important; border-left: 3px solid transparent !important; border-radius: 8px; color: #e5f0ed !important; font-size: 14px !important; font-weight: 500 !important; line-height: 1.25; text-decoration: none; white-space: normal; }
+.app-sidebar .topnav a:hover, .app-sidebar .nav a:hover, .app-sidebar .topnav a.active, .app-sidebar .nav a.active { border-left-color: var(--shell-lime) !important; background: rgba(74, 160, 153, .2); color: #fff !important; }
+.app-sidebar .nav-icon { display: grid; flex: 0 0 27px; place-items: center; width: 27px; height: 27px; color: currentColor; }
+.app-sidebar .nav-icon svg, .app-sidebar .user-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.app-sidebar .user, .app-sidebar .sidebar-user { display: flex !important; flex: 0 0 auto; align-items: center; gap: 10px; margin: 14px 10px 0 !important; padding: 15px 4px 0; border-top: 1px solid rgba(213, 238, 231, .23); color: #edf7f4 !important; font-size: 12px !important; font-weight: 700; white-space: normal; }
+.app-sidebar .user-icon { display: grid !important; flex: 0 0 38px; place-items: center; width: 38px !important; height: 38px !important; border-radius: 50%; background: var(--shell-lime) !important; color: var(--shell-deep) !important; }
+.app-sidebar .user #user-name { overflow-wrap: anywhere; }
+.app-sidebar .logout { align-self: flex-start; margin: 12px 10px 0; border: 1px solid rgba(212, 240, 232, .45); border-radius: 7px; color: #eaf5f1; font-size: 12px; }
+.app-sidebar .menu-toggle { display: none; }
+.app-sidebar ~ .page, .app-sidebar ~ .main { width: calc(100% - 252px) !important; max-width: none !important; margin: 0 0 0 252px !important; }
+.app-sidebar ~ .main { min-height: 100vh; }
+.app-sidebar ~ .page { min-height: 100vh; padding: 34px clamp(22px, 3vw, 52px) 48px !important; }
+.app-sidebar ~ .main.overview-main { padding: 26px clamp(22px, 3vw, 48px) 42px !important; }
+.app-sidebar ~ .page .page-head { min-height: 150px; align-items: center !important; padding: 25px 30px !important; border: 0 !important; border-radius: 12px !important; background: linear-gradient(110deg, #fff 0%, #f8fbfa 100%) !important; box-shadow: none !important; }
+.app-sidebar ~ .page .page-head p { margin: 0 0 8px; color: #788b98 !important; font-size: 11px !important; letter-spacing: .19em !important; }
+.app-sidebar ~ .page .page-head h1 { color: #102b4a !important; font-family: "DM Sans", "Segoe UI", Arial, sans-serif !important; font-size: clamp(32px, 3.5vw, 48px) !important; letter-spacing: -.055em; }
+.app-sidebar ~ .page .page-head span { color: #60768a !important; font-size: 15px !important; }
+.app-sidebar ~ .page .card, .app-sidebar ~ .page .equipment-panel, .app-sidebar ~ .page .agenda-panel, .app-sidebar ~ .page .report-panel, .app-sidebar ~ .page .team-card { border: 1px solid var(--shell-line) !important; border-radius: 13px !important; background: rgba(255,255,255,.96) !important; box-shadow: 0 10px 30px rgba(18, 50, 64, .045) !important; }
+.app-sidebar ~ .page .table-title, .app-sidebar ~ .page .card-head, .app-sidebar ~ .page .section-title { background: transparent !important; }
+.overview-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 20px; padding: 8px; border: 1px solid #e8efef; border-radius: 12px; background: #fff; }
+.overview-kpis .os-grid { display: contents; }
+.overview-kpis .os-card { min-height: 100px; border: 0; border-radius: 8px; }
+.overview-kpis .os-label { font-size: 14px; font-weight: 600; }
+.overview-kpis .os-value { font-size: 31px; }
+.overview-kpis .os-footer { grid-column: 1 / -1; justify-content: flex-end; margin: 0 4px 2px; border: 0; padding: 4px 8px 0; }
+.overview-kpis .footer-line { display: none; }
+.overview-kpis .refresh-btn { border-color: #d7e4e2; border-radius: 7px; padding: 8px 12px; font-size: 12px; }
+.app-sidebar ~ .main .grid { grid-template-columns: minmax(0, 1fr); }
+.app-sidebar ~ .main .panel-head { min-height: 76px; }
+.app-sidebar ~ .main .panel-title h2 { font-family: "DM Sans", "Segoe UI", Arial, sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -.035em; }
+.app-sidebar ~ .main .overview-panel { border-radius: 12px; }
+@media(max-width: 1100px) {
+  .app-sidebar { inset: 0 0 auto 0; width: 100% !important; height: 76px !important; min-height: 76px !important; flex-direction: row !important; align-items: center !important; padding: 0 18px !important; overflow: visible; }
+  .app-sidebar .brand { flex: 0 0 auto; height: 76px !important; padding: 0 4px; font-size: 20px !important; }
+  .app-sidebar .menu-toggle { display: inline-grid; order: 2; gap: 4px; width: 42px; height: 42px; margin: 0 12px 0 auto; padding: 10px; border: 1px solid rgba(214,243,106,.55); border-radius: 8px; background: transparent; }
+  .app-sidebar .menu-toggle span { height: 2px; border-radius: 2px; background: #edf8f4; }
+  .app-sidebar .topnav, .app-sidebar .nav { display: none !important; }
+  .app-sidebar.menu-open .topnav, .app-sidebar.menu-open .nav { position: absolute; top: 100%; left: 0; right: 0; display: flex !important; max-height: calc(100vh - 76px); margin: 0; padding: 8px 16px 18px; overflow-y: auto !important; background: var(--shell-sidebar); box-shadow: 0 18px 30px rgba(3,35,40,.22); }
+  .app-sidebar .user, .app-sidebar .sidebar-user { order: 3; flex: 0 0 auto; margin: 0 !important; padding: 0; border: 0; }
+  .app-sidebar .user #user-name, .app-sidebar .logout { display: none; }
+  .app-sidebar ~ .page, .app-sidebar ~ .main { width: 100% !important; margin: 76px 0 0 !important; }
+  .app-sidebar ~ .page { padding-top: 24px !important; }
+  .app-sidebar ~ .main.overview-main { padding-top: 22px !important; }
+  .app-sidebar ~ .main .grid { grid-template-columns: 1fr; }
+}
+@media(max-width: 700px) {
+  .app-sidebar ~ .main.overview-main .banner { grid-template-columns: 1fr; height: auto; }
+  .app-sidebar ~ .main.overview-main .banner-right { display: flex; height: 190px; min-height: 190px; }
+  .app-sidebar ~ .main.overview-main .banner-photo { height: 190px; }
+  .overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-kpis .os-card { min-height: 82px; grid-template-columns: 38px 1fr; gap: 2px 9px; padding: 12px; }
+  .overview-kpis .os-icon { width: 36px; height: 36px; }
+  .overview-kpis .os-icon svg { width: 23px; height: 23px; }
+  .overview-kpis .os-label { font-size: 12px; }
+  .overview-kpis .os-value { font-size: 25px; }
+}

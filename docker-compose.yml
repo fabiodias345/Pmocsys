@@ -58,6 +58,7 @@ services:
     restart: unless-stopped
     environment:
       WEB_PORT: 4173
+      API_BASE_URL: http://localhost:3003
     ports:
       - "127.0.0.1:4173:4173"
     depends_on:
