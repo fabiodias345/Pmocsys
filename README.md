@@ -7,11 +7,13 @@ Sistema de gestão de climatização/PMOC hospitalar, independente do legado App
 - [PRD atualizado](prd.md): requisitos, funcionalidades e pendências.
 - [Visão do projeto](MAIN/PROJECT.md): objetivos e arquitetura.
 - [Resumo operacional](resumo.md): acompanhamento.
+- [Sistema visual](DESIGN.md): identidade, navegação e componentes web.
+- [Visão geral do dashboard](docs/visao-geral-dashboard.md): composição e comportamento da tela inicial.
 - [Decisões arquiteturais](docs/adr/): histórico.
 - [Regras da agenda](docs/regras-agenda-operacional.md): planejamento e equipes.
 - [Estado atual](docs/estado-atual.md): entregas, pendências e verificações.
 
-## Estado atual (19/09/2026)
+## Estado atual (29/09/2026)
 
 Interface web e API para autenticação, frota HU/AEHU, contratada, agenda preventiva,
 equipes, usuários administrativos, ordens e preços de serviços. A agenda possui
@@ -21,6 +23,12 @@ qualidade do ar e movimentação, com equipe escolhida manualmente pelo administ
 O escopo administrativo separa o `admin_technical` no HU, o `admin_financial` no
 AEHU e mantém o `admin` com visão da empresa inteira.
 Leitura assistida por IA depende de configuração e homologação externa.
+
+A interface web local usa navegação lateral responsiva nas telas administrativas.
+A Visão geral mantém o banner com foto do hospital, mostra os quatro estados das O.S.
+em uma única faixa e apresenta a execução das equipes sem repetir o painel de O.S.
+O VPS está em [pmoc.vps11788.panel.icontainer.site](https://pmoc.vps11788.panel.icontainer.site/dashboard.html);
+em 29/09/2026, ele ainda exibe o layout anterior. A atualização visual do VPS está pendente.
 
 O APK já executa checklists dinâmicos, fotos, GPS, assinatura quando aplicável,
 leitura e conferência de QR Code e sincronização idempotente; emissão de PMOC e
@@ -55,6 +63,7 @@ npm run web
 
 Web: `http://localhost:4173`. Health: `http://localhost:3003/health`.
 A API usa 3003 por padrão, mesma porta configurada nas telas web.
+Dashboard local: `http://localhost:4173/dashboard.html`.
 
 ### Confirmação de e-mail administrativo
 

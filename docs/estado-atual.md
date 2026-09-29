@@ -1,6 +1,6 @@
 # Estado atual da documentação e do produto
 
-Atualizado em 19/09/2026. Este documento é o ponto rápido de conferência do
+Atualizado em 29/09/2026. Este documento é o ponto rápido de conferência do
 estado observado no código local; implementação presente não significa
 homologação em produção.
 
@@ -18,6 +18,8 @@ homologação em produção.
 - Aplicativo Flutter com login, rota do dia, checklists dinâmicos, fotos, GPS,
   assinatura quando aplicável e sincronização idempotente com o ledger.
 - Link seguro de coleta laboratorial para ordens de qualidade do ar.
+- Interface web local com barra lateral compartilhada e responsiva. A Visão geral conserva
+  o banner hospitalar e exibe os quatro estados das O.S. em uma única faixa de indicadores.
 - Regra documental de QAI: quadrimestral em áreas críticas, semestral em áreas
   semicríticas e não obrigatória em áreas não críticas ou administrativas. O
   cálculo automático dessa periodicidade ainda não está implementado.
@@ -30,6 +32,13 @@ homologação em produção.
   condicionado a todas as evidências.
 - Homologação em aparelho real, por perfil, empresa e estabelecimento.
 - Integrações externas, observabilidade de produção, backup e restauração.
+
+## Ambientes
+
+- Local: `http://localhost:4173/dashboard.html`.
+- VPS: [PMOCSYS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html). Em
+  29/09/2026, o VPS ainda apresenta o layout anterior; a publicação do layout atual está
+  pendente. A implementação local não comprova a atualização dos containers de produção.
 
 ## Documentos de referência
 

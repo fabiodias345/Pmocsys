@@ -1,16 +1,17 @@
 # PMOCSYS &mdash; Resumo do projeto
 
-> Referência atual: [PRD de 19/09/2026](prd.md), incluindo equipes/certificações,
+> Referência atual: [PRD de 29/09/2026](prd.md), incluindo equipes/certificações,
 > perfis administrativos, clima e preços. Preços não equivalem a faturamento completo.
 > Contagem da frota e disponibilidade do banco abaixo são registros anteriores,
 > não verificações ao vivo. Limites de homologação constam no PRD.
 
 ## Localiza&ccedil;&atilde;o
 
-- Projeto: `D:\Desenvolver\Ar_Condicionado`
+- Projeto: `E:\develop\Ar_condicionado`
 - GitHub: `https://github.com/fabiodias345/Pmocsys`
+- VPS: `https://pmoc.vps11788.panel.icontainer.site/dashboard.html`
 
-## Estado atual (19/09/2026)
+## Estado atual (29/09/2026)
 
 - Funda&ccedil;&atilde;o do projeto, dom&iacute;nio inicial e autentica&ccedil;&atilde;o conclu&iacute;dos.
 - PostgreSQL local ativo em `localhost:5434`.
@@ -20,6 +21,10 @@
   pressão, qualidade do ar e movimentação), agenda operacional e cadastro da contratada
   implementados.
 - Cadastro da empresa inclui contrato, respons&aacute;vel t&eacute;cnico e engenheiro assinante do PMOC.
+- A interface web local recebeu navegação lateral responsiva compartilhada. A Visão geral
+  conserva a foto de banner, exibe os quatro estados das O.S. em uma faixa e não repete
+  esses indicadores em outro painel. O VPS ainda mostra o layout anterior; a publicação
+  dessa atualização visual está pendente.
 
 ## Agenda operacional
 

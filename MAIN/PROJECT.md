@@ -1,7 +1,7 @@
 # PMOCSYS — Projeto
 
-> Estado em 06/09/2026: consultar o [PRD](../prd.md). As fases abaixo registram
-> a evolução original; a Fase 0 já foi superada pelos módulos operacionais.
+> Estado em 29/09/2026: consultar o [PRD](../prd.md) e o [estado atual](../docs/estado-atual.md).
+> As fases abaixo registram a evolução original; a Fase 0 já foi superada pelos módulos operacionais.
 
 ## Objetivo
 
@@ -51,3 +51,10 @@ fase é uma base executável e revisável, não um produto funcional.
 Uma alteração só é pronta quando possui documentação necessária, testes pertinentes, revisão
 de segurança básica e evidência do comando executado. Toda saída gerada deve ter fixture ou
 asserção de contrato quando representar informação para usuário ou integração.
+
+## Ambientes
+
+- Execução local: `http://localhost:4173/dashboard.html`.
+- VPS: [PMOCSYS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html). Em
+  29/09/2026, o serviço remoto ainda apresenta o layout anterior; a atualização visual
+  implementada localmente aguarda publicação.

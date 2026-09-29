@@ -2,14 +2,13 @@
 
 ## Escopo da tela
 
-A tela **Visão geral** é o painel operacional para exibição em TV ou desktop. Ela apresenta somente:
+A tela **Visão geral** é o painel operacional para desktop ou dispositivos menores. No desktop, usa a navegação lateral compartilhada com as demais telas. O conteúdo apresenta:
 
-- o cabeçalho horizontal do PMOCSYS;
-- o banner operacional com filtros de período e imagem de ar-condicionado;
-- o painel **Máquinas realizadas por equipe**;
-- o painel **Situação das O.S.**.
+- o banner operacional com filtro de período e foto de um ambiente hospitalar;
+- uma faixa com os quatro estados das O.S.;
+- o painel **Máquinas realizadas por equipe**.
 
-Não fazem parte desta tela os blocos Ações rápidas, Execução do mês ou Próximos vencimentos.
+Os quatro estados das O.S. aparecem uma única vez nessa faixa; a tela não repete os mesmos dados em outro painel. Ações rápidas, Execução do mês e Próximos vencimentos não fazem parte dela.
 
 ## Equipes
 
@@ -23,9 +22,9 @@ O painel operacional exibe exatamente quatro equipes: Equipe 1, Equipe 2, Equipe
 
 O endpoint `GET /dashboard/summary` filtra as equipes oficiais antes de entregar os dados ao navegador. Referências históricas de outros fluxos operacionais não devem ser usadas para alimentar este painel.
 
-## Situação das O.S.
+## Faixa de indicadores das O.S.
 
-O painel apresenta quatro indicadores:
+Uma faixa apresenta quatro indicadores:
 
 - O.S. pendentes;
 - O.S. atrasadas;
@@ -68,6 +67,8 @@ tabela de preços.
 
 ## Responsividade
 
-Em viewport de TV/desktop grande, o dashboard usa uma grade de duas colunas, mantém as quatro equipes na mesma tela e bloqueia a rolagem vertical do documento. Em larguras menores, a grade passa para uma coluna e preserva a leitura dos cartões.
+Em desktop, a barra lateral permanece fixa e os painéis usam uma grade de duas colunas. Em larguras de até 1100px, a navegação vira um cabeçalho compacto com menu expansível e os painéis passam para uma coluna. Em até 700px, a faixa de indicadores usa duas colunas e o banner empilha o texto e a foto.
+
+Esta documentação descreve o layout atual no ambiente local (`http://localhost:4173/dashboard.html`). O [VPS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html) ainda apresenta o layout anterior em 29/09/2026; a publicação permanece pendente.
 
 Este documento descreve apenas o comportamento do sistema. O ETP, o Termo de Referência, os contratos e as regras do processo licitatório permanecem fora do escopo de alteração.

@@ -1,6 +1,6 @@
 # PRD — PMOCSYS
 
-Atualizado em 19/09/2026 a partir do código e dos documentos deste repositório.
+Atualizado em 29/09/2026 a partir do código e dos documentos deste repositório.
 “Implementado” significa presente no código; não significa homologado em produção
 nem confirma que todas as migrações foram aplicadas no banco local.
 
@@ -208,6 +208,12 @@ representa ainda uma fila local completa.
 - API HTTP Node.js/CommonJS em `apps/api`; HTML/CSS/JavaScript em `apps/web`.
 - Regras compartilhadas em `packages/shared`; PostgreSQL e migrações SQL versionadas.
 - Docker Compose para banco local; implantação reproduzível em Linux como objetivo.
+- Interface web com navegação lateral responsiva compartilhada; a Visão geral preserva
+  o banner hospitalar e concentra os estados das O.S. em uma faixa de indicadores.
+- Dashboard local: `http://localhost:4173/dashboard.html`.
+- VPS: [PMOCSYS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html). Em
+  29/09/2026, o VPS ainda exibe o layout anterior; publicar a atualização visual permanece
+  pendente.
 - API padrão 3003, configurável por `PORT`; servidor web em 4173.
 - Segredos fora do Git e logs sem credenciais.
 - Validar entradas, propriedade por empresa, permissões, transações e idempotência.

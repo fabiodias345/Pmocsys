@@ -4,6 +4,18 @@
 
 O PMOCSYS é uma central operacional para manutenção hospitalar. A interface deve transmitir controle, segurança e leitura rápida durante a rotina de agenda, equipamentos, ordens de serviço e relatórios.
 
+## Aplicação web atual
+
+- Em desktop, as páginas administrativas compartilham uma barra lateral fixa, agrupada
+  por operação, conformidade e gestão. O item ativo usa o destaque verde-limão.
+- Em larguras de até 1100px, a barra vira um cabeçalho compacto com menu expansível;
+  os formulários e painéis passam para uma coluna.
+- A Visão geral mantém a foto do hospital no banner, seguida por uma faixa única com
+  O.S. pendentes, atrasadas, em andamento e concluídas. Abaixo ficam os dados de execução
+  por equipe; não repetir o resumo de O.S. em outro cartão.
+- O resumo visual local está em `http://localhost:4173/dashboard.html`. O [VPS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html)
+  ainda exibe o layout anterior em 29/09/2026; a publicação do novo layout está pendente.
+
 ## Paleta
 
 - `--ui-brand-dark` / `#07434c`: ações primárias, cabeçalho e títulos de maior autoridade.
