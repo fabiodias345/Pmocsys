@@ -6,8 +6,8 @@ const { sendVerificationEmail } = require('./verification-email');
 
 function corsOrigin(request) {
   const origin = request?.headers?.origin || '';
-  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return origin;
-  return 'http://localhost:4173';
+  const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
+  return allowed.includes(origin) ? origin : 'http://localhost:4173';
 }
 function json(response, status, body, request) {
   response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': corsOrigin(request), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' });
@@ -90,7 +90,7 @@ async function handle(request, response) {
       const body = await readBody(request);
       const result = await pool.query('SELECT u.id, u.company_id, u.full_name, u.email, u.role, u.password_hash, u.email_verified_at, u.establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM users u LEFT JOIN establishments e ON e.id = u.establishment_id WHERE u.email = $1 AND u.active = true', [String(body.email || '').toLowerCase()]);
       const user = result.rows[0];
-      if (!user || !verifyPassword(String(body.password || ''), user.password_hash)) return json(response, 401, { error: 'invalid_credentials' }, request);
+      if (!user || !await verifyPassword(String(body.password || ''), user.password_hash)) return json(response, 401, { error: 'invalid_credentials' }, request);
       if (!user.email_verified_at) return json(response, 403, { error: 'email_not_verified' }, request);
       if (url.pathname === '/auth/web-login' && !webAdmin(user)) return json(response, 403, { error: 'web_access_not_allowed' }, request);
       const account = accountFromUser(user);

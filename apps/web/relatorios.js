@@ -18,7 +18,7 @@ setTimeout(() => {
   };
 }, 10);
 
-function renderLabLinks(details) { const samples = Array.isArray(details?.samples) ? details.samples : []; const links = samples.filter((sample) => sample?.labUrl).map((sample, index) => `<li><b>Amostra ${esc(sample.sampleId || sample.clientKey || index + 1)}</b> — <a href="${esc(sample.labUrl)}" target="_blank" rel="noopener">Abrir link do laboratório</a></li>`); return links.length ? `<h3>Links do laboratório</h3><ul>${links.join('')}</ul>` : ''; }
+function renderLabLinks(details) { const samples = Array.isArray(details?.samples) ? details.samples : []; const links = samples.filter((sample) => { try { return ['https:', 'http:'].includes(new URL(sample?.labUrl, window.location.origin).protocol); } catch { return false; } }).map((sample, index) => `<li><b>Amostra ${esc(sample.sampleId || sample.clientKey || index + 1)}</b> — <a href="${esc(new URL(sample.labUrl, window.location.origin).href)}" target="_blank" rel="noopener noreferrer">Abrir link do laboratório</a></li>`); return links.length ? `<h3>Links do laboratório</h3><ul>${links.join('')}</ul>` : ''; }
 const reportApi = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const reportToken = localStorage.getItem('pmocsys_token');
 setTimeout(() => { const reportOpenAuditWithLab = openAudit; openAudit = (index) => { reportOpenAuditWithLab(index); const row = currentData?.rows?.[index]; const content = document.querySelector('#audit-content'); if (row?.service_type === 'air_quality' && content) content.insertAdjacentHTML('beforeend', renderLabLinks(row.details || {})); }; }, 20);

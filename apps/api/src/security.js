@@ -1,9 +1,9 @@
 const crypto = require('node:crypto');
 
 const secret = () => {
-  if (process.env.API_JWT_SECRET) return process.env.API_JWT_SECRET;
-  if (process.env.NODE_ENV === 'production') throw new Error('API_JWT_SECRET is required in production');
-  return 'pmocsys-local-secret-change-me';
+  const value = process.env.API_JWT_SECRET || '';
+  if (Buffer.byteLength(value) < 32) throw new Error('API_JWT_SECRET must contain at least 32 bytes');
+  return value;
 };
 
 function hashPassword(password) {
@@ -12,11 +12,11 @@ function hashPassword(password) {
   return `${salt}:${hash}`;
 }
 
-function verifyPassword(password, stored) {
+async function verifyPassword(password, stored) {
   const [salt, expected] = String(stored).split(':');
-  if (!salt || !expected) return false;
-  const actual = crypto.scryptSync(password, salt, 64).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
+  if (!salt || !/^[a-f0-9]{128}$/i.test(expected || '')) return false;
+  const actual = await new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (error, key) => error ? reject(error) : resolve(key)));
+  return crypto.timingSafeEqual(actual, Buffer.from(expected, 'hex'));
 }
 
 function signToken(payload) {

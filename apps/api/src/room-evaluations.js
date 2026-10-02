@@ -28,7 +28,9 @@ function nextEvaluationDate(date, frequency) {
 }
 
 function json(response, status, body, request) {
-  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': request?.headers?.origin || 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS' });
+  const origin = request?.headers?.origin || '';
+  const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
+  response.writeHead(status, { 'content-type': 'application/json', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 

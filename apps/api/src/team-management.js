@@ -133,6 +133,8 @@ async function seedDemoPeople(request, response, user) {
   const created = { technicians: [], assistants: [] };
   try {
     await client.query('BEGIN');
+    const demoTechs = await client.query("SELECT id FROM technicians WHERE company_id=$1 AND login LIKE 'demo_tecnico_%'", [user.companyId]);
+    for (const tech of demoTechs.rows) await client.query('UPDATE technicians SET password_hash=$1 WHERE id=$2', [hashPassword(crypto.randomBytes(32).toString('base64url')), tech.id]);
     const teams = await client.query('SELECT t.id, t.name FROM teams t LEFT JOIN team_compositions tc ON tc.team_id=t.id WHERE t.company_id=$1 AND t.active=true ORDER BY t.sort, t.id', [user.companyId]);
     for (const team of teams.rows) {
       const current = await client.query('SELECT technician_id, assistant_id FROM team_compositions WHERE team_id=$1', [team.id]);
@@ -141,7 +143,7 @@ async function seedDemoPeople(request, response, user) {
       if (!technicianId) {
         const login = `demo_tecnico_${user.companyId}_${team.id}`;
         const existing = await client.query('SELECT id FROM technicians WHERE company_id=$1 AND login=$2 LIMIT 1', [user.companyId, login]);
-        const inserted = existing.rows[0] ? existing : await client.query('INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [user.companyId, `Técnico fictício - ${team.name}`, login, hashPassword('Demo@12345'), `${login}@demo.local`, '(00) 00000-0000']);
+        const inserted = existing.rows[0] ? existing : await client.query('INSERT INTO technicians (company_id, full_name, login, password_hash, email, phone) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [user.companyId, `Técnico fictício - ${team.name}`, login, hashPassword(crypto.randomBytes(32).toString('base64url')), `${login}@demo.local`, '(00) 00000-0000']);
         technicianId = inserted.rows[0].id; if (!existing.rows[0]) created.technicians.push(technicianId);
         for (const type of ['NR10', 'NR11', 'NR12', 'NR35']) await client.query("INSERT INTO technician_certifications (technician_id, certification_type, completed_on, expires_on, certificate_name) VALUES ($1,$2,CURRENT_DATE,CURRENT_DATE + INTERVAL '2 years',$3) ON CONFLICT (technician_id, certification_type) DO NOTHING", [technicianId, type, 'DEMO - remover depois']);
       }

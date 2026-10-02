@@ -11,14 +11,14 @@ const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
   const origin = request?.headers?.origin || '';
-  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return origin;
-  return 'http://localhost:4173';
+  const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
+  return allowed.includes(origin) ? origin : '';
 }
 
 function json(response, status, body, request) {
   response.writeHead(status, {
     'content-type': 'application/json',
-    'access-control-allow-origin': corsOrigin(request),
+    ...(corsOrigin(request) ? { 'access-control-allow-origin': corsOrigin(request), vary: 'Origin' } : {}),
     'access-control-allow-headers': 'content-type, authorization',
     'access-control-allow-methods': 'GET, POST, OPTIONS',
   });
@@ -414,7 +414,7 @@ async function syncServices(request, response, user, body) {
         team_name: tech.team_name,
         technician_id: String(tech.id),
         checklistAnswers: checklistAnswers || [],
-        samples: Array.isArray(record.samples) ? record.samples : [],
+        samples: Array.isArray(record.samples) ? record.samples.map(({ labUrl, ...sample }) => sample) : [],
         photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),
         gps,
         ppe: ppe || null,
@@ -597,7 +597,7 @@ async function appLogin(request, response, body) {
          AND u.role IN ('admin', 'admin_technical')`,
       [String(login).toLowerCase()],
     )).rows[0];
-    if (!admin || !verifyPassword(password, admin.password_hash)) {
+    if (!admin || !await verifyPassword(password, admin.password_hash)) {
       return json(response, 401, { error: 'invalid_credentials' }, request);
     }
     const token = signToken({
@@ -613,7 +613,7 @@ async function appLogin(request, response, body) {
   }
 
   const { verifyPassword } = require('./security');
-  if (!verifyPassword(password, tech.password_hash)) {
+  if (!await verifyPassword(password, tech.password_hash)) {
     return json(response, 401, { error: 'invalid_credentials' }, request);
   }
 

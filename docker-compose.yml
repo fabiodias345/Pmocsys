@@ -2,10 +2,14 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pmocsys}
       POSTGRES_USER: ${POSTGRES_USER:-pmocsys}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pmocsys_local_only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
@@ -22,11 +26,18 @@ services:
       dockerfile: Dockerfile
     command: npm run api
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     environment:
       PORT: 3003
       NODE_ENV: ${NODE_ENV:-development}
-      API_JWT_SECRET: ${API_JWT_SECRET:-}
-      DATABASE_URL: postgres://${POSTGRES_USER:-pmocsys}:${POSTGRES_PASSWORD:-pmocsys_local_only}@postgres:5432/${POSTGRES_DB:-pmocsys}
+      API_JWT_SECRET: ${API_JWT_SECRET:?API_JWT_SECRET must be set}
+      DATABASE_URL: postgres://${POSTGRES_USER:-pmocsys}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-pmocsys}
+      ASSINAFY_WEBHOOK_SECRET: ${ASSINAFY_WEBHOOK_SECRET:-}
+      ASSINAFY_SIGNATURE_HEADER: ${ASSINAFY_SIGNATURE_HEADER:-x-assinafy-signature}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_VISION_MODEL: ${DEEPSEEK_VISION_MODEL:-deepseek-v4-flash-vision-exp}
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
@@ -35,6 +46,7 @@ services:
       GMAIL_TOKEN_ENCRYPTION_KEY: ${GMAIL_TOKEN_ENCRYPTION_KEY:-}
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:4173}
       PMOC_EVIDENCE_DIR: /data/robot-evidence
+      PMOC_EVIDENCE_MAX_BYTES: ${PMOC_EVIDENCE_MAX_BYTES:-107374182400}
       PMOC_STORAGE_DIR: /data/pmoc
     ports:
       - "127.0.0.1:3003:3003"
@@ -56,6 +68,9 @@ services:
       dockerfile: Dockerfile
     command: npm run web
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
       WEB_PORT: 4173
       API_BASE_URL: http://localhost:3003

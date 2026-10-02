@@ -17,6 +17,7 @@ const { handleGmailEmail } = require('./gmail-email');
 const { fullAdmin, technicalAdmin } = require('./access');
 const { uploadFiles, serveFile } = require('./robot-evidence');
 const { handlePmocClosing, createMonthlyDossier, previousPeriod } = require('./pmoc-closing');
+const loginAttempts = new Map();
 
 const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173'];
 function corsOrigin(request) { return ALLOWED_ORIGINS.includes(request.headers.origin) ? request.headers.origin : 'http://localhost:4173'; }
@@ -28,6 +29,16 @@ function unauthorized(request, response) { response.writeHead(401, { 'content-ty
 function createServer() {
   return http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
+    response.setHeader('x-content-type-options', 'nosniff');
+    response.setHeader('x-frame-options', 'DENY');
+    response.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+    if (Number(request.headers['content-length'] || 0) > 10 * 1024 * 1024) { request.resume(); response.writeHead(413, { 'content-type': 'application/json' }); return response.end('{"error":"payload_too_large"}'); }
+    if (request.method === 'POST' && (['/auth/login', '/auth/web-login', '/app/login'].includes(url.pathname) || url.pathname.startsWith('/evidence-upload/'))) {
+      const key = request.socket.remoteAddress || 'unknown'; const now = Date.now(); const state = loginAttempts.get(key);
+      if (!state || now - state.startedAt >= 60_000) loginAttempts.set(key, { startedAt: now, count: 1 });
+      else if (state.count >= 10) { request.resume(); response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }); return response.end('{"error":"rate_limited"}'); }
+      else state.count += 1;
+    }
     if (url.pathname === '/auth/google/callback') return handleGmailEmail(request, response, null, url);
     if (url.pathname.startsWith('/email/gmail') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleGmailEmail(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname.startsWith('/service-prices') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handlePayments(request, response, user, url); if (handled !== false) return handled; }

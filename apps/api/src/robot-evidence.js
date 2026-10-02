@@ -10,6 +10,9 @@ const ROBOT_EVIDENCE_STATUS = Object.freeze({
   RECEIVED: 'ARQUIVOS RECEBIDOS',
 });
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_SESSION_BYTES = 500 * 1024 * 1024;
+const MAX_TOTAL_BYTES = Number(process.env.PMOC_EVIDENCE_MAX_BYTES || 100 * 1024 * 1024 * 1024);
 const MAX_VIDEO_SECONDS = 45;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -20,6 +23,7 @@ function createSessionCode() {
 function validateUploadFile(file) {
   if (!file || !file.size) return { ok: false, code: 'empty_file' };
   if (file.size > MAX_FILE_BYTES) return { ok: false, code: 'file_too_large' };
+  if (!['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'].includes(String(file.type || '').toLowerCase())) return { ok: false, code: 'unsupported_file_type' };
   if (String(file.type || '').startsWith('video/') && Number(file.durationSeconds) > MAX_VIDEO_SECONDS) {
     return { ok: false, code: 'video_too_long' };
   }
@@ -59,7 +63,9 @@ function storageRoot() {
 }
 
 function json(response, status, body, request) {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': request?.headers?.origin || 'http://localhost:4173', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' });
+  const origin = request?.headers?.origin || '';
+  const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 
@@ -86,6 +92,11 @@ async function uploadFiles(request, response, code) {
   const session = await findSession(code);
   if (!session) return json(response, 404, { error: 'robot_evidence_session_not_found' }, request);
   if (request.method === 'OPTIONS') return json(response, 204, {}, request);
+  const stored = Number((await pool.query('SELECT COALESCE(SUM(size_bytes),0)::bigint AS total FROM robot_evidence_files WHERE session_id=$1', [session.id])).rows[0].total);
+  if (stored >= MAX_SESSION_BYTES) { request.resume(); return json(response, 413, { error: 'session_storage_limit_reached' }, request); }
+  const totalStored = Number((await pool.query('SELECT COALESCE(SUM(f.size_bytes),0)::bigint AS total FROM robot_evidence_files f')).rows[0].total);
+  if (totalStored >= MAX_TOTAL_BYTES) { request.resume(); return json(response, 507, { error: 'evidence_storage_limit_reached' }, request); }
+  const uploadLimit = Math.min(MAX_UPLOAD_BYTES, MAX_SESSION_BYTES - stored, MAX_TOTAL_BYTES - totalStored);
   const contentType = String(request.headers['content-type'] || '');
   if (!contentType.startsWith('multipart/form-data')) return json(response, 415, { error: 'multipart_required' }, request);
   try {
@@ -95,6 +106,7 @@ async function uploadFiles(request, response, code) {
   }
   const files = [];
   const rejected = [];
+  let uploadedBytes = 0;
   const busboy = Busboy({ headers: request.headers, limits: { files: 100, fileSize: MAX_FILE_BYTES } });
   busboy.on('file', (field, stream, info) => {
     const storedName = `${crypto.randomUUID()}-${safeName(info.filename)}`;
@@ -102,7 +114,7 @@ async function uploadFiles(request, response, code) {
     const hash = crypto.createHash('sha256');
     let size = 0;
     const output = fs.createWriteStream(target);
-    stream.on('data', (chunk) => { size += chunk.length; hash.update(chunk); });
+    stream.on('data', (chunk) => { size += chunk.length; uploadedBytes += chunk.length; hash.update(chunk); if (uploadedBytes > uploadLimit) { stream.destroy(); rejected.push({ name: info.filename, code: 'upload_too_large' }); } });
     stream.on('limit', () => rejected.push({ name: info.filename, code: 'file_too_large' }));
     stream.pipe(output);
     stream.on('end', () => files.push({ field, name: info.filename, storedName, mimeType: info.mimeType, size, hash: hash.digest('hex'), target }));
@@ -134,7 +146,7 @@ async function serveFile(request, response, code, fileId) {
   if (!file) return json(response, 404, { error: 'robot_evidence_file_not_found' }, request);
   const target = path.join(storageRoot(), String(code).toUpperCase(), file.storageName);
   if (!fs.existsSync(target)) return json(response, 404, { error: 'robot_evidence_file_not_found' }, request);
-  response.writeHead(200, { 'content-type': file.mimeType, 'content-disposition': `inline; filename="${safeName(file.originalName)}"`, 'cache-control': 'private, max-age=300' });
+  response.writeHead(200, { 'content-type': ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'].includes(file.mimeType) ? file.mimeType : 'application/octet-stream', 'content-disposition': `attachment; filename="${safeName(file.originalName)}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=300' });
   return fs.createReadStream(target).pipe(response);
 }
 
