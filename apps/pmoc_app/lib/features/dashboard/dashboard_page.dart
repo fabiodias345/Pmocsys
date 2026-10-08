@@ -246,9 +246,9 @@ class _DashboardPageState extends State<DashboardPage>
             if (widget.onLogout != null)
               IconButton(
                 onPressed: widget.onLogout,
-                tooltip: 'Sair',
+                tooltip: 'Bloquear',
                 color: const Color(0xFF9DAAB7),
-                icon: const Icon(Icons.logout_rounded, size: 26),
+                icon: const Icon(Icons.lock_outline_rounded, size: 26),
               ),
           ],
         ),

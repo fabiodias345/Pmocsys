@@ -13,7 +13,7 @@ Aplicativo Flutter para execução e auditoria de serviços PMOC.
 - Identificação da equipe: foto do técnico é enviada ao cadastro
   (`/app/profile-photo`) e o estado do cadastro é consultado em
   `/app/profile-status`.
-- Sessão persistida no aparelho (token + técnico + equipe) com logout.
+- Sessão persistida no aparelho (token + técnico + equipe); Bloquear exige biometria ou PIN do aparelho para reabrir offline.
 
 O APK lê e confere o QR Code da máquina antes de abrir o checklist. O checklist
 exige GPS e assinatura do responsável quando aplicáveis. Em serviços de dutos com robô,

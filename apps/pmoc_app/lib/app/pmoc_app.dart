@@ -121,9 +121,12 @@ class _AuthGateState extends State<AuthGate> {
     }
   }
 
-  Future<void> _logout() async {
-    await _storage.clear();
-    if (mounted) setState(() => _session = null);
+  Future<void> _lock() async {
+    if (!mounted) return;
+    setState(() {
+      _pendingBiometricSession = widget.remoteAuth ? _session : null;
+      _session = null;
+    });
   }
 
   Future<String?> _submitBiometric() async {
@@ -173,7 +176,7 @@ class _AuthGateState extends State<AuthGate> {
       api: _api,
       session: session,
       remote: widget.remoteAuth,
-      onLogout: _logout,
+      onLogout: _lock,
     );
   }
 }
