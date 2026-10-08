@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const Busboy = require('busboy');
 const { pool } = require('./db');
+const { sendRobotEvidenceEmail } = require('./gmail-email');
 
 const ROBOT_EVIDENCE_STATUS = Object.freeze({
   WAITING: 'AGUARDANDO ARQUIVOS',
@@ -74,10 +75,49 @@ async function createSession(request, response, user, body) {
   if (!Number.isInteger(orderId) || !Number.isInteger(Number(body.equipmentId))) return json(response, 400, { error: 'invalid_robot_evidence_context' }, request);
   const order = (await pool.query(`SELECT id, equipment_id, service_type, team_id FROM agenda_services WHERE id=$1 AND team_id=$2 AND service_type='duct' AND status IN ('released','planned','scheduled','in_progress','partially_completed') UNION ALL SELECT id, equipment_id, service_type, team_id FROM service_orders WHERE id=$1 AND team_id=$2 AND service_type='duct' AND status IN ('planned','scheduled','in_progress','partially_completed') LIMIT 1`, [orderId, user.teamId])).rows[0];
   if (!order || Number(order.equipment_id) !== Number(body.equipmentId)) return json(response, 404, { error: 'order_not_found_or_not_yours' }, request);
-  const code = createSessionCode();
-  const result = await pool.query(`INSERT INTO robot_evidence_sessions (company_id, source_id, source_type, equipment_id, technician_id, team_id, duct_section, robot_id, session_code, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()) RETURNING id, session_code AS code, status, created_at AS "createdAt"`, [user.companyId, order.id, order.service_type === 'duct' && order.id ? 'app_order' : 'agenda', order.equipment_id, user.technicianId, user.teamId, String(body.ductSection || '').trim() || null, String(body.robotId || '').trim() || null, code, ROBOT_EVIDENCE_STATUS.WAITING]);
-  const session = result.rows[0];
-  return json(response, 201, { ...session, uploadUrl: uploadPageUrl(session.code) }, request);
+  const executionId = String(body.clientExecutionId || '').trim() || null;
+  if (executionId && !/^[A-Za-z0-9_-]{1,160}$/.test(executionId)) return json(response, 400, { error: 'invalid_client_execution_id' }, request);
+  const existingCode = String(body.sessionCode || '').trim().toUpperCase();
+  if (existingCode && !/^[A-Z2-9]{8}$/.test(existingCode)) return json(response, 400, { error: 'invalid_robot_evidence_code' }, request);
+  const session = existingCode
+    ? (await pool.query(`SELECT id, session_code AS code, status, source_id, equipment_id, team_id, technician_id
+        FROM robot_evidence_sessions WHERE session_code=$1 AND company_id=$2`, [existingCode, user.companyId])).rows[0]
+    : (await pool.query(`INSERT INTO robot_evidence_sessions
+        (company_id, source_id, source_type, equipment_id, technician_id, team_id, duct_section, robot_id, session_code, status, client_execution_id)
+        VALUES ($1,$2,'app_order',$3,$4,$5,$6,$7,$8,$9,$10)
+        ON CONFLICT (company_id, client_execution_id) WHERE client_execution_id IS NOT NULL
+        DO UPDATE SET client_execution_id=EXCLUDED.client_execution_id
+        RETURNING id, session_code AS code, status, source_id, equipment_id, team_id, technician_id`,
+        [user.companyId, order.id, order.equipment_id, user.technicianId, user.teamId, String(body.ductSection || '').trim() || null, String(body.robotId || '').trim() || null, createSessionCode(), ROBOT_EVIDENCE_STATUS.WAITING, executionId])).rows[0];
+  if (!session || Number(session.source_id) !== orderId || Number(session.equipment_id) !== Number(body.equipmentId) || Number(session.team_id) !== Number(user.teamId) || Number(session.technician_id) !== Number(user.technicianId)) return json(response, 404, { error: 'robot_evidence_session_not_found' }, request);
+  const emailStatus = await deliverSessionEmail(session, user.companyId, orderId);
+  return json(response, 201, { code: session.code, status: session.status, uploadUrl: uploadPageUrl(session.code), emailStatus }, request);
+}
+
+async function deliverSessionEmail(session, companyId, orderId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = (await client.query('SELECT email_sent_at FROM robot_evidence_sessions WHERE id=$1 FOR UPDATE', [session.id])).rows[0];
+    let sent = Boolean(current.email_sent_at);
+    if (!sent) {
+      try {
+        await sendRobotEvidenceEmail(companyId, { orderId, code: session.code, uploadUrl: uploadPageUrl(session.code) });
+        await client.query('UPDATE robot_evidence_sessions SET email_sent_at=now(), email_last_error=NULL WHERE id=$1', [session.id]);
+        sent = true;
+      } catch (error) {
+        const reason = error.message === 'gmail_not_connected' ? 'gmail_not_connected' : 'gmail_delivery_failed';
+        await client.query('UPDATE robot_evidence_sessions SET email_last_error=$2 WHERE id=$1', [session.id, reason]);
+      }
+    }
+    await client.query('COMMIT');
+    return sent ? 'sent' : 'pending';
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function findSession(code) {
@@ -138,7 +178,7 @@ async function getSession(request, response, code) {
   const session = await findSession(code);
   if (!session) return json(response, 404, { error: 'robot_evidence_session_not_found' }, request);
   const files = (await pool.query('SELECT id, original_name AS name, mime_type AS "mimeType", size_bytes AS size, sha256, created_at AS "createdAt" FROM robot_evidence_files WHERE session_id=$1 ORDER BY id', [session.id])).rows;
-  return json(response, 200, { code: session.session_code, status: session.status, uploadUrl: uploadPageUrl(session.session_code), files, count: files.length }, request);
+  return json(response, 200, { code: session.session_code, status: session.status, uploadUrl: uploadPageUrl(session.session_code), emailStatus: session.email_sent_at ? 'sent' : 'pending', files, count: files.length }, request);
 }
 
 async function serveFile(request, response, code, fileId) {

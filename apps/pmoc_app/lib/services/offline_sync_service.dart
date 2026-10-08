@@ -25,15 +25,18 @@ class OfflineSyncService {
           record['clientExecutionId'] = executionId;
           final mediaStore = OfflineMediaStore();
           if (_requiresRobotEvidenceSession(record) &&
-              record['robotEvidenceSessionCode'] == null &&
+              record['robotEvidenceEmailStatus'] != 'sent' &&
               record['equipmentId'] is num) {
             final evidence = await api.createRobotEvidenceSession(
               token: session.token,
               orderId: (record['orderId'] as num).toInt(),
               equipmentId: (record['equipmentId'] as num).toInt(),
+              clientExecutionId: executionId,
+              sessionCode: record['robotEvidenceSessionCode']?.toString(),
             );
             record['robotEvidenceSessionCode'] = evidence.code;
             record['robotEvidenceUploadUrl'] = evidence.uploadUrl;
+            record['robotEvidenceEmailStatus'] = evidence.emailStatus;
             await store.updateOutboxPayload(session, executionId, record);
           }
           final hydrated = await mediaStore.restoreRecord(record);

@@ -149,9 +149,6 @@ class _ChecklistPageState extends State<ChecklistPage>
 
   Future<void> _retryOnlineIntegrations() async {
     if (!mounted || _restoringDraft || widget.submission == null) return;
-    if (_isDuctService && _robotWasUsed && _robotEvidence == null) {
-      await _createRobotEvidenceSession();
-    }
     if (_isAirQualityService) {
       for (final sample in _airQualitySamples) {
         if (sample.isComplete &&
@@ -251,6 +248,7 @@ class _ChecklistPageState extends State<ChecklistPage>
                   'code': _robotEvidence!.code,
                   'uploadUrl': _robotEvidence!.uploadUrl,
                   'status': _robotEvidence!.status,
+                  'emailStatus': _robotEvidence!.emailStatus,
                 },
           'responsible': _responsibleRecord == null
               ? null
@@ -380,6 +378,7 @@ class _ChecklistPageState extends State<ChecklistPage>
           code: robotDraft['code']?.toString() ?? '',
           uploadUrl: robotDraft['uploadUrl']?.toString() ?? '',
           status: robotDraft['status']?.toString() ?? 'AGUARDANDO ARQUIVOS',
+          emailStatus: robotDraft['emailStatus']?.toString() ?? 'pending',
         );
       }
       final responsible = responsibleDraft;
@@ -518,11 +517,34 @@ class _ChecklistPageState extends State<ChecklistPage>
               'code': record['robotEvidenceSessionCode'],
               'uploadUrl': record['robotEvidenceUploadUrl'] ?? '',
               'status': 'AGUARDANDO ARQUIVOS',
+              'emailStatus': record['robotEvidenceEmailStatus'] ?? 'pending',
             },
     };
   }
 
-  List<ChecklistField> get _fields => widget.checklist?.fields ?? const [];
+  List<ChecklistField> get _fields {
+    final fields = widget.checklist?.fields ?? const <ChecklistField>[];
+    if (!_isDuctService) return fields;
+    return fields.map((field) {
+      final label = field.label.toLowerCase();
+      final replacement = label.contains('danos no isolamento')
+          ? 'Isolamento dos dutos em bom estado?'
+          : label.contains('umidade ou mofo identificados')
+          ? 'Dutos limpos, sem mofo ou umidade?'
+          : null;
+      if (replacement == null) return field;
+      return ChecklistField(
+        id: field.id,
+        label: replacement,
+        fieldType: field.fieldType,
+        required: field.required,
+        minValue: field.minValue,
+        maxValue: field.maxValue,
+        unit: field.unit,
+        helpText: field.helpText,
+      );
+    }).toList();
+  }
 
   bool get _hasChecklist => widget.checklist != null;
   bool get _isFilterService =>
@@ -1704,11 +1726,6 @@ class _ChecklistPageState extends State<ChecklistPage>
             _yesNoAnswers[field.id] = true;
             _nonConformityDescriptions.remove(field.id);
           });
-          if (_isDuctService &&
-              field == _robotField &&
-              _robotEvidence == null) {
-            _createRobotEvidenceSession();
-          }
           return;
         }
         setState(() {
@@ -2064,7 +2081,9 @@ class _ChecklistPageState extends State<ChecklistPage>
             ),
             const SizedBox(height: 8),
             if (session == null)
-              const Text('Gerando uma sessão vinculada a esta ordem...')
+              const Text(
+                'Ao salvar, o link será enviado ao e-mail da empresa quando houver internet.',
+              )
             else ...[
               Text('Sessão: ${session.code}'),
               const SizedBox(height: 4),
@@ -2087,34 +2106,17 @@ class _ChecklistPageState extends State<ChecklistPage>
               FilledButton.icon(
                 onPressed: () => _showRobotEvidenceStatus(session),
                 icon: const Icon(Icons.link),
-                label: const Text('GERAR LINK PARA FOTOS E VÍDEO DO ROBÔ'),
+                label: const Text('Atualizar status'),
               ),
+              Text(session.emailStatus == 'sent'
+                  ? 'Link enviado ao e-mail da empresa.'
+                  : 'Envio ao e-mail da empresa pendente.'),
               Text('Status: ${session.status}'),
             ],
           ],
         ),
       ),
     );
-  }
-
-  Future<void> _createRobotEvidenceSession() async {
-    final submission = widget.submission;
-    if (submission == null || submission.equipmentId == null) return;
-    try {
-      final session = await submission.api.createRobotEvidenceSession(
-        token: submission.session.token,
-        orderId: submission.orderId,
-        equipmentId: submission.equipmentId!,
-        ductSection: widget.service.location,
-      );
-      if (mounted) setState(() => _robotEvidence = session);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível gerar o link: $error')),
-        );
-      }
-    }
   }
 
   Future<void> _showRobotEvidenceStatus(RobotEvidenceSession session) async {
@@ -2657,6 +2659,7 @@ class _ChecklistPageState extends State<ChecklistPage>
         'notes': _notes.isEmpty ? null : _notes,
         'signature': _signature == null ? null : base64Encode(_signature!),
         'robotEvidenceSessionCode': _robotEvidence?.code,
+        'robotEvidenceEmailStatus': _robotEvidence?.emailStatus,
         'preventiveFinal': submission.preventiveFinal,
         'responsible': _responsibleRecord == null
             ? null
@@ -2679,6 +2682,26 @@ class _ChecklistPageState extends State<ChecklistPage>
         submission.orderId,
         storedRecord,
       );
+      if (_isDuctService && _robotWasUsed) {
+        unawaited(
+          OfflineSyncService(
+            api: submission.api,
+            session: submission.session,
+          ).syncPending(),
+        );
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        widget.onComplete();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Checklist salvo. O link do robô será enviado à empresa quando houver internet.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       final result = await submission.api.syncServices(
         records: [await mediaStore.restoreRecord(storedRecord)],
         token: submission.session.token,

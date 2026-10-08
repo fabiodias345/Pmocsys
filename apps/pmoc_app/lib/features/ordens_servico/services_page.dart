@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
@@ -107,6 +108,7 @@ class _ServicesPageState extends State<ServicesPage>
   DateTime? _routeSavedAt;
   int _queuedCount = 0;
   Map<int, String> _queuedStatusByOrder = {};
+  Map<int, String> _queuedRobotLinkByOrder = {};
   Timer? _refreshTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
@@ -162,16 +164,32 @@ class _ServicesPageState extends State<ServicesPage>
     final count = await store.pendingCount(widget.session);
     final items = await store.outbox(widget.session);
     final statuses = <int, String>{};
+    final robotLinks = <int, String>{};
     for (final item in items) {
       final orderId = int.tryParse(item['order_id'].toString());
       if (orderId != null) {
         final payload =
             jsonDecode(item['payload']! as String) as Map<String, dynamic>;
         final uploadUrl = payload['robotEvidenceUploadUrl']?.toString();
+        final robotWasUsed =
+            payload['serviceType'] == 'duct' &&
+            (payload['checklistAnswers'] as List? ?? const [])
+                .whereType<Map>()
+                .any((answer) =>
+                    answer['value'] == true &&
+                    answer['label']?.toString().toLowerCase().contains('rob') ==
+                        true);
+        if (uploadUrl != null && uploadUrl.isNotEmpty) {
+          robotLinks[orderId] = uploadUrl;
+        }
         statuses[orderId] = uploadUrl != null && uploadUrl.isNotEmpty
-            ? 'Envie as evidências do robô: $uploadUrl'
+            ? payload['robotEvidenceEmailStatus'] == 'sent'
+                  ? 'Link enviado ao e-mail da empresa.'
+                  : 'Link criado; envio por e-mail pendente.'
             : item['state'] == 'rejected'
             ? 'Rejeitado: ${item['reason'] ?? 'corrigir dados'}'
+            : robotWasUsed
+            ? 'Link do robô será criado e enviado quando houver internet.'
             : 'Na fila para sincronizar';
       }
     }
@@ -179,6 +197,7 @@ class _ServicesPageState extends State<ServicesPage>
       setState(() {
         _queuedCount = count;
         _queuedStatusByOrder = statuses;
+        _queuedRobotLinkByOrder = robotLinks;
       });
     }
   }
@@ -377,6 +396,7 @@ class _ServicesPageState extends State<ServicesPage>
           child: _RealOrderCard(
             order: order,
             queuedStatus: _queuedStatusByOrder[order.id],
+            queuedRobotLink: _queuedRobotLinkByOrder[order.id],
             onTap: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -845,11 +865,13 @@ class _RealOrderCard extends StatelessWidget {
     required this.order,
     required this.onTap,
     this.queuedStatus,
+    this.queuedRobotLink,
   });
 
   final RouteOrder order;
   final VoidCallback onTap;
   final String? queuedStatus;
+  final String? queuedRobotLink;
 
   @override
   Widget build(BuildContext context) {
@@ -910,6 +932,24 @@ class _RealOrderCard extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ],
+              if (queuedRobotLink != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        queuedRobotLink!,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copiar link do robô',
+                      onPressed: () => Clipboard.setData(
+                        ClipboardData(text: queuedRobotLink!),
+                      ),
+                      icon: const Icon(Icons.copy_outlined),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 12),
               Row(
                 children: [

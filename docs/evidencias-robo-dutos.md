@@ -11,16 +11,25 @@ enviar os arquivos originais gerados pelo robô.
 
 1. O técnico abre uma ordem de dutos atribuída à sua equipe.
 2. Preenche a foto inicial e os itens da checklist.
-3. Ao marcar **Limpeza mecânica com robô realizada?** como **Sim**, o APK pede
-   à API a criação da sessão de evidências.
-4. O link abre a página de envio dos arquivos do robô.
-5. A foto final é solicitada após a temperatura de saída, no fim da checklist,
+3. Ao marcar **Limpeza mecânica com robô realizada?** como **Sim**, o APK
+   registra que a execução precisa de uma sessão de evidências.
+4. Ao salvar o checklist, a API cria a sessão e envia o link à caixa Gmail da
+   empresa. Sem internet, o APK enfileira a criação para quando a conexão voltar.
+5. O link abre a página de envio dos arquivos do robô e também fica disponível
+   na ordem pendente do APK.
+6. A foto final é solicitada após a temperatura de saída, no fim da checklist,
    para que o técnico não precise voltar ao início do formulário.
 
 A API só cria a sessão quando a ordem pertence à equipe do técnico autenticado.
 Isso evita que um link seja criado para uma ordem de outra equipe.
 
 ## Persistência e relatório
+
+O link é criado ao salvar a execução. Se o APK estiver sem conexão, a criação
+fica na fila e ocorre quando a internet voltar. A API envia o link para a caixa
+Gmail conectada à empresa; se o envio falhar, o APK mantém o link disponível na
+ordem pendente para cópia. A ordem só conclui depois do recebimento dos arquivos
+do robô.
 
 A migração `database/migrations/043_evidencias_robo_dutos.sql` cria:
 

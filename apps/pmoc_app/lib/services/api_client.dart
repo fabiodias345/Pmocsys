@@ -354,15 +354,18 @@ class RobotEvidenceSession {
     required this.code,
     required this.uploadUrl,
     required this.status,
+    this.emailStatus = 'pending',
   });
   final String code;
   final String uploadUrl;
   final String status;
+  final String emailStatus;
   factory RobotEvidenceSession.fromJson(Map<String, dynamic> json) =>
       RobotEvidenceSession(
         code: json['code'] as String? ?? '',
         uploadUrl: json['uploadUrl'] as String? ?? '',
         status: json['status'] as String? ?? 'AGUARDANDO ARQUIVOS',
+        emailStatus: json['emailStatus'] as String? ?? 'pending',
       );
 }
 
@@ -491,6 +494,8 @@ class ApiClient {
     required String token,
     required int orderId,
     required int equipmentId,
+    required String clientExecutionId,
+    String? sessionCode,
     String? ductSection,
     String? robotId,
   }) async {
@@ -501,6 +506,8 @@ class ApiClient {
           body: jsonEncode({
             'orderId': orderId,
             'equipmentId': equipmentId,
+            'clientExecutionId': clientExecutionId,
+            if (sessionCode != null) 'sessionCode': sessionCode,
             if (ductSection != null && ductSection.trim().isNotEmpty)
               'ductSection': ductSection.trim(),
             if (robotId != null && robotId.trim().isNotEmpty)

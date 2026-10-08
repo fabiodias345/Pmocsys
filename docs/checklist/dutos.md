@@ -8,11 +8,11 @@ Somente as verificações técnicas abaixo são específicas do serviço.
 Todos os itens usam resposta **Sim/Não**. Quando a resposta for **Não**, o
 aplicativo exige o registro da justificativa da não conformidade.
 
-1. Danos no isolamento identificados?
+1. Isolamento dos dutos em bom estado?
 2. Limpeza mecânica com robô realizada?
 3. Grelhas e difusores limpos?
 4. Selos de inspeção recompostos?
-5. Umidade ou mofo identificados?
+5. Dutos limpos, sem mofo ou umidade?
 6. Temperatura de saída do duto (°C).
 
 A temperatura de saída é obrigatória e aceita somente valor numérico.

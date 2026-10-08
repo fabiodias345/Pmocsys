@@ -62,6 +62,19 @@ async function sendVerificationEmail(companyId, email, name, token) {
   await sendGmailEmail(companyId, { to: email, subject: 'Confirme seu acesso ao PMOCSYS', html: `<p>Olá, ${name}.</p><p>Confirme seu e-mail para ativar o acesso:</p><p><a href="${url}">Confirmar meu e-mail</a></p>` });
 }
 
+async function sendRobotEvidenceEmail(companyId, { orderId, code, uploadUrl }) {
+  const integration = (await pool.query(
+    "SELECT sender_email FROM company_email_integrations WHERE company_id=$1 AND provider='gmail'",
+    [companyId],
+  )).rows[0];
+  if (!integration) throw new Error('gmail_not_connected');
+  await sendGmailEmail(companyId, {
+    to: integration.sender_email,
+    subject: `PMOCSYS: evidências do robô da O.S. ${Number(orderId)}`,
+    html: `<p>O link para enviar as fotos e o vídeo do robô da O.S. ${Number(orderId)} foi criado.</p><p>Código: ${code}</p><p><a href="${uploadUrl}">Enviar evidências do robô</a></p>`,
+  });
+}
+
 async function handleGmailEmail(request, response, user, url) {
   if (request.method === 'GET' && url.pathname === '/auth/google/callback') {
     try {
@@ -106,4 +119,4 @@ async function handleGmailEmail(request, response, user, url) {
   return false;
 }
 
-module.exports = { handleGmailEmail, sendVerificationEmail };
+module.exports = { handleGmailEmail, sendVerificationEmail, sendRobotEvidenceEmail };
