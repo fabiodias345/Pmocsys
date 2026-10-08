@@ -1,6 +1,6 @@
 # Estado atual da documentação e do produto
 
-Atualizado em 07/10/2026. Este documento é o ponto rápido de conferência do
+Atualizado em 08/10/2026. Este documento é o ponto rápido de conferência do
 estado observado no código local; implementação presente não significa
 homologação em produção.
 
@@ -24,6 +24,10 @@ homologação em produção.
   semicríticas e não obrigatória em áreas não críticas ou administrativas. O
   cálculo automático dessa periodicidade ainda não está implementado.
 
+- O APK persiste rotas, rascunhos e evidências no aparelho e sincroniza a fila com chave idempotente; a homologação offline em aparelho real continua pendente.
+- A configuração Android do Gradle limita workers paralelos e reserva até 12 GB de heap para a compilação D8.
+- A agenda inclui O.S. de dutos e exibe separadamente pendentes e concluídas na data selecionada.
+
 ## Ainda não homologado ou incompleto
 
 - Homologação da leitura de QR Code no aplicativo em aparelho real.
@@ -35,10 +39,10 @@ homologação em produção.
 
 ## Ambientes
 
-- Local: `http://localhost:4173/dashboard.html`; contém a revisão mais recente do menu e da tela de Equipamentos.
+- Local: `http://localhost:4173/dashboard.html`; contém a revisão mais recente do menu, Equipamentos e agenda.
+- VPS: a agenda atualizada e a correção da contagem de O.S. foram publicadas em 08/10/2026. O novo menu e o layout responsivo de Equipamentos continuam pendentes de publicação.
 - VPS: [PMOCSYS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html). A nova organização do menu e o layout responsivo da frota ainda não foram publicados.
 
-As alterações devem ser feitas e ajustadas no local; publicar na VPS somente após solicitação.
 
 ## Documentos de referência
 

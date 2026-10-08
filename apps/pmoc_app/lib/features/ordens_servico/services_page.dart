@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../../services/api_client.dart';
+import '../../services/offline_store.dart';
+import '../../services/offline_sync_service.dart';
 import '../checklist/checklist_page.dart';
 import 'route_planning.dart';
 
@@ -100,7 +104,11 @@ class _ServicesPageState extends State<ServicesPage>
   bool _requestInFlight = false;
   String? _error;
   DayRoute? _route;
+  DateTime? _routeSavedAt;
+  int _queuedCount = 0;
+  Map<int, String> _queuedStatusByOrder = {};
   Timer? _refreshTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   @override
   void initState() {
@@ -109,15 +117,21 @@ class _ServicesPageState extends State<ServicesPage>
     // Sessão de demonstração não fala com a API.
     _demo = widget.session.token == 'demo';
     _load();
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _load(showLoading: false),
-    );
+    if (!_demo) {
+      _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+        (_) => _syncPending(),
+      );
+    }
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _load(showLoading: false);
+      _syncPending();
+    });
   }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _connectivitySubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -126,6 +140,46 @@ class _ServicesPageState extends State<ServicesPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _load(showLoading: false);
+      _syncPending();
+    }
+  }
+
+  Future<void> _syncPending() async {
+    if (_demo) return;
+    try {
+      await OfflineSyncService(
+        api: widget.api,
+        session: widget.session,
+      ).syncPending();
+      await _refreshOutboxSummary();
+    } catch (_) {
+      // Uma falha local também não pode bloquear a visualização da rota.
+    }
+  }
+
+  Future<void> _refreshOutboxSummary() async {
+    final store = OfflineStore.instance;
+    final count = await store.pendingCount(widget.session);
+    final items = await store.outbox(widget.session);
+    final statuses = <int, String>{};
+    for (final item in items) {
+      final orderId = int.tryParse(item['order_id'].toString());
+      if (orderId != null) {
+        final payload =
+            jsonDecode(item['payload']! as String) as Map<String, dynamic>;
+        final uploadUrl = payload['robotEvidenceUploadUrl']?.toString();
+        statuses[orderId] = uploadUrl != null && uploadUrl.isNotEmpty
+            ? 'Envie as evidências do robô: $uploadUrl'
+            : item['state'] == 'rejected'
+            ? 'Rejeitado: ${item['reason'] ?? 'corrigir dados'}'
+            : 'Na fila para sincronizar';
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _queuedCount = count;
+        _queuedStatusByOrder = statuses;
+      });
     }
   }
 
@@ -139,26 +193,43 @@ class _ServicesPageState extends State<ServicesPage>
     }
     if (_requestInFlight) return;
     _requestInFlight = true;
+    final offline = OfflineStore.instance;
     if (showLoading) {
       setState(() {
-        _loading = true;
+        _loading = _route == null;
         _error = null;
       });
     }
     try {
+      try {
+        final cached = await offline.loadRoute(widget.session, todayKey());
+        await _refreshOutboxSummary();
+        if (mounted && cached != null && _route == null) {
+          setState(() {
+            _route = cached.route;
+            _routeSavedAt = cached.savedAt;
+            _loading = false;
+            _error = null;
+          });
+        }
+      } catch (_) {
+        // Ainda tenta a API se o armazenamento local estiver indisponível.
+      }
       final route = await widget.api.fetchRoute(
         date: todayKey(),
         token: widget.session.token,
       );
+      await offline.saveRoute(widget.session, route);
       if (!mounted) return;
       setState(() {
         _route = route;
+        _routeSavedAt = DateTime.now();
         _error = null;
         _loading = false;
       });
     } catch (error) {
       if (!mounted) return;
-      if (showLoading || _route == null) {
+      if (_route == null) {
         setState(() {
           _error = error.toString();
           _loading = false;
@@ -215,6 +286,22 @@ class _ServicesPageState extends State<ServicesPage>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          if (_queuedCount > 0 || _routeSavedAt != null)
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  _queuedCount > 0 ? Icons.sync : Icons.cloud_done_outlined,
+                ),
+                title: Text(
+                  _queuedCount > 0
+                      ? '$_queuedCount serviço(s) aguardando sincronização'
+                      : 'Rota salva neste aparelho',
+                ),
+                subtitle: _routeSavedAt == null
+                    ? null
+                    : Text('Atualizada em ${_routeSavedAt!.toLocal()}'),
+              ),
+            ),
           if (_demo) ...[const _DemoNotice(), const SizedBox(height: 20)],
           FilledButton.icon(
             onPressed: _demo ? null : () => _scanAndOpenChecklist(context),
@@ -289,6 +376,7 @@ class _ServicesPageState extends State<ServicesPage>
           padding: const EdgeInsets.only(bottom: 12),
           child: _RealOrderCard(
             order: order,
+            queuedStatus: _queuedStatusByOrder[order.id],
             onTap: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -753,10 +841,15 @@ class _DemoNotice extends StatelessWidget {
 } */
 
 class _RealOrderCard extends StatelessWidget {
-  const _RealOrderCard({required this.order, required this.onTap});
+  const _RealOrderCard({
+    required this.order,
+    required this.onTap,
+    this.queuedStatus,
+  });
 
   final RouteOrder order;
   final VoidCallback onTap;
+  final String? queuedStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -810,6 +903,13 @@ class _RealOrderCard extends StatelessWidget {
               ],
               const SizedBox(height: 4),
               Text(order.location ?? 'Local não informado'),
+              if (queuedStatus != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  queuedStatus!,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [

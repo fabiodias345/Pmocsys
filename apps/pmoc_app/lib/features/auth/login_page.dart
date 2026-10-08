@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.onSubmit, this.onBiometric});
+  const LoginPage({
+    super.key,
+    required this.onSubmit,
+    this.onBiometric,
+    this.onDeviceCredential,
+  });
 
   final Future<String?> Function(String login, String password) onSubmit;
   final Future<String?> Function()? onBiometric;
+  final Future<String?> Function()? onDeviceCredential;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -121,6 +127,14 @@ class _LoginPageState extends State<LoginPage> {
                         label: const Text('Entrar com biometria'),
                       ),
                     ],
+                    if (widget.onDeviceCredential != null) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _submitting ? null : _submitDeviceCredential,
+                        icon: const Icon(Icons.password),
+                        label: const Text('Usar PIN do aparelho (offline)'),
+                      ),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -164,6 +178,21 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _submitBiometric() async {
     final authenticate = widget.onBiometric;
+    if (authenticate == null) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final error = await authenticate();
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      _error = error;
+    });
+  }
+
+  Future<void> _submitDeviceCredential() async {
+    final authenticate = widget.onDeviceCredential;
     if (authenticate == null) return;
     setState(() {
       _submitting = true;

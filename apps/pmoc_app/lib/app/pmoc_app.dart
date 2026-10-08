@@ -64,7 +64,6 @@ class _AuthGateState extends State<AuthGate> {
       if (session != null) {
         final biometricAvailable = await _biometric.isAvailable();
         if (biometricAvailable) {
-          await _storage.setBiometricEnabled(true);
           final authenticated = await _biometric.authenticate();
           if (!authenticated && mounted) {
             setState(() {
@@ -73,6 +72,14 @@ class _AuthGateState extends State<AuthGate> {
             });
             return;
           }
+        } else {
+          if (mounted) {
+            setState(() {
+              _pendingBiometricSession = session;
+              _restoring = false;
+            });
+          }
+          return;
         }
       }
       if (session != null && mounted) {
@@ -100,8 +107,11 @@ class _AuthGateState extends State<AuthGate> {
     }
     try {
       final session = await _api.loginApp(login: login, password: password);
-      await _storage.save(session);
-      await _storage.setBiometricEnabled(await _biometric.isAvailable());
+      try {
+        await _storage.save(session);
+      } catch (_) {
+        return 'Não foi possível salvar o acesso seguro neste aparelho.';
+      }
       if (mounted) setState(() => _session = session);
       return null;
     } on ApiException catch (error) {
@@ -130,6 +140,20 @@ class _AuthGateState extends State<AuthGate> {
     return null;
   }
 
+  Future<String?> _submitDeviceCredential() async {
+    final session = _pendingBiometricSession;
+    if (session == null) return 'Sessão offline indisponível.';
+    final authenticated = await _biometric.authenticateWithDeviceCredential();
+    if (!authenticated) return 'PIN do aparelho não confirmado.';
+    if (mounted) {
+      setState(() {
+        _pendingBiometricSession = null;
+        _session = session;
+      });
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_restoring) {
@@ -140,6 +164,9 @@ class _AuthGateState extends State<AuthGate> {
       return LoginPage(
         onSubmit: _submitLogin,
         onBiometric: _pendingBiometricSession == null ? null : _submitBiometric,
+        onDeviceCredential: _pendingBiometricSession == null
+            ? null
+            : _submitDeviceCredential,
       );
     }
     return AppShell(

@@ -312,3 +312,7 @@ Cada alteração persistente deve registrar equipe, estabelecimento, tipo de
 capacidade, valor anterior, novo valor, administrador responsável e data/hora.
 O histórico deve permanecer consultável para rastrear a origem de qualquer
 mudança de produtividade planejada.
+
+## 17. Listagem e contagem das O.S. na agenda
+
+A listagem combina O.S. operacionais abertas previstas até a data selecionada e O.S. concluídas nessa data. Conclusões usam o fuso `America/Sao_Paulo`, para manter os indicadores da agenda alinhados ao dia local. Dutos (`service_type = 'duct'`) aparecem no roteiro e contam entre as corretivas exibidas para a equipe. Os indicadores separam pendentes de concluídas.

@@ -27,4 +27,16 @@ class BiometricAuthService {
       return false;
     }
   }
+
+  Future<bool> authenticateWithDeviceCredential() async {
+    try {
+      return await _authentication.authenticate(
+        localizedReason: 'Confirme o PIN, padrão ou senha de desbloqueio do aparelho.',
+        biometricOnly: false,
+        persistAcrossBackgrounding: true,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
 }

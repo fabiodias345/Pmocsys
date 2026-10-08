@@ -27,6 +27,7 @@ const serviceLabels = { filter_cleaning: 'Limpeza de filtro', hygienization: 'Hi
 const serviceDurationMinutes = { filter_cleaning: 9.6, hygienization: 90, condenser_cleaning: 60, corrective: 0 };
 serviceLabels.condenser_cleaning = 'Higienização — Condensadora';
 serviceLabels.corrective = 'Manutenção corretiva';
+serviceLabels.duct = 'Limpeza de dutos';
 const roleLabels = { general: 'Limpeza + higienização', filter: 'Só limpeza de filtro', hygienization: 'Só higienização', corrective: 'Equipe principal de corretivas' };
 
 async function request(path, options = {}) {
@@ -267,7 +268,7 @@ function renderRouteTable(orders) {
     const operation = dailyOperations.find((item) => String(item.teamId) === String(team.id));
     const selectedTask = scheduleMode === 'manual' ? defaultManualMode(team) : team.role === 'filter' ? 'filter' : team.role === 'corrective' ? 'corrective' : 'hygienization';
     const countFor = (types, source = today) => new Set(source.filter((order) => types.includes(order.serviceType)).map((order) => String(order.fuel || order.equipmentId || order.id))).size;
-    const correctiveTypes = ['corrective', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement'];
+    const correctiveTypes = ['corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement'];
     const automaticAllocation = [[countFor(['filter_cleaning']), 'limpezas de filtros'], [countFor(['hygienization', 'condenser_cleaning']), 'higieniza&ccedil;&otilde;es'], [countFor(correctiveTypes), 'corretivas']].filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(' + ') || 'Sem servi&ccedil;os';
     const allocationLabel = showManualControls ? (selectedTask === 'filter' ? `${countFor(['filter_cleaning'])} limpezas de filtros` : selectedTask === 'corrective' ? `${countFor(correctiveTypes)} corretivas` : selectedTask === 'hygienization' ? `${countFor(['hygienization', 'condenser_cleaning'])} higieniza&ccedil;&otilde;es` : 'Equipe sem tarefa') : automaticAllocation;
     const routeFuelCount = countFor(['filter_cleaning', 'hygienization', 'condenser_cleaning', ...correctiveTypes], routeOrders);

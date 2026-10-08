@@ -1,59 +1,76 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
 
-/// Persiste a sessão do técnico (token + cadastro + equipe) no aparelho,
-/// para o APK abrir direto na rota do dia sem novo login.
+/// Keeps the bearer token and cached identity encrypted by Android Keystore.
 class SessionStorage {
   const SessionStorage();
 
-  static const _tokenKey = 'pmoc_app_token';
-  static const _techKey = 'pmoc_app_technician';
-  static const _teamKey = 'pmoc_app_team';
-  static const _biometricKey = 'pmoc_app_biometric_enabled';
+  static const _sessionKey = 'pmoc_app_session_v2';
+  static const _legacyTokenKey = 'pmoc_app_token';
+  static const _legacyTechKey = 'pmoc_app_technician';
+  static const _legacyTeamKey = 'pmoc_app_team';
+  static const _secure = FlutterSecureStorage();
 
   Future<ApiSession?> read() async {
-    final preferences = await SharedPreferences.getInstance();
-    final token = preferences.getString(_tokenKey);
-    final technician = preferences.getString(_techKey);
-    final team = preferences.getString(_teamKey);
-    if (token == null || technician == null || team == null) return null;
     try {
-      return ApiSession(
+      final raw = await _secure.read(key: _sessionKey);
+      if (raw != null) return _decode(raw);
+
+      // Migrate existing sessions once, then remove the plaintext copy.
+      final preferences = await SharedPreferences.getInstance();
+      final token = preferences.getString(_legacyTokenKey);
+      final technician = preferences.getString(_legacyTechKey);
+      final team = preferences.getString(_legacyTeamKey);
+      if (token == null || technician == null || team == null) return null;
+      final session = ApiSession(
         token: token,
         technician: Map<String, dynamic>.from(jsonDecode(technician) as Map),
         team: Map<String, dynamic>.from(jsonDecode(team) as Map),
       );
+      await save(session);
+      await _removeLegacy(preferences);
+      return session;
     } catch (_) {
-      await clear();
       return null;
     }
   }
 
+  ApiSession _decode(String raw) {
+    final data = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    return ApiSession(
+      token: data['token'] as String,
+      technician: Map<String, dynamic>.from(data['technician'] as Map),
+      team: Map<String, dynamic>.from(data['team'] as Map),
+    );
+  }
+
   Future<void> save(ApiSession session) async {
+    await _secure.write(
+      key: _sessionKey,
+      value: jsonEncode({
+        'token': session.token,
+        'technician': session.technician,
+        'team': session.team,
+      }),
+    );
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_tokenKey, session.token);
-    await preferences.setString(_techKey, jsonEncode(session.technician));
-    await preferences.setString(_teamKey, jsonEncode(session.team));
+    await _removeLegacy(preferences);
   }
 
   Future<void> clear() async {
+    await _secure.delete(key: _sessionKey);
     final preferences = await SharedPreferences.getInstance();
-    await preferences.remove(_tokenKey);
-    await preferences.remove(_techKey);
-    await preferences.remove(_teamKey);
-    await preferences.remove(_biometricKey);
+    await _removeLegacy(preferences);
   }
 
-  Future<bool> isBiometricEnabled() async {
-    final preferences = await SharedPreferences.getInstance();
-    return preferences.getBool(_biometricKey) ?? false;
-  }
-
-  Future<void> setBiometricEnabled(bool enabled) async {
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setBool(_biometricKey, enabled);
+  Future<void> _removeLegacy(SharedPreferences preferences) async {
+    await preferences.remove(_legacyTokenKey);
+    await preferences.remove(_legacyTechKey);
+    await preferences.remove(_legacyTeamKey);
+    await preferences.remove('pmoc_app_biometric_enabled');
   }
 }

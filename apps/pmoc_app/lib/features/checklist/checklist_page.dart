@@ -3,12 +3,17 @@
 // ignore_for_file: use_null_aware_elements
 
 import 'dart:convert';
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/api_client.dart';
+import '../../services/offline_store.dart';
+import '../../services/offline_media_store.dart';
+import '../../services/offline_sync_service.dart';
 import '../ordens_servico/services_page.dart';
 import 'air_quality_samples.dart';
 import 'checklist_support.dart';
@@ -52,7 +57,8 @@ class ChecklistPage extends StatefulWidget {
   State<ChecklistPage> createState() => _ChecklistPageState();
 }
 
-class _ChecklistPageState extends State<ChecklistPage> {
+class _ChecklistPageState extends State<ChecklistPage>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
   final _picker = ImagePicker();
 
@@ -82,7 +88,439 @@ class _ChecklistPageState extends State<ChecklistPage> {
   ];
   int _airQualitySampleSequence = 1;
 
-  late final DateTime _startedAt = DateTime.now();
+  DateTime _startedAt = DateTime.now();
+  Timer? _draftTimer;
+  bool _restoringDraft = false;
+  bool _savingDraft = false;
+  bool _saveAgain = false;
+  Timer? _syncTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (widget.submission != null && !_restoringDraft) unawaited(_saveDraft());
+  }
+
+  String get _executionId {
+    final submission = widget.submission!;
+    final owner =
+        submission.session.technician['id'] ??
+        submission.session.technicianName;
+    final safeOwner = owner.toString().replaceAll(
+      RegExp(r'[^A-Za-z0-9_-]'),
+      '_',
+    );
+    return '$safeOwner-${submission.orderId}-${submission.roomEvaluationId ?? 0}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.submission != null) {
+      unawaited(_restoreDraft().catchError((_) => _restoringDraft = false));
+      _draftTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => _saveDraft(),
+      );
+      final submission = widget.submission!;
+      _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+        _,
+      ) {
+        unawaited(
+          OfflineSyncService(
+            api: submission.api,
+            session: submission.session,
+          ).syncPending(),
+        );
+        unawaited(_retryOnlineIntegrations());
+      });
+      _syncTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => OfflineSyncService(
+          api: submission.api,
+          session: submission.session,
+        ).syncPending(),
+      );
+    }
+    if (_usesStandardEvidence) _captureStartGps();
+  }
+
+  Future<void> _retryOnlineIntegrations() async {
+    if (!mounted || _restoringDraft || widget.submission == null) return;
+    if (_isDuctService && _robotWasUsed && _robotEvidence == null) {
+      await _createRobotEvidenceSession();
+    }
+    if (_isAirQualityService) {
+      for (final sample in _airQualitySamples) {
+        if (sample.isComplete &&
+            (sample.labUrl == null || sample.labUrl!.isEmpty)) {
+          await _createAirQualitySampleLabLink(sample);
+        }
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.submission != null) {
+      final submission = widget.submission!;
+      unawaited(
+        OfflineSyncService(
+          api: submission.api,
+          session: submission.session,
+        ).syncPending(),
+      );
+      unawaited(_retryOnlineIntegrations());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _draftTimer?.cancel();
+    _syncTimer?.cancel();
+    _connectivitySubscription?.cancel();
+    if (widget.submission != null) unawaited(_saveDraft());
+    for (final controller in _textControllers.values) {
+      controller.dispose();
+    }
+    for (final node in _fieldFocusNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _saveDraft() async {
+    if (_restoringDraft || widget.submission == null) return;
+    if (_savingDraft) {
+      _saveAgain = true;
+      return;
+    }
+    _savingDraft = true;
+    try {
+      final submission = widget.submission!;
+      final media = OfflineMediaStore();
+      Future<String?> saveImage(Uint8List? bytes, String name) async =>
+          bytes == null ? null : media.save(bytes, _executionId, 'draft-$name');
+      final photoPaths = <String, String>{};
+      for (final entry in _photos.entries) {
+        final path = await saveImage(entry.value, 'field-${entry.key}');
+        if (path != null) photoPaths['${entry.key}'] = path;
+      }
+      final sampleDrafts = <Map<String, dynamic>>[];
+      for (final sample in _airQualitySamples) {
+        sampleDrafts.add({
+          'clientKey': sample.clientKey,
+          'textAnswers': sample.textAnswers.map((k, v) => MapEntry('$k', v)),
+          'photoPath': await saveImage(
+            sample.photo,
+            'sample-${sample.clientKey}',
+          ),
+          'labUrl': sample.labUrl,
+        });
+      }
+      await OfflineStore.instance.saveDraft(
+        submission.session,
+        _executionId,
+        submission.orderId,
+        {
+          'startedAt': _startedAt.toUtc().toIso8601String(),
+          'textAnswers': _textAnswers.map((k, v) => MapEntry('$k', v)),
+          'yesNoAnswers': _yesNoAnswers.map((k, v) => MapEntry('$k', v)),
+          'photoPaths': photoPaths,
+          'nonConformityDescriptions': _nonConformityDescriptions.map(
+            (k, v) => MapEntry('$k', v),
+          ),
+          'confirmedEpis': _confirmedEpis.toList(),
+          'signaturePath': await saveImage(_signature, 'signature'),
+          'initialPhotoPath': await saveImage(_initialPhoto, 'initial'),
+          'finalPhotoPath': await saveImage(_finalPhoto, 'final'),
+          'airQualityRoomPhotoPath': await saveImage(
+            _airQualityRoomPhoto,
+            'room',
+          ),
+          'airQualitySamples': sampleDrafts,
+          'notes': _notes,
+          'workAtHeight': _workAtHeight,
+          'startPosition': _startPosition?.toJson(),
+          'robotEvidence': _robotEvidence == null
+              ? null
+              : {
+                  'code': _robotEvidence!.code,
+                  'uploadUrl': _robotEvidence!.uploadUrl,
+                  'status': _robotEvidence!.status,
+                },
+          'responsible': _responsibleRecord == null
+              ? null
+              : {
+                  'status': _responsibleRecord!.statusValue,
+                  'name': _responsibleRecord!.name,
+                  'badge': _responsibleRecord!.badge,
+                  'reason': _responsibleRecord!.reason,
+                  'signaturePath': await saveImage(
+                    _responsibleRecord!.signature,
+                    'responsible-signature',
+                  ),
+                },
+        },
+      );
+    } catch (_) {
+      // Falha ao salvar um rascunho não interrompe o preenchimento.
+    } finally {
+      _savingDraft = false;
+      if (_saveAgain) {
+        _saveAgain = false;
+        unawaited(_saveDraft());
+      }
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    _restoringDraft = true;
+    final submission = widget.submission!;
+    final store = OfflineStore.instance;
+    var draft = await store.loadDraft(submission.session, _executionId);
+    if (!mounted) {
+      _restoringDraft = false;
+      return;
+    }
+    final media = OfflineMediaStore();
+    if (draft == null) {
+      final queued = await store.loadOutboxRecord(
+        submission.session,
+        _executionId,
+      );
+      if (queued != null) draft = await _draftFromQueuedRecord(queued, media);
+    }
+    if (draft == null) {
+      _restoringDraft = false;
+      return;
+    }
+    final restoredDraft = draft;
+    Future<Uint8List?> loadImage(dynamic path) async =>
+        path == null ? null : media.read(path.toString());
+    final restoredPhotos = <int, Uint8List>{};
+    for (final entry in (restoredDraft['photoPaths'] as Map? ?? {}).entries) {
+      final id = int.tryParse(entry.key.toString());
+      if (id != null) {
+        restoredPhotos[id] = await media.read(entry.value.toString());
+      }
+    }
+    final restoredSignature = await loadImage(restoredDraft['signaturePath']);
+    final restoredInitial = await loadImage(restoredDraft['initialPhotoPath']);
+    final restoredFinal = await loadImage(restoredDraft['finalPhotoPath']);
+    final restoredRoom = await loadImage(
+      restoredDraft['airQualityRoomPhotoPath'],
+    );
+    final restoredSamples = <AirQualitySampleDraft>[];
+    for (final item
+        in (restoredDraft['airQualitySamples'] as List? ?? const [])
+            .whereType<Map>()) {
+      final sample = AirQualitySampleDraft(
+        clientKey: item['clientKey'].toString(),
+      );
+      for (final answer in (item['textAnswers'] as Map? ?? {}).entries) {
+        final id = int.tryParse(answer.key.toString());
+        if (id != null) sample.textAnswers[id] = answer.value.toString();
+      }
+      sample.photo = await loadImage(item['photoPath']);
+      sample.labUrl = item['labUrl']?.toString();
+      restoredSamples.add(sample);
+    }
+    final responsibleDraft = restoredDraft['responsible'] as Map?;
+    final responsibleSignature = await loadImage(
+      responsibleDraft?['signaturePath'],
+    );
+    final gpsDraft = restoredDraft['startPosition'];
+    final robotDraft = restoredDraft['robotEvidence'] as Map?;
+    setState(() {
+      _startedAt =
+          DateTime.tryParse(restoredDraft['startedAt']?.toString() ?? '') ??
+          _startedAt;
+      for (final entry
+          in (restoredDraft['textAnswers'] as Map? ?? {}).entries) {
+        final id = int.tryParse(entry.key.toString());
+        if (id != null) _textAnswers[id] = entry.value.toString();
+      }
+      for (final entry
+          in (restoredDraft['yesNoAnswers'] as Map? ?? {}).entries) {
+        final id = int.tryParse(entry.key.toString());
+        if (id != null && entry.value is bool) {
+          _yesNoAnswers[id] = entry.value as bool;
+        }
+      }
+      _photos.addAll(restoredPhotos);
+      for (final entry
+          in (restoredDraft['nonConformityDescriptions'] as Map? ?? {})
+              .entries) {
+        final id = int.tryParse(entry.key.toString());
+        if (id != null) _nonConformityDescriptions[id] = entry.value.toString();
+      }
+      _confirmedEpis.addAll(
+        (restoredDraft['confirmedEpis'] as List? ?? []).map(
+          (e) => e.toString(),
+        ),
+      );
+      _signature = restoredSignature;
+      _initialPhoto = restoredInitial;
+      _finalPhoto = restoredFinal;
+      _airQualityRoomPhoto = restoredRoom;
+      if (restoredSamples.isNotEmpty) {
+        _airQualitySamples
+          ..clear()
+          ..addAll(restoredSamples);
+      }
+      _notes = restoredDraft['notes']?.toString() ?? '';
+      _workAtHeight = restoredDraft['workAtHeight'] == true;
+      if (gpsDraft is Map) _startPosition = Position.fromMap(gpsDraft);
+      if (robotDraft != null) {
+        _robotEvidence = RobotEvidenceSession(
+          code: robotDraft['code']?.toString() ?? '',
+          uploadUrl: robotDraft['uploadUrl']?.toString() ?? '',
+          status: robotDraft['status']?.toString() ?? 'AGUARDANDO ARQUIVOS',
+        );
+      }
+      final responsible = responsibleDraft;
+      if (responsible != null) {
+        final status = switch (responsible['status']) {
+          'refused' => ResponsibleSignatureStatus.refused,
+          'absent' => ResponsibleSignatureStatus.absent,
+          _ => ResponsibleSignatureStatus.signed,
+        };
+        _responsibleRecord = ResponsibleRecord(
+          status: status,
+          name: responsible['name']?.toString() ?? '',
+          badge: responsible['badge']?.toString() ?? '',
+          reason: responsible['reason']?.toString() ?? '',
+          signature: responsibleSignature,
+        );
+      }
+    });
+    _restoringDraft = false;
+  }
+
+  Future<Map<String, dynamic>> _draftFromQueuedRecord(
+    Map<String, dynamic> record,
+    OfflineMediaStore media,
+  ) async {
+    Future<String?> saveData(dynamic value, String name) async {
+      if (value is! String || value.isEmpty) return null;
+      return media.save(base64Decode(value), _executionId, 'draft-$name');
+    }
+
+    final textAnswers = <String, dynamic>{};
+    final yesNoAnswers = <String, dynamic>{};
+    final photoPaths = <String, String>{};
+    final issues = <String, String>{};
+    final answers = (record['checklistAnswers'] as List? ?? const [])
+        .whereType<Map>();
+    for (final answer in answers) {
+      final id = int.tryParse(answer['fieldId']?.toString() ?? '');
+      if (id == null) continue;
+      ChecklistField? field;
+      for (final candidate in _fields) {
+        if (candidate.id == id) {
+          field = candidate;
+          break;
+        }
+      }
+      final value = answer['value'];
+      if (field?.fieldType == 'yes_no' && value is bool) {
+        yesNoAnswers['$id'] = value;
+      } else if (field?.fieldType == 'photo') {
+        final path = await saveData(value, 'field-$id');
+        if (path != null) photoPaths['$id'] = path;
+      } else if (value != null) {
+        textAnswers['$id'] = value.toString();
+      }
+      final issue = answer['nonConformity'];
+      if (issue is Map && issue['description'] != null) {
+        issues['$id'] = issue['description'].toString();
+      }
+    }
+
+    String? initialPhotoPath;
+    String? finalPhotoPath;
+    String? roomPhotoPath;
+    final samplePhotos = <String, String>{};
+    for (final photo
+        in (record['photos'] as List? ?? const []).whereType<Map>()) {
+      final kind = photo['kind']?.toString() ?? '';
+      final path = await saveData(photo['data'], kind);
+      if (path == null) continue;
+      if (kind == 'initial_equipment' || kind == 'dirty_filter') {
+        initialPhotoPath = path;
+      }
+      if (kind == 'final_duct') finalPhotoPath = path;
+      if (kind == 'air_quality_room') roomPhotoPath = path;
+      if (kind.startsWith('air_quality_sample:')) {
+        samplePhotos[kind.substring('air_quality_sample:'.length)] = path;
+      }
+    }
+    final signaturePath = await saveData(record['signature'], 'signature');
+    final samples = <Map<String, dynamic>>[];
+    for (final item
+        in (record['samples'] as List? ?? const []).whereType<Map>()) {
+      final key = item['clientKey']?.toString() ?? '';
+      samples.add({
+        'clientKey': key,
+        'textAnswers': {
+          if (item['sampleId'] != null) '9': item['sampleId'].toString(),
+          if (item['collectionPoint'] != null)
+            '2': item['collectionPoint'].toString(),
+        },
+        'photoPath': samplePhotos[key],
+        'labUrl': item['labUrl'],
+      });
+    }
+    final responsible = record['responsible'] as Map?;
+    final ppe = record['ppe'] as Map?;
+    final gps = record['gps'] as Map?;
+    return {
+      'startedAt': record['startedAt'],
+      'textAnswers': textAnswers,
+      'yesNoAnswers': yesNoAnswers,
+      'photoPaths': photoPaths,
+      'nonConformityDescriptions': issues,
+      'confirmedEpis': ppe?['confirmed'] ?? const [],
+      'signaturePath': signaturePath,
+      'initialPhotoPath': initialPhotoPath,
+      'finalPhotoPath': finalPhotoPath,
+      'airQualityRoomPhotoPath': roomPhotoPath,
+      'airQualitySamples': samples,
+      'notes': record['notes'] ?? '',
+      'workAtHeight': ppe?['workAtHeight'] == true,
+      if (gps != null)
+        'startPosition': {
+          'latitude': gps['latitude'],
+          'longitude': gps['longitude'],
+          'accuracy': gps['accuracyMeters'],
+          'timestamp': gps['capturedAt'] == null
+              ? null
+              : DateTime.tryParse(
+                  gps['capturedAt'].toString(),
+                )?.millisecondsSinceEpoch,
+        },
+      'responsible': responsible == null
+          ? null
+          : {
+              'status': responsible['status'],
+              'name': responsible['name'],
+              'badge': responsible['badge'],
+              'reason': responsible['reason'],
+              'signaturePath': signaturePath,
+            },
+      'robotEvidence': record['robotEvidenceSessionCode'] == null
+          ? null
+          : {
+              'code': record['robotEvidenceSessionCode'],
+              'uploadUrl': record['robotEvidenceUploadUrl'] ?? '',
+              'status': 'AGUARDANDO ARQUIVOS',
+            },
+    };
+  }
 
   List<ChecklistField> get _fields => widget.checklist?.fields ?? const [];
 
@@ -132,23 +570,6 @@ class _ChecklistPageState extends State<ChecklistPage> {
       'air_quality' => 'Qualidade do Ar Interior',
       _ => 'Checklist PMOC',
     };
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    if (_usesStandardEvidence) _captureStartGps();
-  }
-
-  @override
-  void dispose() {
-    for (final controller in _textControllers.values) {
-      controller.dispose();
-    }
-    for (final node in _fieldFocusNodes.values) {
-      node.dispose();
-    }
-    super.dispose();
   }
 
   @override
@@ -1083,7 +1504,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
           child: ListView.separated(
             shrinkWrap: true,
             itemCount: pendingItems.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (_, index) => ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.warning_amber_outlined),
@@ -1298,8 +1719,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
             _nonConformityDescriptions.remove(field.id);
           }
         });
-        if (_isDuctService && field == _robotField)
+        if (_isDuctService && field == _robotField) {
           setState(() => _robotEvidence = null);
+        }
       },
     );
   }
@@ -1653,10 +2075,11 @@ class _ChecklistPageState extends State<ChecklistPage> {
                   await Clipboard.setData(
                     ClipboardData(text: session.uploadUrl),
                   );
-                  if (mounted)
+                  if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Link copiado.')),
                     );
+                  }
                 },
                 icon: const Icon(Icons.copy),
                 label: const Text('Copiar link'),
@@ -1686,10 +2109,11 @@ class _ChecklistPageState extends State<ChecklistPage> {
       );
       if (mounted) setState(() => _robotEvidence = session);
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Não foi possível gerar o link: $error')),
         );
+      }
     }
   }
 
@@ -2000,8 +2424,9 @@ class _ChecklistPageState extends State<ChecklistPage> {
         case 'photo':
           if (!_photos.containsKey(field.id)) return false;
         case 'signature':
-          if (_requiresCycleSignature && _responsibleRecord?.isComplete != true)
+          if (_requiresCycleSignature && _responsibleRecord?.isComplete != true) {
             return false;
+          }
       }
     }
     return true;
@@ -2107,6 +2532,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
     }
 
     setState(() => _submitting = true);
+    String? executionId;
     try {
       final submission = widget.submission!;
       final completedAt = DateTime.now().toUtc().toIso8601String();
@@ -2199,54 +2625,76 @@ class _ChecklistPageState extends State<ChecklistPage> {
           'mimeType': 'image/jpeg',
         });
       }
+      final stableExecutionId = _executionId;
+      executionId = stableExecutionId;
+      final completedRecord = <String, dynamic>{
+        'clientExecutionId': stableExecutionId,
+        'orderId': submission.orderId,
+        if (submission.roomEvaluationId != null)
+          'roomEvaluationId': submission.roomEvaluationId,
+        'equipmentId': submission.equipmentId,
+        'serviceType': submission.serviceType,
+        'startedAt': _startedAt.toUtc().toIso8601String(),
+        'completedAt': completedAt,
+        'gps': _startPosition == null
+            ? null
+            : {
+                'latitude': _startPosition!.latitude,
+                'longitude': _startPosition!.longitude,
+                'accuracyMeters': _startPosition!.accuracy,
+                'capturedAt': _startPosition!.timestamp
+                    .toUtc()
+                    .toIso8601String(),
+              },
+        'ppe': {
+          'workAtHeight': _workAtHeight,
+          'confirmed': _confirmedEpis.toList(),
+          'confirmedAt': DateTime.now().toUtc().toIso8601String(),
+        },
+        'checklistAnswers': checklistAnswers,
+        'samples': samples,
+        'photos': photos,
+        'notes': _notes.isEmpty ? null : _notes,
+        'signature': _signature == null ? null : base64Encode(_signature!),
+        'robotEvidenceSessionCode': _robotEvidence?.code,
+        'preventiveFinal': submission.preventiveFinal,
+        'responsible': _responsibleRecord == null
+            ? null
+            : {
+                'name': _responsibleRecord!.name,
+                'badge': _responsibleRecord!.badge,
+                'status': _responsibleRecord!.statusValue,
+                'reason': _responsibleRecord!.reason,
+                'recordedAt': DateTime.now().toUtc().toIso8601String(),
+              },
+      };
+      final mediaStore = OfflineMediaStore();
+      final storedRecord = await mediaStore.storeRecord(
+        completedRecord,
+        stableExecutionId,
+      );
+      await OfflineStore.instance.enqueue(
+        submission.session,
+        stableExecutionId,
+        submission.orderId,
+        storedRecord,
+      );
       final result = await submission.api.syncServices(
-        records: [
-          {
-            'orderId': submission.orderId,
-            if (submission.roomEvaluationId != null)
-              'roomEvaluationId': submission.roomEvaluationId,
-            'equipmentId': submission.equipmentId,
-            'serviceType': submission.serviceType,
-            'startedAt': _startedAt.toUtc().toIso8601String(),
-            'completedAt': completedAt,
-            'gps': _startPosition == null
-                ? null
-                : {
-                    'latitude': _startPosition!.latitude,
-                    'longitude': _startPosition!.longitude,
-                    'accuracyMeters': _startPosition!.accuracy,
-                    'capturedAt': _startPosition!.timestamp
-                        .toUtc()
-                        .toIso8601String(),
-                  },
-            'ppe': {
-              'workAtHeight': _workAtHeight,
-              'confirmed': _confirmedEpis.toList(),
-              'confirmedAt': DateTime.now().toUtc().toIso8601String(),
-            },
-            'checklistAnswers': checklistAnswers,
-            'samples': samples,
-            'photos': photos,
-            'notes': _notes.isEmpty ? null : _notes,
-            'signature': _signature == null ? null : base64Encode(_signature!),
-            'robotEvidenceSessionCode': _robotEvidence?.code,
-            'preventiveFinal': submission.preventiveFinal,
-            'responsible': _responsibleRecord == null
-                ? null
-                : {
-                    'name': _responsibleRecord!.name,
-                    'badge': _responsibleRecord!.badge,
-                    'status': _responsibleRecord!.statusValue,
-                    'reason': _responsibleRecord!.reason,
-                    'recordedAt': DateTime.now().toUtc().toIso8601String(),
-                  },
-          },
-        ],
+        records: [await mediaStore.restoreRecord(storedRecord)],
         token: submission.session.token,
       );
 
       if (!mounted) return;
       if (result.pending > 0 || result.rejected > 0) {
+        final itemResult = result.results.isEmpty
+            ? const <String, dynamic>{}
+            : result.results.first;
+        await OfflineStore.instance.updateOutbox(
+          submission.session,
+          stableExecutionId,
+          result.rejected > 0 ? 'rejected' : 'pending',
+          reason: itemResult['reason']?.toString(),
+        );
         setState(() => _submitting = false);
         final reasons = result.results
             .map((item) => item['reason'])
@@ -2264,6 +2712,11 @@ class _ChecklistPageState extends State<ChecklistPage> {
         );
         return;
       }
+      await OfflineStore.instance.removeSynced(
+        submission.session,
+        stableExecutionId,
+      );
+      await mediaStore.deleteExecution(stableExecutionId);
       widget.onComplete();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Serviço sincronizado com sucesso.')),
@@ -2272,15 +2725,35 @@ class _ChecklistPageState extends State<ChecklistPage> {
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            executionId == null
+                ? error.message
+                : 'Serviço salvo neste aparelho; sincronizará quando houver internet.',
+          ),
+        ),
+      );
+      if (executionId != null) {
+        widget.onComplete();
+        Navigator.of(context).pop();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Falha ao sincronizar. Tente novamente.')),
+        SnackBar(
+          content: Text(
+            executionId == null
+                ? 'Falha ao salvar o serviço.'
+                : 'Serviço salvo neste aparelho; sincronizará quando houver internet.',
+          ),
+        ),
       );
+      if (executionId != null) {
+        widget.onComplete();
+        Navigator.of(context).pop();
+      }
     }
   }
 

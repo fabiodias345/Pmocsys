@@ -23,7 +23,7 @@ Esse seed de O.S. é exclusivo do ambiente local; não o copie nem execute na VP
 
 ## Ordens de serviço de demonstração na VPS
 
-A VPS contém oito O.S. fictícias `TESTE-HU-OS-001` a `TESTE-HU-OS-008`, todas atribuídas à `DEMO - HU Equipe 3`. A ordem 001 está concluída; as demais estão pendentes. Tipos: corretiva (001 e 008), dutos (002), exaustão (003), pressão (004), qualidade do ar (005), movimentação (006) e cortina de ar (007). O painel mostra 7 pendentes e 1 concluída.
+A VPS contém oito O.S. fictícias `TESTE-HU-OS-001` a `TESTE-HU-OS-008`, todas atribuídas à `DEMO - HU Equipe 3`. A ordem 001 está concluída; as demais estão pendentes. Tipos: corretiva (001 e 008), dutos (002), exaustão (003), pressão (004), qualidade do ar (005), movimentação (006) e cortina de ar (007). A consulta de demonstração em 08/10/2026 encontrou seis O.S. pendentes e duas concluídas.
 
 As definições de checklist são cadastros separados das O.S. fake e permanecem na VPS se essas ordens forem removidas. Checklists ativos na empresa demo:
 

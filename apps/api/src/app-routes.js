@@ -332,6 +332,24 @@ async function syncServices(request, response, user, body) {
 
     for (const record of body.records) {
       const { orderId, roomEvaluationId, equipmentId, serviceType, startedAt, completedAt, gps, ppe, responsible, checklistAnswers, photos, signature, robotEvidenceSessionCode, preventiveFinal = false } = record;
+      const clientExecutionId = String(record.clientExecutionId || '').trim();
+      if (clientExecutionId) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [clientExecutionId]);
+        const previous = (await client.query(
+          `SELECT result FROM app_sync_idempotency WHERE company_id=$1 AND technician_id=$2 AND client_execution_id=$3`,
+          [tech.company_id, tech.id, clientExecutionId],
+        )).rows[0];
+        if (previous) { results.push(previous.result); continue; }
+      }
+
+      const saveIdempotency = async (result) => {
+        if (!clientExecutionId) return;
+        await client.query(
+          `INSERT INTO app_sync_idempotency (company_id, technician_id, client_execution_id, result)
+           VALUES ($1,$2,$3,$4::jsonb) ON CONFLICT DO NOTHING`,
+          [tech.company_id, tech.id, clientExecutionId, JSON.stringify(result)],
+        );
+      };
 
       const roomTaskId = Number(roomEvaluationId || (['pressure', 'air_quality'].includes(serviceType) ? orderId : 0));
       if (Number.isInteger(roomTaskId) && roomTaskId > 0 && ['pressure', 'air_quality'].includes(serviceType)) {
@@ -347,7 +365,9 @@ async function syncServices(request, response, user, body) {
         if (evidenceReason) { results.push({ orderId: roomTaskId, status: 'rejected', reason: evidenceReason }); continue; }
         const details = { team_id: String(tech.team_id), team_name: tech.team_name, technician_id: String(tech.id), checklistAnswers: checklistAnswers || [], samples: Array.isArray(record.samples) ? record.samples : [], photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })), gps, ppe: ppe || null, responsible: responsible || null, signature, notes: record.notes || null, startedAt, completedAt, syncTime: new Date().toISOString() };
         await client.query(`UPDATE room_evaluation_tasks SET status='completed', started_at=COALESCE($2::timestamptz, started_at), completed_at=COALESCE($3::timestamptz, now()), result=$4::jsonb WHERE id=$1`, [roomTaskId, startedAt, completedAt, JSON.stringify(details)]);
-        results.push({ orderId: roomTaskId, status: 'synced' });
+        const result = { orderId: roomTaskId, status: 'synced' };
+        await saveIdempotency(result);
+        results.push(result);
         continue;
       }
 
@@ -515,7 +535,9 @@ async function syncServices(request, response, user, body) {
         await client.query('DELETE FROM app_pending_executions WHERE source_type=$1 AND source_id=$2', [order.order_source, orderId]);
       }
 
-      results.push({ orderId, status: 'synced' });
+      const result = { orderId, status: 'synced' };
+      await saveIdempotency(result);
+      results.push(result);
     }
 
     await client.query('COMMIT');

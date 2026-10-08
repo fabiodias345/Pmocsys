@@ -79,6 +79,23 @@ class RouteOrder {
   final bool? preventiveFinal;
   final String? weatherReason;
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'equipmentId': equipmentId,
+    'serviceType': serviceType,
+    'status': status,
+    'scheduledFor': scheduledFor,
+    'fuel': fuel,
+    'qrCode': qrCode,
+    'location': location,
+    'sector': sector,
+    'criticality': criticality,
+    'preventiveCycleId': preventiveCycleId,
+    'preventiveStage': preventiveStage,
+    'preventiveFinal': preventiveFinal,
+    'weatherReason': weatherReason,
+  };
+
   factory RouteOrder.fromJson(Map<String, dynamic> json) => RouteOrder(
     id: _asInt(json['id']) ?? 0,
     equipmentId: _asInt(json['equipmentId']),
@@ -120,6 +137,18 @@ class RoomEvaluationTask {
   final String? sector;
   final String? classification;
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'roomId': roomId,
+    'evaluationType': evaluationType,
+    'status': status,
+    'scheduledFor': scheduledFor,
+    'roomCode': roomCode,
+    'roomName': roomName,
+    'sector': sector,
+    'classification': classification,
+  };
+
   factory RoomEvaluationTask.fromJson(Map<String, dynamic> json) =>
       RoomEvaluationTask(
         id: _asInt(json['id']) ?? 0,
@@ -156,6 +185,17 @@ class ChecklistField {
   final String? unit;
   final String? helpText;
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    'field_type': fieldType,
+    'required': required,
+    'min_value': minValue,
+    'max_value': maxValue,
+    'unit': unit,
+    'help_text': helpText,
+  };
+
   factory ChecklistField.fromJson(Map<String, dynamic> json) => ChecklistField(
     id: _asInt(json['id']) ?? 0,
     label: (json['label'] as String?) ?? '',
@@ -181,6 +221,13 @@ class RouteChecklist {
   final String serviceType;
   final int version;
   final List<ChecklistField> fields;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'service_type': serviceType,
+    'version': version,
+    'fields': fields.map((field) => field.toJson()).toList(),
+  };
 
   factory RouteChecklist.fromJson(Map<String, dynamic> json) => RouteChecklist(
     id: _asInt(json['id']) ?? 0,
@@ -210,6 +257,15 @@ class DayRoute {
   final List<RouteOrder> orders;
   final List<RouteChecklist> checklists;
   final List<RoomEvaluationTask> roomEvaluations;
+
+  Map<String, dynamic> toJson() => {
+    'date': date,
+    'team': team,
+    'technician': technician,
+    'orders': orders.map((order) => order.toJson()).toList(),
+    'checklists': checklists.map((checklist) => checklist.toJson()).toList(),
+    'roomEvaluations': roomEvaluations.map((task) => task.toJson()).toList(),
+  };
 
   factory DayRoute.fromJson(Map<String, dynamic> json) => DayRoute(
     date: (json['date'] as String?) ?? '',
@@ -339,7 +395,10 @@ class ApiClient {
           .post(
             Uri.parse('$baseUrl/app/login'),
             headers: const {'content-type': 'application/json'},
-            body: jsonEncode({'login': login.trim().toLowerCase(), 'password': password}),
+            body: jsonEncode({
+              'login': login.trim().toLowerCase(),
+              'password': password,
+            }),
           )
           .timeout(const Duration(seconds: 12));
     } on http.ClientException {
@@ -356,10 +415,12 @@ class ApiClient {
 
   /// Rota do dia da equipe do técnico (GET /app/route?date=YYYY-MM-DD).
   Future<DayRoute> fetchRoute({required String date, String? token}) async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/app/route?date=$date'),
-      headers: _headers(token),
-    );
+    final response = await http
+        .get(
+          Uri.parse('$baseUrl/app/route?date=$date'),
+          headers: _headers(token),
+        )
+        .timeout(const Duration(seconds: 12));
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return DayRoute.fromJson(payload);
@@ -386,11 +447,13 @@ class ApiClient {
     required List<Map<String, dynamic>> records,
     required String token,
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/app/sync'),
-      headers: _headers(token, json: true),
-      body: jsonEncode({'records': records}),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/app/sync'),
+          headers: _headers(token, json: true),
+          body: jsonEncode({'records': records}),
+        )
+        .timeout(const Duration(seconds: 20));
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return SyncResult.fromJson(payload);
@@ -431,18 +494,20 @@ class ApiClient {
     String? ductSection,
     String? robotId,
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/app/robot-evidence/session'),
-      headers: _headers(token, json: true),
-      body: jsonEncode({
-        'orderId': orderId,
-        'equipmentId': equipmentId,
-        if (ductSection != null && ductSection.trim().isNotEmpty)
-          'ductSection': ductSection.trim(),
-        if (robotId != null && robotId.trim().isNotEmpty)
-          'robotId': robotId.trim(),
-      }),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/app/robot-evidence/session'),
+          headers: _headers(token, json: true),
+          body: jsonEncode({
+            'orderId': orderId,
+            'equipmentId': equipmentId,
+            if (ductSection != null && ductSection.trim().isNotEmpty)
+              'ductSection': ductSection.trim(),
+            if (robotId != null && robotId.trim().isNotEmpty)
+              'robotId': robotId.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
     final payload = _decode(response);
     if (response.statusCode != 201) throw ApiException(_messageFor(payload));
     return RobotEvidenceSession.fromJson(payload);

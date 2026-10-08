@@ -24,6 +24,12 @@ Ordens de pressão, qualidade do ar, exaustão, cortina de ar e movimentação t
 entram na rota do técnico. A qualidade do ar possui ação para gerar um link seguro
 de coleta laboratorial; o aplicativo não recebe nem valida o laudo nesta fase.
 
+## Execução offline
+
+O app salva a rota, rascunhos, respostas e mídias no armazenamento local privado. Execuções finalizadas sem rede entram em uma fila particionada por técnico; o sincronizador reenvia ao recuperar conexão, e a API aceita uma chave de execução idempotente para evitar duplicatas. Pendências só saem da fila após confirmação do servidor. O fluxo precisa de homologação offline em aparelho real.
+
+A compilação Android usa até 12 GB de heap e workers Gradle limitados em `android/gradle.properties`; a compilação paralela está desativada para reduzir o pico de memória do D8.
+
 ## Modo demonstração (opcional)
 
 O aplicativo usa a API por padrão. Para abrir apenas a demonstração local, use

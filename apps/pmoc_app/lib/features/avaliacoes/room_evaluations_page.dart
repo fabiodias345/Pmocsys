@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
+import '../../services/offline_store.dart';
+import '../../services/offline_sync_service.dart';
 import '../checklist/checklist_page.dart';
 import '../ordens_servico/services_page.dart';
 
@@ -18,22 +23,68 @@ class RoomEvaluationsPage extends StatefulWidget {
   State<RoomEvaluationsPage> createState() => _RoomEvaluationsPageState();
 }
 
-class _RoomEvaluationsPageState extends State<RoomEvaluationsPage> {
+class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
+    with WidgetsBindingObserver {
   DayRoute? _route;
   String? _error;
+  Timer? _syncTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      (_) => _syncPending(),
+    );
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _syncPending(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    _connectivitySubscription?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncPending();
+  }
+
+  Future<void> _syncPending() async {
+    try {
+      await OfflineSyncService(
+        api: widget.api,
+        session: widget.session,
+      ).syncPending();
+    } catch (_) {}
   }
 
   Future<void> _load() async {
+    try {
+      final cached = await OfflineStore.instance.loadRoute(
+        widget.session,
+        _todayKey(),
+      );
+      if (mounted && cached != null && _route == null) {
+        setState(() {
+          _route = cached.route;
+          _error = null;
+        });
+      }
+    } catch (_) {}
     try {
       final route = await widget.api.fetchRoute(
         date: _todayKey(),
         token: widget.session.token,
       );
+      await OfflineStore.instance.saveRoute(widget.session, route);
       if (mounted) {
         setState(() {
           _route = route;
@@ -41,7 +92,7 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted && _route == null) setState(() => _error = error.toString());
     }
   }
 
