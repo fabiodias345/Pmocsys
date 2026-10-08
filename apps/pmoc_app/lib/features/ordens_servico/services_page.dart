@@ -500,7 +500,7 @@ class _ServicesPageState extends State<ServicesPage>
     final order = findRouteOrderByQr(
       (_route?.orders ?? const <RouteOrder>[]).where(
         (item) => !_locallyCompletedOrderIds.contains(item.id),
-      ),
+      ).toList(),
       scannedQr,
     );
     if (order == null) {
@@ -629,7 +629,9 @@ class RealServiceDetailPage extends StatelessWidget {
                     children: [
                       const Icon(Icons.place_outlined, size: 18),
                       const SizedBox(width: 6),
-                      Text('Setor: ${order.sector ?? '-'}'),
+                      Expanded(
+                        child: Text('Setor: ${order.sector ?? '-'}'),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1032,7 +1034,7 @@ class _RealOrderCard extends StatelessWidget {
                 children: [
                   const Icon(Icons.place_outlined, size: 18),
                   const SizedBox(width: 6),
-                  Text('Setor: ${order.sector ?? '-'}'),
+                  Expanded(child: Text('Setor: ${order.sector ?? '-'}')),
                 ],
               ),
             ],
