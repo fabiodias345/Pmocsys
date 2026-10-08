@@ -7,7 +7,6 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import 'api_client.dart';
 import 'offline_encryption_key.dart';
-import 'offline_media_store.dart';
 
 class OfflineStore {
   OfflineStore._();
@@ -43,7 +42,6 @@ class OfflineStore {
         await _deleteDatabaseFiles(encryptedPath);
       }
       if (database != null) {
-        await OfflineMediaStore.migrateExistingFiles();
         await _deleteDatabaseFiles(legacyPath);
         return database;
       }
@@ -54,7 +52,6 @@ class OfflineStore {
     }
     if (!await File(legacyPath).exists()) {
       final database = await _openEncrypted(encryptedPath, password);
-      await OfflineMediaStore.migrateExistingFiles();
       return database;
     }
 
@@ -99,7 +96,6 @@ class OfflineStore {
       migrationClosed = true;
       await File(migrationPath).rename(encryptedPath);
       final encrypted = await _openEncrypted(encryptedPath, password);
-      await OfflineMediaStore.migrateExistingFiles();
       await _deleteDatabaseFiles(legacyPath);
       return encrypted;
     } catch (_) {
