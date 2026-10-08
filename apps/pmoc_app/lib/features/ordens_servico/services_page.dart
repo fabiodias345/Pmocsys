@@ -102,6 +102,7 @@ class _ServicesPageState extends State<ServicesPage>
     with WidgetsBindingObserver {
   bool _demo = false;
   bool _loading = true;
+  bool _manualSyncInProgress = false;
   bool _requestInFlight = false;
   bool _reloadAfterCurrentRequest = false;
   String? _error;
@@ -184,6 +185,34 @@ class _ServicesPageState extends State<ServicesPage>
       }
     } catch (_) {
       // A próxima tentativa periódica repete a sincronização.
+    }
+  }
+
+  Future<void> _manualSync() async {
+    if (_manualSyncInProgress) return;
+    setState(() => _manualSyncInProgress = true);
+    String message;
+    try {
+      await _syncPending();
+      await _load(showLoading: false);
+      final items = await OfflineStore.instance.outbox(widget.session);
+      if (items.isEmpty) {
+        message = 'Sincronização concluída; rota atualizada.';
+      } else {
+        final reason = items.first['reason']?.toString();
+        message = reason == null || reason.isEmpty
+            ? 'Ainda há serviço aguardando sincronização.'
+            : 'Sincronização pendente: $reason';
+      }
+    } catch (error) {
+      message = 'Falha ao sincronizar: $error';
+    } finally {
+      if (mounted) setState(() => _manualSyncInProgress = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
     }
   }
 
@@ -336,9 +365,14 @@ class _ServicesPageState extends State<ServicesPage>
         title: const Text('Serviços'),
         actions: [
           IconButton(
-            onPressed: () => _load(showLoading: false),
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Atualizar rota',
+            onPressed: _manualSyncInProgress ? null : _manualSync,
+            icon: _manualSyncInProgress
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded),
+            tooltip: 'Sincronizar agora',
           ),
         ],
       ),
