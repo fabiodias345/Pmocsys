@@ -99,7 +99,12 @@ class OfflineMediaStore {
     for (var i = 0; i < answers.length; i++) {
       final answer = Map<String, dynamic>.from(answers[i]);
       final path = answer.remove('localPath')?.toString();
-      if (path != null) answer['value'] = base64Encode(await read(path));
+      final value = answer['value'];
+      if (path != null ||
+          (value is String && value.length > 200 && _isBase64(value))) {
+        // Photo/signature bytes are sent once via photos/signature fields.
+        answer['value'] = 'Evidência anexada';
+      }
       answers[i] = answer;
     }
     record['checklistAnswers'] = answers;

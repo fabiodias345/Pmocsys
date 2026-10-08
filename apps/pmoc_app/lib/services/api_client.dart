@@ -567,8 +567,19 @@ class ApiClient {
   };
 
   Map<String, dynamic> _decode(http.Response response) {
-    final decoded = jsonDecode(response.body);
-    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } on FormatException {
+      if (response.statusCode == 413) {
+        throw const ApiException(
+          'Anexos excedem o limite de envio do servidor (HTTP 413).',
+        );
+      }
+      throw ApiException(
+        'A API retornou uma página HTML em vez de JSON (HTTP ${response.statusCode}).',
+      );
+    }
   }
 
   String _messageFor(Map<String, dynamic> payload) {
@@ -577,6 +588,8 @@ class ApiClient {
       'technician_not_found' => 'Técnico não encontrado.',
       'technician_without_team' => 'Técnico sem equipe vinculada.',
       'records_required' => 'Nenhum registro para sincronizar.',
+      'payload_too_large' =>
+        'Anexos excedem o limite de envio do servidor. Reduza as fotos.',
       'order_not_found_or_not_yours' =>
         'Ordem não encontrada ou de outra equipe.',
       'unauthorized' => 'Sessão expirada. Faça login novamente.',
