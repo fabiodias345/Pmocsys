@@ -100,3 +100,6 @@ PRD — deve estar em português do Brasil com acentuação correta e codificaç
 - Identificadores de código e nomes de arquivos permanecem em inglês (convenção
   existente); apenas o texto exibido ao usuário segue esta regra.
 - `npm run check:ptbr` detecta mojibake; rodar antes de publicar alterações.
+## Dados locais de demonstração
+
+Veja [dados fictícios de teste local](docs/dados-demo-local.md), incluindo o seed idempotente das dez O.S. de demonstração.

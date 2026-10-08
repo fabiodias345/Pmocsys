@@ -67,8 +67,13 @@ tabela de preços.
 
 ## Responsividade
 
-Em desktop, a barra lateral permanece fixa e os painéis usam uma grade de duas colunas. Em larguras de até 1100px, a navegação vira um cabeçalho compacto com menu expansível e os painéis passam para uma coluna. Em até 700px, a faixa de indicadores usa duas colunas e o banner empilha o texto e a foto.
+No desktop, o menu lateral fica fixo e a Visão geral é compactada para caber na altura da tela. Em larguras de até 1100px, o menu vira um cabeçalho expansível; em telas pequenas, os indicadores ficam em duas colunas e a foto decorativa é ocultada. A tela de Equipamentos distribui as colunas no desktop e mostra os dados de cada máquina em cartões no celular, sem rolagem horizontal.
+
+A revisão mais recente da navegação e da tela de Equipamentos está somente no ambiente local (`http://localhost:4173`). A VPS permanece sem essa revisão até autorização para publicar.
 
 Esta documentação descreve o layout atual no ambiente local (`http://localhost:4173/dashboard.html`). O [VPS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html) ainda apresenta o layout anterior em 29/09/2026; a publicação permanece pendente.
 
 Este documento descreve apenas o comportamento do sistema. O ETP, o Termo de Referência, os contratos e as regras do processo licitatório permanecem fora do escopo de alteração.
+## Revisão local de 07/10/2026
+
+A Visão geral foi compactada para caber em uma tela no desktop. Em telas pequenas, a foto decorativa fica oculta para preservar espaço para indicadores e equipes. A revisão mais recente do menu e da tabela de equipamentos é local; ainda não foi publicada na VPS.

@@ -1,6 +1,6 @@
 # Estado atual da documentação e do produto
 
-Atualizado em 29/09/2026. Este documento é o ponto rápido de conferência do
+Atualizado em 07/10/2026. Este documento é o ponto rápido de conferência do
 estado observado no código local; implementação presente não significa
 homologação em produção.
 
@@ -35,10 +35,10 @@ homologação em produção.
 
 ## Ambientes
 
-- Local: `http://localhost:4173/dashboard.html`.
-- VPS: [PMOCSYS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html). Em
-  29/09/2026, o VPS ainda apresenta o layout anterior; a publicação do layout atual está
-  pendente. A implementação local não comprova a atualização dos containers de produção.
+- Local: `http://localhost:4173/dashboard.html`; contém a revisão mais recente do menu e da tela de Equipamentos.
+- VPS: [PMOCSYS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html). A nova organização do menu e o layout responsivo da frota ainda não foram publicados.
+
+As alterações devem ser feitas e ajustadas no local; publicar na VPS somente após solicitação.
 
 ## Documentos de referência
 
@@ -60,3 +60,9 @@ npm run check:ptbr
 
 Para alterações de código relacionadas, executar apenas os testes afetados e
 registrar no PRD ou no plano correspondente o que ainda não foi homologado.
+## Atualização de 07/10/2026
+
+- Menu local organizado em Operação, Gestão e Configuração; Equipamentos fica em Configuração.
+- A tabela de equipamentos cabe na largura do desktop e vira cartões em telas pequenas.
+- A documentação dos dados fictícios e os passos do seed local estão em [dados-demo-local.md](dados-demo-local.md).
+- A revisão recente de navegação e equipamentos permanece local até autorização para publicar na VPS.

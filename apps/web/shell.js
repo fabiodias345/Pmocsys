@@ -3,17 +3,17 @@
   if (!header) return;
 
   const links = [
-    ['Operação', './dashboard.html', 'Visão geral'],
-    ['Operação', './equipamentos.html', 'Equipamentos'],
-    ['Operação', './ordens-servico-mockup.html', 'Ordens de serviço'],
-    ['Operação', './agenda.html', 'Agenda operacional'],
-    ['Operação', './equipes.html', 'Equipes'],
-    ['Conformidade', './avaliacoes-salas.html', 'Avaliações de salas'],
-    ['Conformidade', './empresas.html', 'Documentação'],
-    ['Conformidade', './pmoc.html', 'PMOC'],
-    ['Gestão', './relatorios.html', 'Relatórios'],
-    ['Gestão', './pagamentos.html', 'Financeiro'],
-    ['Gestão', './usuarios.html', 'Administradores', true]
+    ['Opera\u00e7\u00e3o', './dashboard.html', 'Vis\u00e3o geral'],
+    ['Opera\u00e7\u00e3o', './ordens-servico-mockup.html', 'Ordens de servi\u00e7o'],
+    ['Opera\u00e7\u00e3o', './agenda.html', 'Agenda operacional'],
+    ['Opera\u00e7\u00e3o', './avaliacoes-salas.html', 'Avalia\u00e7\u00f5es de salas'],
+    ['Gest\u00e3o', './relatorios.html', 'Relat\u00f3rios'],
+    ['Gest\u00e3o', './pmoc.html', 'PMOC'],
+    ['Gest\u00e3o', './pagamentos.html', 'Financeiro'],
+    ['Configura\u00e7\u00e3o', './empresas.html', 'Documentos'],
+    ['Configura\u00e7\u00e3o', './equipamentos.html', 'Equipamentos'],
+    ['Configura\u00e7\u00e3o', './equipes.html', 'Equipes'],
+    ['Configura\u00e7\u00e3o', './usuarios.html', 'Administrativo', true]
   ];
   const icons = {
     'dashboard.html': '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -49,6 +49,7 @@
       group = section;
       const heading = document.createElement('span');
       heading.className = 'nav-group';
+      heading.dataset.group = { 'Opera\u00e7\u00e3o': 'operation', 'Gest\u00e3o': 'management', 'Configura\u00e7\u00e3o': 'configuration' }[section];
       heading.textContent = section;
       nav.append(heading);
     }
