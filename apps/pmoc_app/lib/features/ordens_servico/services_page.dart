@@ -110,6 +110,7 @@ class _ServicesPageState extends State<ServicesPage>
   DateTime? _routeSavedAt;
   int _queuedCount = 0;
   String? _queuedSummary;
+  String? _queuedRobotUploadUrl;
   Set<int> _locallyCompletedOrderIds = {};
   Map<int, String> _queuedStatusByOrder = {};
   Map<int, String> _queuedRobotLinkByOrder = {};
@@ -228,21 +229,29 @@ class _ServicesPageState extends State<ServicesPage>
     final robotLinks = <int, String>{};
     final locallyCompleted = <int>{};
     String? summary;
+    String? summaryRobotLink;
     for (final item in items) {
       final orderId = int.tryParse(item['order_id'].toString());
       if (orderId != null) {
         locallyCompleted.add(orderId);
+        final payload =
+            jsonDecode(item['payload']! as String) as Map<String, dynamic>;
+        final uploadUrl = payload['robotEvidenceUploadUrl']?.toString();
+        final reason = item['reason']?.toString();
         if (summary == null) {
-          final reason = item['reason']?.toString();
-          summary = item['state'] == 'rejected'
+          summary = reason == 'robot_evidence_files_required'
+              ? payload['robotEvidenceEmailStatus'] == 'sent'
+                    ? 'Link enviado à empresa; aguardando os arquivos do robô.'
+                    : 'Aguardando arquivos do robô; o envio do link à empresa está pendente.'
+              : item['state'] == 'rejected'
               ? 'Rejeitado pela API: ${_syncReasonLabel(reason)}'
               : reason == null || reason.isEmpty
               ? 'Aguardando sincronização.'
               : 'Falha na última tentativa: ${_syncReasonLabel(reason)}';
+          if (uploadUrl != null && uploadUrl.isNotEmpty) {
+            summaryRobotLink = uploadUrl;
+          }
         }
-        final payload =
-            jsonDecode(item['payload']! as String) as Map<String, dynamic>;
-        final uploadUrl = payload['robotEvidenceUploadUrl']?.toString();
         final robotWasUsed =
             payload['serviceType'] == 'duct' &&
             (payload['checklistAnswers'] as List? ?? const [])
@@ -271,6 +280,7 @@ class _ServicesPageState extends State<ServicesPage>
       setState(() {
         _queuedCount = count;
         _queuedSummary = summary;
+        _queuedRobotUploadUrl = summaryRobotLink;
         _locallyCompletedOrderIds = locallyCompleted;
         _queuedStatusByOrder = statuses;
         _queuedRobotLinkByOrder = robotLinks;
@@ -409,6 +419,15 @@ class _ServicesPageState extends State<ServicesPage>
                     : _routeSavedAt == null
                     ? null
                     : Text('Atualizada em ${_routeSavedAt!.toLocal()}'),
+                trailing: _queuedRobotUploadUrl == null
+                    ? null
+                    : IconButton(
+                        tooltip: 'Copiar link para a empresa',
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: _queuedRobotUploadUrl!),
+                        ),
+                        icon: const Icon(Icons.copy_outlined),
+                      ),
               ),
             ),
           if (_demo) ...[const _DemoNotice(), const SizedBox(height: 20)],
@@ -875,7 +894,8 @@ String _syncReasonLabel(String? reason) => switch (reason) {
   'signature_required' => 'falta assinatura ou justificativa do responsável',
   'order_not_found_or_not_yours' =>
     'ordem não encontrada para a equipe deste técnico',
-  'robot_evidence_files_required' => 'faltam arquivos do robô',
+  'robot_evidence_files_required' =>
+    'aguardando a empresa enviar os arquivos do robô pelo link',
   null || '' => 'motivo não informado',
   _ => reason ?? 'motivo não informado',
 };
