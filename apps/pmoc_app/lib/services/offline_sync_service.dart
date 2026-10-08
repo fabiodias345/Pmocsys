@@ -71,8 +71,13 @@ class OfflineSyncService {
               );
               break;
           }
-        } catch (_) {
-          await store.updateOutbox(session, executionId, 'pending');
+        } catch (error) {
+          await store.updateOutbox(
+            session,
+            executionId,
+            'pending',
+            reason: error.toString(),
+          );
           break;
         }
       }

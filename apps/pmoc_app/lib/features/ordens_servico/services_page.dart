@@ -103,6 +103,7 @@ class _ServicesPageState extends State<ServicesPage>
   bool _demo = false;
   bool _loading = true;
   bool _requestInFlight = false;
+  bool _reloadAfterCurrentRequest = false;
   String? _error;
   DayRoute? _route;
   DateTime? _routeSavedAt;
@@ -154,6 +155,7 @@ class _ServicesPageState extends State<ServicesPage>
         session: widget.session,
       ).syncPending();
       await _refreshOutboxSummary();
+      await _load(showLoading: false);
     } catch (_) {
       // Uma falha local também não pode bloquear a visualização da rota.
     }
@@ -190,7 +192,9 @@ class _ServicesPageState extends State<ServicesPage>
             ? 'Rejeitado: ${item['reason'] ?? 'corrigir dados'}'
             : robotWasUsed
             ? 'Link do robô será criado e enviado quando houver internet.'
-            : 'Na fila para sincronizar';
+            : item['reason'] == null
+            ? 'Na fila para sincronizar'
+            : 'Aguardando sincronização: ${item['reason']}';
       }
     }
     if (mounted) {
@@ -210,7 +214,10 @@ class _ServicesPageState extends State<ServicesPage>
       });
       return;
     }
-    if (_requestInFlight) return;
+    if (_requestInFlight) {
+      _reloadAfterCurrentRequest = true;
+      return;
+    }
     _requestInFlight = true;
     final offline = OfflineStore.instance;
     if (showLoading) {
@@ -256,6 +263,10 @@ class _ServicesPageState extends State<ServicesPage>
       }
     } finally {
       _requestInFlight = false;
+      if (_reloadAfterCurrentRequest && mounted) {
+        _reloadAfterCurrentRequest = false;
+        unawaited(_load(showLoading: false));
+      }
     }
   }
 
