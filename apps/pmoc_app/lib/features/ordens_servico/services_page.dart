@@ -108,9 +108,11 @@ class _ServicesPageState extends State<ServicesPage>
   DayRoute? _route;
   DateTime? _routeSavedAt;
   int _queuedCount = 0;
+  Set<int> _locallyCompletedOrderIds = {};
   Map<int, String> _queuedStatusByOrder = {};
   Map<int, String> _queuedRobotLinkByOrder = {};
   Timer? _refreshTimer;
+  Timer? _syncRetryTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   @override
@@ -122,7 +124,15 @@ class _ServicesPageState extends State<ServicesPage>
     _load();
     if (!_demo) {
       _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
-        (_) => _syncPending(),
+        (results) {
+          if (results.any((result) => result != ConnectivityResult.none)) {
+            _syncPending();
+          }
+        },
+      );
+      _syncRetryTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => _retryPendingSync(),
       );
     }
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -134,6 +144,7 @@ class _ServicesPageState extends State<ServicesPage>
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _syncRetryTimer?.cancel();
     _connectivitySubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -150,14 +161,29 @@ class _ServicesPageState extends State<ServicesPage>
   Future<void> _syncPending() async {
     if (_demo) return;
     try {
+      final store = OfflineStore.instance;
+      final pendingBefore = (await store.pending(widget.session)).length;
       await OfflineSyncService(
         api: widget.api,
         session: widget.session,
       ).syncPending();
       await _refreshOutboxSummary();
-      await _load(showLoading: false);
+      final pendingAfter = (await store.pending(widget.session)).length;
+      if (pendingAfter < pendingBefore) await _load(showLoading: false);
     } catch (_) {
       // Uma falha local também não pode bloquear a visualização da rota.
+    }
+  }
+
+  Future<void> _retryPendingSync() async {
+    try {
+      if ((await OfflineStore.instance.pending(widget.session)).isEmpty) return;
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.any((result) => result != ConnectivityResult.none)) {
+        await _syncPending();
+      }
+    } catch (_) {
+      // A próxima tentativa periódica repete a sincronização.
     }
   }
 
@@ -167,9 +193,11 @@ class _ServicesPageState extends State<ServicesPage>
     final items = await store.outbox(widget.session);
     final statuses = <int, String>{};
     final robotLinks = <int, String>{};
+    final locallyCompleted = <int>{};
     for (final item in items) {
       final orderId = int.tryParse(item['order_id'].toString());
       if (orderId != null) {
+        locallyCompleted.add(orderId);
         final payload =
             jsonDecode(item['payload']! as String) as Map<String, dynamic>;
         final uploadUrl = payload['robotEvidenceUploadUrl']?.toString();
@@ -200,6 +228,7 @@ class _ServicesPageState extends State<ServicesPage>
     if (mounted) {
       setState(() {
         _queuedCount = count;
+        _locallyCompletedOrderIds = locallyCompleted;
         _queuedStatusByOrder = statuses;
         _queuedRobotLinkByOrder = robotLinks;
       });
@@ -357,6 +386,7 @@ class _ServicesPageState extends State<ServicesPage>
   List<Widget> _realOrders(BuildContext context) {
     final orders = sortRouteOrders(
       (_route?.orders ?? const <RouteOrder>[])
+          .where((order) => !_locallyCompletedOrderIds.contains(order.id))
           .where(
             (order) =>
                 widget.serviceTypeFilter == null ||
@@ -434,7 +464,9 @@ class _ServicesPageState extends State<ServicesPage>
     );
     if (!context.mounted || scannedQr == null) return;
     final order = findRouteOrderByQr(
-      _route?.orders ?? const <RouteOrder>[],
+      (_route?.orders ?? const <RouteOrder>[]).where(
+        (item) => !_locallyCompletedOrderIds.contains(item.id),
+      ),
       scannedQr,
     );
     if (order == null) {
