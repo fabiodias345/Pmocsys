@@ -109,6 +109,7 @@ class _ServicesPageState extends State<ServicesPage>
   DayRoute? _route;
   DateTime? _routeSavedAt;
   int _queuedCount = 0;
+  String? _queuedSummary;
   Set<int> _locallyCompletedOrderIds = {};
   Map<int, String> _queuedStatusByOrder = {};
   Map<int, String> _queuedRobotLinkByOrder = {};
@@ -200,9 +201,12 @@ class _ServicesPageState extends State<ServicesPage>
         message = 'Sincronização concluída; rota atualizada.';
       } else {
         final reason = items.first['reason']?.toString();
+        final state = items.first['state']?.toString();
         message = reason == null || reason.isEmpty
             ? 'Ainda há serviço aguardando sincronização.'
-            : 'Sincronização pendente: $reason';
+            : state == 'rejected'
+            ? 'Serviço rejeitado pela API: ${_syncReasonLabel(reason)}'
+            : 'Falha na sincronização: ${_syncReasonLabel(reason)}';
       }
     } catch (error) {
       message = 'Falha ao sincronizar: $error';
@@ -223,10 +227,19 @@ class _ServicesPageState extends State<ServicesPage>
     final statuses = <int, String>{};
     final robotLinks = <int, String>{};
     final locallyCompleted = <int>{};
+    String? summary;
     for (final item in items) {
       final orderId = int.tryParse(item['order_id'].toString());
       if (orderId != null) {
         locallyCompleted.add(orderId);
+        if (summary == null) {
+          final reason = item['reason']?.toString();
+          summary = item['state'] == 'rejected'
+              ? 'Rejeitado pela API: ${_syncReasonLabel(reason)}'
+              : reason == null || reason.isEmpty
+              ? 'Aguardando sincronização.'
+              : 'Falha na última tentativa: ${_syncReasonLabel(reason)}';
+        }
         final payload =
             jsonDecode(item['payload']! as String) as Map<String, dynamic>;
         final uploadUrl = payload['robotEvidenceUploadUrl']?.toString();
@@ -257,6 +270,7 @@ class _ServicesPageState extends State<ServicesPage>
     if (mounted) {
       setState(() {
         _queuedCount = count;
+        _queuedSummary = summary;
         _locallyCompletedOrderIds = locallyCompleted;
         _queuedStatusByOrder = statuses;
         _queuedRobotLinkByOrder = robotLinks;
@@ -387,10 +401,12 @@ class _ServicesPageState extends State<ServicesPage>
                 ),
                 title: Text(
                   _queuedCount > 0
-                      ? '$_queuedCount serviço(s) aguardando sincronização'
+                      ? '$_queuedCount serviço(s) salvo(s) neste aparelho'
                       : 'Rota salva neste aparelho',
                 ),
-                subtitle: _routeSavedAt == null
+                subtitle: _queuedCount > 0
+                    ? Text(_queuedSummary ?? 'Aguardando sincronização.')
+                    : _routeSavedAt == null
                     ? null
                     : Text('Atualizada em ${_routeSavedAt!.toLocal()}'),
               ),
@@ -852,6 +868,17 @@ String _orderStatusLabel(String status) {
     _ => status,
   };
 }
+
+String _syncReasonLabel(String? reason) => switch (reason) {
+  'checklist_required' => 'checklist incompleto',
+  'photos_required' => 'faltam fotos obrigatórias',
+  'signature_required' => 'falta assinatura ou justificativa do responsável',
+  'order_not_found_or_not_yours' =>
+    'ordem não encontrada para a equipe deste técnico',
+  'robot_evidence_files_required' => 'faltam arquivos do robô',
+  null || '' => 'motivo não informado',
+  _ => reason ?? 'motivo não informado',
+};
 
 class _DemoNotice extends StatelessWidget {
   const _DemoNotice();
