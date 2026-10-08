@@ -23,7 +23,7 @@ const {
   toDayKey,
 } = require('./planner');
 const { weatherForCompany } = require('./weather');
-const { routeUnassignedOperationalOrders } = require('./service-order-routing');
+const { routeUnassignedOperationalOrders, rebalanceAutomaticallyRoutedCorrectives, HU_CORRECTIVE_TYPES } = require('./service-order-routing');
 
 const TEAM_ROLE_LABELS = {
   general: 'Limpeza + higienização',
@@ -33,11 +33,12 @@ const TEAM_ROLE_LABELS = {
 };
 
 const DAILY_OPERATION_MODES = new Set(['auto', 'filter', 'hygienization', 'corrective', 'support_hu', 'support_aehu', 'disabled']);
+const MANUAL_AGENDA_NOTE = '[Plano manual da agenda]';
 
 function allowedServiceTypes(role) {
   if (role === 'filter') return ['filter_cleaning'];
   if (role === 'hygienization') return ['hygienization', 'condenser_cleaning'];
-  if (role === 'corrective') return ['hygienization'];
+  if (role === 'corrective') return [];
   return ['filter_cleaning', 'hygienization', 'condenser_cleaning'];
 }
 
@@ -92,11 +93,10 @@ function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstabl
   const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
   const filter = huTeams.find((team) => team.role === 'filter');
   const hygiene = huTeams.find((team) => team.role === 'hygienization');
-  const corrective = huTeams.find((team) => team.role === 'corrective');
   const assignments = [];
   if (filter) assignments.push({ teamId: filter.id, serviceType: 'filter_cleaning', quantity: filter.filterCleaning });
+  if (filter?.monthlyServiceTypes?.includes('hygienization')) assignments.push({ teamId: filter.id, serviceType: 'hygienization', quantity: filter.hygienization });
   if (hygiene) assignments.push({ teamId: hygiene.id, serviceType: 'hygienization', quantity: hygiene.hygienization });
-  if (corrective && !correctiveBusyEstablishments.has(String(huEstablishmentId))) assignments.push({ teamId: corrective.id, serviceType: 'hygienization', quantity: corrective.hygienization });
   teams
     .filter((team) => team.active !== false && team.role === 'general' && String(teamEstablishmentId(team)) !== String(huEstablishmentId))
     .forEach((team) => assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: team.hygienization }));
@@ -109,11 +109,7 @@ function manualDailyAssignments(teams, entries, correctiveBusyEstablishments = n
     const entry = modes.get(String(team.id)) || {};
     const mode = entry.mode;
     if (!team.active || mode === 'disabled') return [];
-    if (mode === 'corrective') {
-      return team.role === 'corrective' && !correctiveBusyEstablishments.has(String(teamEstablishmentId(team)))
-        ? [{ teamId: team.id, serviceType: 'hygienization', quantity: 5 }]
-        : [];
-    }
+    if (mode === 'corrective') return [];
     if (mode === 'filter') return [{ teamId: team.id, serviceType: 'filter_cleaning', quantity: 30 }];
     if (mode === 'hygienization') {
       const preventiveStage = ['evaporator', 'condenser', 'both'].includes(entry.preventiveStage) ? entry.preventiveStage : null;
@@ -163,8 +159,8 @@ async function openCorrectiveEstablishments(companyId) {
     FROM service_orders o
     LEFT JOIN units u ON u.id = o.unit_id
     LEFT JOIN clients c ON c.id = u.client_id
-    WHERE o.status IN ('planned', 'scheduled', 'in_progress')
-      AND (c.company_id = $1 OR o.establishment_id IN (SELECT id FROM establishments WHERE company_id = $1))`, [companyId]);
+    WHERE o.service_type = ANY($2::text[]) AND o.status IN ('planned', 'scheduled', 'in_progress')
+      AND (c.company_id = $1 OR o.establishment_id IN (SELECT id FROM establishments WHERE company_id = $1))`, [companyId, HU_CORRECTIVE_TYPES]);
   return new Set(result.rows.map((row) => String(row.establishment_id)));
 }
 
@@ -201,9 +197,85 @@ async function loadState(client, companyId, referenceDate, establishmentId = nul
     ) history
     ORDER BY equipment_id, service_type, completed_at DESC`, [companyId, referenceDate])).rows;
   for (const row of completed) lastCompleted.set(`${row.service_type}:${row.equipment_id}`, toDayKey(row.completed_at));
-  const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')${scope}`, params)).rows;
+  const manualNoteParam = scope ? '$3' : '$2';
+  const open = (await client.query(`SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType", ag.team_id AS "teamId", ag.status, ag.notes LIKE '%' || ${manualNoteParam} || '%' AS manual, COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor" FROM agenda_services ag JOIN equipment eq ON eq.id = ag.equipment_id JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')${scope}`, [...params, MANUAL_AGENDA_NOTE])).rows;
   const firstImplementation = !(await client.query('SELECT 1 FROM preventive_cycles WHERE company_id = $1 LIMIT 1', [companyId])).rows.length;
-  return { companyId, estCode, teams, equipment, lastCompleted, open, firstImplementation };
+  const state = { companyId, estCode, teams, equipment, lastCompleted, open, firstImplementation };
+  applyMonthlyTeamCapabilities(state, referenceDate);
+  return state;
+}
+
+function applyMonthlyTeamCapabilities(state, date) {
+  const huId = [...state.estCode.entries()].find(([, code]) => String(code).toUpperCase() === 'HU')?.[0];
+  const huEquipment = state.equipment.filter((item) => String(item.establishmentId) === String(huId));
+  const month = monthOfDate(date);
+  const [year, monthNumber] = month.split('-').map(Number);
+  const monthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  const completedThisMonth = (type) => new Set([...state.lastCompleted]
+    .filter(([key, completedAt]) => key.startsWith(`${type}:`) && monthOfDate(completedAt) === month)
+    .map(([key]) => key.slice(type.length + 1)));
+  const completedFilters = completedThisMonth('filter_cleaning');
+  const completedHygiene = completedThisMonth('hygienization');
+  const completedCondenser = completedThisMonth('condenser_cleaning');
+  const openFor = (type) => state.open.filter((row) => row.serviceType === type && String(row.establishmentId) === String(huId));
+  const openHygiene = openFor('hygienization');
+  const openCondenser = openFor('condenser_cleaning');
+  const openInMonth = (type) => openFor(type).filter((row) => monthOfDate(row.scheduledFor) === month);
+  const hygieneCovered = new Set([...completedHygiene, ...openInMonth('hygienization').map((row) => String(row.equipmentId))]);
+  const pendingFilters = dayFilterCandidates(huEquipment, state.lastCompleted, monthEnd, new Set(), hygieneCovered)
+    .filter((item) => !completedFilters.has(String(item.equipmentId)));
+  const pendingHygiene = monthHygieneCandidates(huEquipment, state.lastCompleted, monthEnd, hygieneCovered);
+  const pendingCondenser = condenserCandidates(huEquipment, state.lastCompleted, monthEnd, new Set(), { firstImplementation: state.firstImplementation })
+    .filter((item) => !completedCondenser.has(String(item.equipmentId)));
+  const openPreventivesDue = [...openHygiene, ...openCondenser].some((row) => row.scheduledFor <= monthEnd);
+  const filtersComplete = pendingFilters.length === 0 && openInMonth('filter_cleaning').length === 0;
+  const preventivesComplete = pendingHygiene.length === 0 && pendingCondenser.length === 0 && !openPreventivesDue;
+  for (const team of state.teams) {
+    if (String(team.establishmentId) !== String(huId)) continue;
+    if (team.role === 'filter') {
+      team.monthlyServiceTypes = ['filter_cleaning'];
+      if (filtersComplete) team.monthlyServiceTypes.push('hygienization', 'condenser_cleaning');
+      team.canSupportCorrectives = filtersComplete && preventivesComplete;
+    } else if (team.role === 'hygienization') {
+      team.canSupportCorrectives = preventivesComplete;
+    }
+  }
+}
+
+async function correctiveSupportTeamIds({ companyId, establishmentId, date }) {
+  const client = await pool.connect();
+  try {
+    const state = await loadState(client, companyId, date, establishmentId);
+    applyDailyOperations(state, await loadDailyOperations(client, companyId, date));
+    return state.teams.filter((team) => ['filter', 'hygienization'].includes(team.role) && String(team.establishmentId) === String(establishmentId) &&
+      (!team.dailyOperation || team.dailyOperation.mode === 'auto') && team.canSupportCorrectives).map((team) => Number(team.id));
+  } finally {
+    client.release();
+  }
+}
+
+async function assignManualCorrectiveOrders(client, state, date, entries) {
+  const requested = new Map((entries || []).filter((entry) => entry.mode === 'corrective').map((entry) => [String(entry.teamId), true]));
+  const teamsByEstablishment = new Map();
+  for (const team of state.teams) {
+    if (!team.active || !requested.has(String(team.id))) continue;
+    const key = String(team.establishmentId);
+    if (!teamsByEstablishment.has(key)) teamsByEstablishment.set(key, []);
+    teamsByEstablishment.get(key).push({ ...team, manualLoad: 0 });
+  }
+  const orders = (await client.query(`SELECT o.id, o.quantity, COALESCE(o.establishment_id, u.establishment_id) AS "establishmentId"
+    FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id
+    WHERE (c.company_id = $1 OR o.establishment_id IN (SELECT id FROM establishments WHERE company_id = $1))
+      AND o.service_type = ANY($2::text[]) AND COALESCE(o.scheduled_for, o.request_date) <= $3
+      AND o.status IN ('planned', 'scheduled') ORDER BY CASE o.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, o.id`, [state.companyId, HU_CORRECTIVE_TYPES, date])).rows;
+  for (const order of orders) {
+    const teams = teamsByEstablishment.get(String(order.establishmentId));
+    if (!teams?.length) continue;
+    teams.sort((a, b) => a.manualLoad - b.manualLoad || Number(a.id) - Number(b.id));
+    const team = teams[0];
+    await client.query('UPDATE service_orders SET team_id=$2, team_name=$3, scheduled_for=$4, team_assignment_source=\'manual\' WHERE id=$1', [order.id, team.id, team.name, date]);
+    team.manualLoad += Math.max(1, Number(order.quantity) || 1) * 60;
+  }
 }
 
 // Conjuntos derivados do estado aberto/concluído usados pelas regras do mês.
@@ -299,21 +371,25 @@ async function listNonWorkingDays({ companyId, from, to }) {
 // (desativada ou redirecionada): ordens cuja equipe não pode executar o tipo na
 // data são absorvidas por equipes ativas capazes (capacidade restante) ou
 // roladas para o próximo dia útil — sem duplicar e sem perder serviço.
-// Uma equipe mantém a ordem no dia? Em 'auto' ela preserva o que já tem
-// (inclusive higienização de backup nas equipes de filtro — fim do mês). O
-// override do admin ('filter'/'hygienization'/'disabled') restringe; corretiva
-// só mantém higienização quando não há corretiva aberta no hospital.
+// Em automático, cada equipe mantém somente os serviços do seu papel.
 function canKeepOrder(team, order, modes, correctiveBusy) {
   const operation = team.dailyOperation || (modes[String(team.id)] ? { mode: modes[String(team.id)] } : null);
   const mode = operation?.mode || 'auto';
   if (mode === 'disabled') return false;
   if (order.establishmentId && String(teamEstablishmentId(team)) !== String(order.establishmentId)) return false;
+  if (order.manual && !team.manualOverride) return true;
   return dayServiceTypes(team, operation, correctiveBusy).includes(order.serviceType);
 }
 
 async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, excludedKeys) {
   const teamById = new Map(state.teams.map((team) => [String(team.id), team]));
-  const dayOrders = state.open.filter((row) => row.scheduledFor === date && row.teamId != null).sort((a, b) => a.id - b.id);
+  const dayOrders = state.open.filter((row) => row.scheduledFor === date && row.teamId != null).sort((a, b) => {
+    const isKept = (row) => {
+      const team = teamById.get(String(row.teamId));
+      return ['in_progress', 'partially_completed'].includes(row.status) || Boolean(team && canKeepOrder(team, row, modes, correctiveBusy));
+    };
+    return Number(isKept(b)) - Number(isKept(a)) || a.id - b.id;
+  });
   if (!dayOrders.length) return;
   const activeByEst = new Map();
   for (const team of state.teams) {
@@ -328,6 +404,10 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
   for (const order of dayOrders) {
     const current = teamById.get(String(order.teamId));
     const minutes = orderMinutes(order);
+    if (['in_progress', 'partially_completed'].includes(order.status)) {
+      usedMinutes.set(String(order.teamId), (usedMinutes.get(String(order.teamId)) || 0) + minutes);
+      continue;
+    }
     if (current && current.active && canKeepOrder(current, order, modes, correctiveBusy)) {
       usedMinutes.set(String(order.teamId), (usedMinutes.get(String(order.teamId)) || 0) + minutes);
       continue;
@@ -348,6 +428,25 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
       await client.query('UPDATE agenda_services SET scheduled_for = $1 WHERE id = $2', [nextDay, order.id]);
       order.scheduledFor = nextDay;
     }
+  }
+}
+
+async function rebalanceCorrectiveDayTasks({ companyId, date, establishmentId = null }) {
+  const correctiveBusy = await openCorrectiveEstablishments(companyId);
+  if (!correctiveBusy.size) return;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const state = await loadState(client, companyId, date, establishmentId);
+    applyDailyOperations(state, await loadDailyOperations(client, companyId, date));
+    const excludedKeys = await blockedDayKeys(client, companyId, date);
+    await rebalanceDayOrders(client, state, date, {}, correctiveBusy, excludedKeys);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -385,7 +484,7 @@ async function scheduleDailyHygiene(client, { state, context, date, correctiveBu
   return { created: assigned, unassigned, overflowByEstablishment: new Map() };
 }
 
-async function scheduleTeamAssignments(client, { state, date, assignments, respectCapacity = true }) {
+async function scheduleTeamAssignments(client, { state, date, assignments, respectCapacity = true, manual = false }) {
   const created = [];
   const unassigned = [];
   let context = buildContext(state, date);
@@ -407,9 +506,9 @@ async function scheduleTeamAssignments(client, { state, date, assignments, respe
         ? await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: assignment.serviceType === 'condenser_cleaning' || state.firstImplementation })
         : null;
       const preventiveStage = assignment.serviceType === 'hygienization' ? 'evaporator' : assignment.serviceType === 'condenser_cleaning' ? 'condenser' : null;
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage)
-        VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7), cycleId, preventiveStage]);
-      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date, preventiveStage: assignment.preventiveStage };
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage, notes)
+        VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7), cycleId, preventiveStage, manual ? MANUAL_AGENDA_NOTE : null]);
+      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date, preventiveStage: assignment.preventiveStage, manual };
       created.push(order);
       state.open.push(order);
     }
@@ -435,28 +534,11 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
       const allowed = dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy);
       return { id: team.id, perDay: dailyServiceCapacity(team, 'hygienization'), blockedDays: allowed.includes('hygienization') ? null : new Set([date]) };
     };
-    const mapBackupTeam = (team) => {
-      // Equipe de filtro (1-2) entra no backup de higienização nos últimos dias
-      // úteis do mês; só fica bloqueada na data se o admin desativou/redirecionou
-      // (modos da seção 9). Em 'auto' ela pode receber higienização do excedente.
-      const mode = team.dailyOperation?.mode || modes[String(team.id)] || 'auto';
-      const canHygienize = mode !== 'disabled' && mode !== 'filter';
-      return { id: team.id, perDay: dailyServiceCapacity(team, 'hygienization'), blockedDays: canHygienize ? null : new Set([date]) };
-    };
     candidatesByEstablishment.set(estId, monthHygieneCandidates(estEquipment, state.lastCompleted, date, ignored));
-    // Dois níveis (seção 3 das regras): primary = equipes de higienização;
-    // backup = equipes de filtro, que recebem o excedente apenas nos últimos
-    // dias úteis do mês (quando a fase de filtro terminou).
     teamsByEstablishment.set(estId, {
       primary: eligible.map(mapTeam),
-      backup: state.teams.filter((team) => String(teamEstablishmentId(team)) === estId && team.active && team.role === 'filter').map(mapBackupTeam),
+      backup: [],
     });
-    const filtersFinished = estEquipment.length > 0 && estEquipment.every((item) => context.filterCoveredThisMonth.has(String(item.id)));
-    if (filtersFinished) {
-      const allocation = teamsByEstablishment.get(estId);
-      allocation.primary.push(...allocation.backup);
-      allocation.backup = [];
-    }
     const existing = new Map();
     for (const row of state.open) {
       if (row.serviceType === 'hygienization' && row.teamId && monthOfDate(row.scheduledFor) === monthOfDate(date)) {
@@ -563,14 +645,30 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     await client.query('BEGIN');
     const excludedKeys = await blockedDayKeys(client, companyId, date);
     if (excludedKeys.has(date)) throw Object.assign(new Error('date_not_available'), { status: 400 });
+    if (scheduleMode === 'automatic') {
+      await client.query(`UPDATE agenda_services SET notes = NULLIF(BTRIM(REPLACE(notes, $2, '')), '')
+        WHERE scheduled_for = $1 AND notes LIKE '%' || $2 || '%' AND status NOT IN ('in_progress', 'partially_completed')`, [date, MANUAL_AGENDA_NOTE]);
+    }
     const state = await loadState(client, companyId, date, establishmentId);
     const correctiveBusy = await openCorrectiveEstablishments(companyId);
     if (scheduleMode === 'automatic' || scheduleMode === 'manual') {
+      applyDailyOperations(state, await loadDailyOperations(client, companyId, date));
+      if (scheduleMode === 'manual') {
+        const manualByTeam = new Map(manualAssignments.map((entry) => [String(entry.teamId), entry]));
+        for (const team of state.teams) {
+          const entry = manualByTeam.get(String(team.id));
+          team.manualOverride = true;
+          team.dailyOperation = { mode: entry?.mode || 'disabled', serviceTypes: [] };
+          team.operatingEstablishmentId = team.establishmentId;
+        }
+      }
+      await rebalanceDayOrders(client, state, date, modes, correctiveBusy, excludedKeys);
       const huEstablishmentId = [...state.estCode.entries()].find(([, code]) => String(code).toUpperCase() === 'HU')?.[0];
       const assignments = scheduleMode === 'automatic'
         ? automaticDailyAssignments(state.teams, correctiveBusy, huEstablishmentId)
         : manualDailyAssignments(state.teams, manualAssignments, correctiveBusy);
-      const scheduled = await scheduleTeamAssignments(client, { state, date, assignments, respectCapacity: scheduleMode !== 'automatic' });
+      const scheduled = await scheduleTeamAssignments(client, { state, date, assignments, respectCapacity: scheduleMode !== 'automatic', manual: scheduleMode === 'manual' });
+      if (scheduleMode === 'manual') await assignManualCorrectiveOrders(client, state, date, manualAssignments);
       const pairedEquipmentIds = preventivePairEquipmentIds([...state.open, ...scheduled.created]);
       if (pairedEquipmentIds.size) {
         const context = buildContext(state, date);
@@ -586,6 +684,11 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
           equipmentIds: pairedEquipmentIds,
           respectCapacity: scheduleMode !== 'automatic',
         });
+      }
+      if (scheduleMode === 'manual') {
+        const selectedTeamIds = state.teams.filter((team) => team.active).map((team) => Number(team.id));
+        if (selectedTeamIds.length) await client.query(`UPDATE agenda_services SET notes = CASE WHEN notes LIKE '%' || $3 || '%' THEN notes ELSE concat_ws(' ', NULLIF(notes, ''), $3) END
+          WHERE scheduled_for = $1 AND team_id = ANY($2::bigint[]) AND status IN ('planned', 'released', 'scheduled', 'pending_weather', 'pending_capacity')`, [date, selectedTeamIds, MANUAL_AGENDA_NOTE]);
       }
       await client.query('COMMIT');
       const rows = await listAgendaRows(client, companyId, date, establishmentId);
@@ -686,7 +789,10 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
 }
 
 async function listAgendaRows(client, companyId, date, establishmentId = null) {
-  await routeUnassignedOperationalOrders(companyId);
+  const resolveSupport = (teamEstablishmentId, targetDate) => correctiveSupportTeamIds({ companyId, establishmentId: teamEstablishmentId, date: targetDate });
+  await routeUnassignedOperationalOrders(companyId, date, resolveSupport);
+  await rebalanceAutomaticallyRoutedCorrectives(companyId, date, resolveSupport);
+  await rebalanceCorrectiveDayTasks({ companyId, date, establishmentId });
   const params = establishmentId ? [companyId, date, establishmentId] : [companyId, date];
   const scope = establishmentId ? ' AND COALESCE(eq.establishment_id, u.establishment_id) = $3' : '';
   const correctiveScope = establishmentId ? ' AND COALESCE(o.establishment_id, u.establishment_id) = $3' : '';
@@ -697,13 +803,16 @@ async function listAgendaRows(client, companyId, date, establishmentId = null) {
     const byId = new Map(meta.rows.map((row) => [String(row.id), row]));
     result.rows.forEach((row) => Object.assign(row, byId.get(String(row.id)) || {}));
   }
-  const corrective = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain') AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
+  const corrective = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type IN ('corrective', 'exhaust', 'pressure', 'air_quality', 'air_curtain') AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
   const movement = await client.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE COALESCE(e.company_id, c.company_id) = $1 AND o.service_type = 'movement' AND COALESCE(o.scheduled_for, o.request_date) <= $2${correctiveScope} AND o.status IN ('planned', 'scheduled', 'in_progress')`, params);
   return [...result.rows, ...corrective.rows, ...movement.rows].sort((a, b) => String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || Number(a.teamId || 0) - Number(b.teamId || 0));
 }
 
 async function listAgenda({ companyId, date, teamId = null, establishmentId = null }) {
-  await routeUnassignedOperationalOrders(companyId);
+  const resolveSupport = (teamEstablishmentId, targetDate) => correctiveSupportTeamIds({ companyId, establishmentId: teamEstablishmentId, date: targetDate });
+  await routeUnassignedOperationalOrders(companyId, date, resolveSupport);
+  await rebalanceAutomaticallyRoutedCorrectives(companyId, date, resolveSupport);
+  await rebalanceCorrectiveDayTasks({ companyId, date, establishmentId });
   const params = [companyId, date];
   const clauses = [`c.company_id = $1`, `ag.scheduled_for <= $2`, `ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`];
   if (teamId) { params.push(teamId); clauses.push(`ag.team_id = $${params.length}`); }
@@ -716,7 +825,7 @@ async function listAgenda({ companyId, date, teamId = null, establishmentId = nu
     result.rows.forEach((row) => Object.assign(row, byId.get(String(row.id)) || {}));
   }
   const correctiveParams = [companyId, date];
-  const correctiveClauses = [`COALESCE(e.company_id, c.company_id) = $1`, `o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain')`, `COALESCE(o.scheduled_for, o.request_date) <= $2`, `o.status IN ('planned', 'scheduled', 'in_progress')`];
+  const correctiveClauses = [`COALESCE(e.company_id, c.company_id) = $1`, `o.service_type IN ('corrective', 'exhaust', 'pressure', 'air_quality', 'air_curtain')`, `COALESCE(o.scheduled_for, o.request_date) <= $2`, `o.status IN ('planned', 'scheduled', 'in_progress')`];
   if (teamId) { correctiveParams.push(teamId); correctiveClauses.push(`o.team_id = $${correctiveParams.length}`); }
   else if (establishmentId) { correctiveParams.push(establishmentId); correctiveClauses.push(`COALESCE(o.establishment_id, u.establishment_id) = $${correctiveParams.length}`); }
   const corrective = await pool.query(`SELECT o.id, NULL::bigint AS "equipmentId", o.team_id AS "teamId", o.service_type AS "serviceType", o.status, NULL::text AS "weatherReason", to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor", o.completed_at AS "completedAt", o.request_number AS fuel, NULL::text AS sector, o.execution_location AS location, CASE o.priority WHEN 'urgent' THEN 'ALTA' WHEN 'high' THEN 'MEDIA' ELSE 'BAIXA' END AS criticality, t.name AS "teamName", COALESCE(e.code, ue.code) AS "establishmentCode" FROM service_orders o LEFT JOIN teams t ON t.id = o.team_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN clients c ON c.id = u.client_id WHERE ${correctiveClauses.join(' AND ')}`, correctiveParams);
@@ -727,7 +836,7 @@ async function listAgenda({ companyId, date, teamId = null, establishmentId = nu
 async function completeOrder({ companyId, orderId, teamId }) {
   const serviceOrder = await pool.query(`UPDATE service_orders o
     SET status = 'completed', started_at = COALESCE(o.started_at, now()), completed_at = now()
-    WHERE o.id = $1 AND o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain', 'movement')
+    WHERE o.id = $1 AND o.service_type IN ('corrective', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
       AND o.status IN ('planned', 'scheduled', 'in_progress')
       AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id = o.establishment_id AND e.company_id = $2)
         OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id = u.client_id WHERE u.id = o.unit_id AND c.company_id = $2))
@@ -742,7 +851,7 @@ async function completeOrder({ companyId, orderId, teamId }) {
 // Remove uma ordem de agenda ainda não executada (admin ou a própria equipe).
 async function removeAgendaService({ companyId, orderId, teamId }) {
   const corrective = await pool.query(`DELETE FROM service_orders o
-      WHERE o.id=$1 AND o.service_type IN ('corrective', 'exhaust', 'air_quality', 'air_curtain', 'movement') AND o.status IN ('planned','scheduled','in_progress')
+      WHERE o.id=$1 AND o.service_type IN ('corrective', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement') AND o.status IN ('planned','scheduled','in_progress')
       AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id=o.establishment_id AND e.company_id=$2)
         OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=o.unit_id AND c.company_id=$2))
       AND ($3::bigint IS NULL OR o.team_id=$3) RETURNING o.id`, [orderId, companyId, teamId]);
@@ -797,4 +906,4 @@ async function maybeCreateHeAlert(client, { state, date, companyId, overflowByEs
   return { id: created.rows[0].id, ...JSON.parse(payload), status: 'open' };
 }
 
-module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds, manualPreventiveServices, condenserTeamForPair };
+module.exports = { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, openCorrectiveEstablishments, correctiveSupportTeamIds, allowedServiceTypes, TEAM_ROLE_LABELS, blockedDayKeys, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES, automaticDailyAssignments, manualDailyAssignments, preventivePairEquipmentIds, condenserIgnoredEquipmentIds, manualPreventiveServices, condenserTeamForPair, rebalanceCorrectiveDayTasks };

@@ -200,3 +200,13 @@ body:has(.app-sidebar) { min-height: 100vh; background: #f2f7f5; color: var(--sh
 .app-sidebar .nav-group[data-group="operation"] { color: #5bd8d0; }
 .app-sidebar .nav-group[data-group="management"] { color: #c5ed43; }
 .app-sidebar .nav-group[data-group="configuration"] { color: #ffbd70; }
+body:has(.app-sidebar) .page .page-head .head-actions button,
+body:has(.app-sidebar) .page .page-head .head-actions button.secondary,
+body:has(.app-sidebar) .page .page-head .head-actions button.primary {
+  border: 1px solid #2582d8 !important;
+  background: #55aaff !important;
+  color: #000 !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}
+body:has(.app-sidebar) .page .page-head .head-actions button:hover { background: #3694ed !important; }

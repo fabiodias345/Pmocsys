@@ -177,13 +177,13 @@ INSERT INTO teams (
   company_id, establishment_id, name, capacity_minutes, active, sort,
   role, is_fixed, nr_required
 )
-SELECT 1, e.id, v.name, 480, true, v.sort, 'general', true, false
+SELECT 1, e.id, v.name, 480, true, v.sort, v.role, true, false
 FROM (VALUES
-  ('HU', 'DEMO - HU Equipe 1', 1),
-  ('HU', 'DEMO - HU Equipe 2', 2),
-  ('HU', 'DEMO - HU Equipe 3', 3),
-  ('AEHU', 'DEMO - AEHU Equipe 1', 1)
-) AS v(code, name, sort)
+  ('HU', 'DEMO - HU Equipe 1', 1, 'filter'),
+  ('HU', 'DEMO - HU Equipe 2', 2, 'hygienization'),
+  ('HU', 'DEMO - HU Equipe 3', 3, 'corrective'),
+  ('AEHU', 'DEMO - AEHU Equipe 1', 1, 'general')
+) AS v(code, name, sort, role)
 JOIN establishments e ON e.company_id = 1 AND e.code = v.code
 ON CONFLICT (company_id, name) DO UPDATE SET
   establishment_id = EXCLUDED.establishment_id,

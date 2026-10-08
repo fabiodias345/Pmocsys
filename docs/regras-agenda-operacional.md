@@ -12,10 +12,10 @@ O planejamento utiliza exatamente quatro equipes ativas:
 
 | Equipe | Base | Função principal | Atuação complementar |
 |---|---|---|---|
-| Equipe 1 | HU | Limpeza de filtros | Apoia higienização quando concluir a demanda de filtros |
-| Equipe 2 | HU | Higienização | Mantém prioridade na higienização planejada |
-| Equipe 3 | HU | Manutenção corretiva | Apoia higienização quando não houver corretiva prioritária |
-| Equipe 4 | AEHU | Filtros, higienização e corretiva | Pode apoiar o HU mediante solicitação e escala do administrador |
+| Equipe 1 | HU | Filtros; depois preventivas e apoio corretivo | Só avança após concluir a etapa anterior no mês |
+| Equipe 2 | HU | Manutenção preventiva | Responsável pelas preventivas do HU |
+| Equipe 3 | HU | Corretivas para todos os tipos | Equipe principal de corretivas |
+| Equipe 4 | AEHU | Todos os serviços do AEHU | Regra independente das equipes HU |
 
 Não existe uma quinta equipe na operação.
 
@@ -62,48 +62,39 @@ Dentro de cada grupo, o sistema deve considerar vencimento, criticidade, setor e
 
 ### Equipe 1
 
-- Executa primeiro a limpeza de filtros do HU.
-- Quando a demanda de filtros do período estiver concluída, pode apoiar a higienização.
-- Não deve abandonar filtros vencidos para executar uma atividade complementar.
-- Pode ser remanejada pelo administrador em uma escala excepcional diária.
+- No automático, executa somente limpeza de filtros até concluir a demanda de filtros do HU no mês.
+- Depois de concluir os filtros do mês, pode apoiar as preventivas ainda pendentes.
+- Só depois de concluir filtros e preventivas do mês pode apoiar corretivas da Equipe 3, quando houver carga excedente.
 
 ### Equipe 2
 
-- É a equipe principal de higienização do HU.
-- Recebe as higienizações planejadas conforme capacidade e vencimento.
-- Pode ser remanejada pelo administrador para apoiar corretivas ou outra unidade em um dia específico.
-- A alteração não muda sua função oficial permanente.
+- É responsável pelas preventivas do HU, incluindo higienização, condensadora e dutos.
+- Mantém a prioridade das preventivas enquanto houver demanda pendente; depois que todas as preventivas do mês forem concluídas, também pode apoiar corretivas.
 
 ### Equipe 3
 
-- É especializada em manutenção corretiva.
-- Uma corretiva crítica deve ser enviada para ela e aparecer como prioridade.
-- Enquanto houver corretiva prioritária, a equipe não deve receber higienização comum.
-- Quando não houver corretiva pendente ou prioritária, pode apoiar a higienização.
-- Se a demanda de higienização não couber na capacidade da equipe, o sistema deve redistribuir os serviços compatíveis para outras equipes.
+- É a equipe principal de corretivas do HU para todos os tipos: corretiva, exaustão, pressão, QAI, cortina de ar e movimentação.
+- Corretivas sem equipe indicada são encaminhadas automaticamente para ela.
+- As Equipes 1 e 2 só apoiam corretivas depois que filtros e preventivas do mês estiverem concluídos.
 
 ### Equipe 4
 
-- Tem base no AEHU.
-- Executa filtros, higienização e corretivas do AEHU.
-- Quando houver necessidade, pode ser solicitada para apoiar o HU.
-- O deslocamento temporário deve registrar origem AEHU, destino HU, data, motivo e administrador responsável.
-- A equipe pode retornar ao AEHU no dia seguinte sem alterar seu cadastro oficial.
-
+- É a única equipe do AEHU e atende todos os serviços dessa unidade.
+- A regra de especialização das equipes HU não se aplica a ela.
 ## 6. Corretivas prioritárias
 
 - Ao entrar uma corretiva crítica, ela deve ser priorizada imediatamente.
-- A corretiva deve ser encaminhada para a equipe especializada disponível.
-- Higienizações planejadas para uma equipe ocupada por corretiva não devem ser apagadas: permanecem abertas para redistribuição ou rolagem.
+- A corretiva do HU deve ser encaminhada para a Equipe 3.
+- Preventivas não são apagadas por causa de corretivas: permanecem com a Equipe 2 e, após concluir os filtros do mês, também podem ser atendidas pela Equipe 1.
 - Serviços já iniciados não podem ser transferidos automaticamente.
 - Serviços planejados ou ainda não iniciados podem ser redistribuídos.
-- Quando a corretiva for concluída, a equipe volta a ser elegível para sua atuação complementar na próxima distribuição.
+- A Equipe 3 permanece dedicada às corretivas após concluir cada atendimento.
 
 ## 7. Escala excepcional diária
 
 Somente o administrador pode configurar a atuação excepcional de uma equipe para uma data específica.
 
-Exemplos: Equipe 1 em corretiva no HU; Equipe 2 em corretiva no HU; Equipe 3 apoiando o AEHU; Equipe 4 apoiando o HU.
+Exemplos de exceção: alterar a atividade da Equipe 1 ou 2 exige escala diária explícita do administrador.
 
 A escala diária:
 
@@ -155,10 +146,9 @@ Toda nova O.S. operacional é encaminhada automaticamente pela unidade e pela fu
 
 | Tipo | HU | AEHU |
 |---|---|---|
-| Corretiva | Equipe 3 | Equipe 4 |
-| Duto | Equipe 2; Equipe 3 como apoio | Equipe 4 |
-| Exaustão, Pressão e QAI | Equipe 3; Equipe 2 como apoio | Equipe 4 |
-| Movimentação | Equipe 1; Equipe 2 como apoio | Equipe 4 |
+| Filtros | Equipe 1 | Equipe 4 |
+| Preventivas e dutos | Equipe 2 | Equipe 4 |
+| Corretiva, exaustão, pressão, QAI, cortina de ar e movimentação | Equipe 3 | Equipe 4 |
 
 Entre equipes compatíveis, o sistema escolhe a de menor carga e respeita a capacidade disponível. Corretivas urgentes e de alta prioridade ficam liberadas para envio ao técnico; as demais permanecem pendentes para a triagem normal. Sem equipe compatível ou capacidade, a O.S. fica sem equipe e é sinalizada para redistribuição. Serviços já iniciados não são movidos automaticamente.
 
@@ -254,44 +244,28 @@ Uma máquina não pode receber duas execuções preventivas faturáveis do mesmo
 
 ## 14. Planejamento diário vigente
 
-Esta seção substitui as regras anteriores de configuração excepcional por data.
-Não há configuração de operação do dia, nem geração mensal automática.
-
 ### Automático
 
-- Equipe 1 (HU): até 30 limpezas de filtros no dia.
-- Equipe 2 (HU): até 5 higienizações no dia.
-- Equipe 3 (HU): até 5 higienizações somente quando não existir corretiva aberta no HU.
-- Ao existir corretiva para a Equipe 3, a higienização não é excluída: continua elegível para a próxima programação.
-- Equipe 4 trabalha exclusivamente no AEHU; nunca recebe equipamento do HU.
+- A Equipe 1 executa filtros do HU até concluir a demanda prevista para o mês.
+- Depois dos filtros, a Equipe 1 também assume preventivas pendentes junto com a Equipe 2.
+- A Equipe 2 executa as preventivas do HU.
+- A Equipe 3 executa as corretivas do HU para todos os tipos.
+- Quando todas as preventivas do mês estiverem concluídas e houver corretivas abertas, as Equipes 1 e 2 também podem recebê-las; a distribuição considera a carga das equipes.
+- A Equipe 4 atende o AEHU e segue independente das regras do HU.
 
 ### Manual
 
-O administrador define, para cada uma das quatro equipes, uma única atividade do
-dia: filtros, higienização, corretiva ou desabilitada. A escolha de corretiva
-não cria uma corretiva nova: corretivas e demais O.S. especializadas nascem de
-solicitações abertas com equipe escolhida manualmente pelo administrador.
-No manual, a Equipe 4 continua limitada ao AEHU.
+- Para a data escolhida, o administrador define a atividade de cada equipe: filtros, preventivas, corretivas ou desabilitada.
+- A escolha manual substitui as transições automáticas daquele dia.
+- Corretivas abertas são atribuídas às equipes selecionadas para corretivas.
+- Para preventivas, o administrador escolhe a etapa: evaporadora, condensadora ou ambas.
+## 15. Roteamento automático de O.S.
 
-Ao escolher **higienização** no Manual, o administrador também informa a etapa:
-**evaporadora**, **condensadora** ou **ambas**. Em **ambas**, as duas etapas da
-mesma máquina ficam vinculadas à mesma equipe e formam um único ciclo preventivo.
-
-Em ambos os modos, a geração cria somente serviços da data selecionada, respeita
-capacidade, não mistura HU e AEHU e mantém pendente o que não for alocado.
-
-O histórico oficial de execuções (`pmoc_records`) também é consultado pelo planejador. Assim, uma limpeza registrada no histórico impede nova rota para a mesma máquina no ciclo, mesmo que não exista uma linha correspondente em `agenda_services`.
-## 15. Regra vigente para O.S. manuais
-
-Esta seÃ§Ã£o substitui o roteamento automÃ¡tico de O.S. descrito anteriormente.
-
-- O Admin escolhe manualmente a equipe responsÃ¡vel para toda nova O.S.
-- Nenhuma equipe Ã© prÃ©-selecionada e o salvamento Ã© bloqueado sem escolha.
-- Corretiva nÃ£o Ã© direcionada automaticamente para a Equipe 3.
-- Duto continua sendo do tipo `duct` e abre o checklist de dutos; nÃ£o deve ser
-  convertido em `corrective` apenas por causa da equipe escolhida.
-- A equipe escolhida deve ser ativa e pertencer ao mesmo estabelecimento.
-
+- Sem equipe indicada, filtros HU vão para a Equipe 1; preventivas e dutos HU para a Equipe 2; corretivas HU para a Equipe 3.
+- Depois que os filtros e as preventivas do mês forem concluídos, as Equipes 1 e 2 também ficam elegíveis para corretivas, e o sistema distribui pela carga.
+- Com equipe indicada, a equipe selecionada é mantida.
+- No AEHU, a equipe única atende todos os serviços sem aplicar as regras de divisão do HU.
+- Duto permanece do tipo `duct` e abre o checklist de dutos.
 ## 16. Padrões persistentes de capacidade por equipe
 
 ### 16.1 Escopo configurável
@@ -329,7 +303,8 @@ valendo para a geração automática e manual.
   Manual continua sendo somente uma exceção da geração em curso.
 - A alteração não modifica serviços já gerados, iniciados ou concluídos.
 - A corretiva permanece sem quantidade fixa: uma corretiva prioritária continua
-  ocupando a Equipe 3 e impedindo a preventiva complementar enquanto necessária.
+  seguindo as regras de prioridade e elegibilidade do mês.
+- Quando todas as preventivas do mês estiverem concluídas, as Equipes 1 e 2 podem apoiar as corretivas da Equipe 3.
 
 ### 16.4 Auditoria
 

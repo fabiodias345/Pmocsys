@@ -192,26 +192,20 @@ function dailyServiceCapacity(team, serviceType) {
 // admin (modos da seção 9 das regras). 'auto' segue o papel; 'filter' e
 // 'hygienization' restringem o dia; 'disabled' não executa nada no dia.
 // `correctiveBusyEstIds`: estabelecimentos com corretiva aberta (equipe
-// corrective só higieniza quando não há corretiva).
+// corrective não recebe preventivas.
 function dayServiceTypes(team, override, correctiveBusyEstIds) {
   const operation = override && typeof override === 'object' ? override : null;
   const mode = operation?.mode || override || 'auto';
-  if (operation?.serviceTypes?.length) {
-    return operation.serviceTypes.filter((type) => ['filter_cleaning', 'hygienization', 'condenser_cleaning'].includes(type));
-  }
-  if (mode === 'filter') return ['filter_cleaning'];
-  if (mode === 'hygienization') return ['hygienization'];
-  if (mode === 'corrective') return [];
-  if (mode === 'disabled') return [];
-  if (mode === 'support_hu' || mode === 'support_aehu') return ['filter_cleaning', 'hygienization', 'condenser_cleaning'];
-  // A equipe de filtros apoia a higienização depois que o ciclo de filtros
-  // da unidade já foi coberto. A condensadora continua fora desse apoio.
-  if (team.role === 'filter') return ['filter_cleaning', 'hygienization'];
-  if (team.role === 'hygienization') return ['hygienization', 'condenser_cleaning'];
-  if (team.role === 'corrective') {
-    return correctiveBusyEstIds && correctiveBusyEstIds.has(String(team.establishmentId)) ? [] : ['hygienization', 'condenser_cleaning'];
-  }
-  return ['filter_cleaning', 'hygienization'];
+  const byRole = { filter: ['filter_cleaning'], hygienization: ['hygienization', 'condenser_cleaning'], corrective: [], general: ['filter_cleaning', 'hygienization', 'condenser_cleaning'] };
+  const allowed = team.manualOverride
+    ? ['filter_cleaning', 'hygienization', 'condenser_cleaning']
+    : team.monthlyServiceTypes || byRole[team.role] || [];
+  if (mode === 'disabled' || mode === 'corrective') return [];
+  let requested = allowed;
+  if (operation?.serviceTypes?.length) requested = operation.serviceTypes;
+  else if (mode === 'filter') requested = ['filter_cleaning'];
+  else if (mode === 'hygienization') requested = ['hygienization', 'condenser_cleaning'];
+  return requested.filter((type) => allowed.includes(type));
 }
 
 // Próximo dia útil depois de uma data (rolagem natural de ordens), pulando

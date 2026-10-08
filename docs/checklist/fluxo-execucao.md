@@ -58,7 +58,7 @@ equipe pré-selecionada. A regra vale para corretivas, dutos e demais tipos.
 
 - A equipe escolhida é gravada na O.S. e enviada ao APK.
 - O tipo do serviço permanece separado da equipe e define o checklist aberto.
-- Corretiva não é mais enviada automaticamente para a Equipe 3.
+- No automático, filtros HU vão para a Equipe 1, preventivas para a Equipe 2 e corretivas para a Equipe 3. Após concluir filtros e preventivas do mês, Equipes 1 e 2 também apoiam corretivas; no manual, o administrador escolhe a atividade de cada equipe.
 - O.S. concluída sai da fila operacional, mas permanece no histórico para
   Relatórios e PMOC.
 - O patrimônio/FUEL é lido somente como identificador numérico da linha
