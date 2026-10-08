@@ -92,6 +92,8 @@ class _ChecklistPageState extends State<ChecklistPage> {
   bool get _isDuctService => widget.checklist?.serviceType == 'duct';
   bool get _isMovementService => widget.checklist?.serviceType == 'movement';
   bool get _isPressureService => widget.checklist?.serviceType == 'pressure';
+  bool get _isCorrectiveService =>
+      widget.checklist?.serviceType == 'corrective';
   bool get _isAirQualityService =>
       widget.checklist?.serviceType == 'air_quality';
   bool get _isPreventiveService =>
@@ -114,6 +116,10 @@ class _ChecklistPageState extends State<ChecklistPage> {
       _visibleFields.any((field) => field.fieldType == 'signature');
   bool get _requiresCycleSignature =>
       widget.submission?.preventiveFinal ?? true;
+
+  bool _requiresNonConformityReason(ChecklistField field) =>
+      !(_isCorrectiveService &&
+          field.label.toLowerCase().contains('peças trocadas'));
 
   String get _serviceTitle {
     if (_isFilterService) return 'Limpeza de filtros';
@@ -1286,7 +1292,11 @@ class _ChecklistPageState extends State<ChecklistPage> {
         }
         setState(() {
           _yesNoAnswers[field.id] = false;
-          _nonConformityDescriptions.putIfAbsent(field.id, () => '');
+          if (_requiresNonConformityReason(field)) {
+            _nonConformityDescriptions.putIfAbsent(field.id, () => '');
+          } else {
+            _nonConformityDescriptions.remove(field.id);
+          }
         });
         if (_isDuctService && field == _robotField)
           setState(() => _robotEvidence = null);
@@ -1977,6 +1987,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
         case 'yes_no':
           if (!_yesNoAnswers.containsKey(field.id) ||
               (_yesNoAnswers[field.id] == false &&
+                  _requiresNonConformityReason(field) &&
                   (_nonConformityDescriptions[field.id]?.trim().isEmpty ??
                       true))) {
             return false;
@@ -2033,6 +2044,7 @@ class _ChecklistPageState extends State<ChecklistPage> {
       final missingNonConformityReason =
           field.fieldType == 'yes_no' &&
           _yesNoAnswers[field.id] == false &&
+          _requiresNonConformityReason(field) &&
           (_nonConformityDescriptions[field.id]?.trim().isEmpty ?? true);
       if (missingAnswer || missingNonConformityReason) {
         pending.add(

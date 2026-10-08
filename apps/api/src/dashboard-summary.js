@@ -49,23 +49,38 @@ async function handleDashboardSummary(request, response, user, url) {
       : '';
     const osParams = establishmentId ? [companyId, establishmentId] : [companyId];
 
-    // Máquinas realizadas por equipe: meta = serviços preventivos agendados no
-    // período; realizadas = os que a equipe concluiu no período.
+    // Inclui a agenda preventiva e as O.S. executadas pelas equipes no período.
     const teamsResult = await pool.query(
       `SELECT t.id, t.name, t.role, t.sort,
-              COUNT(ag.id) FILTER (WHERE ag.status = 'completed')::int AS realizadas,
-              COUNT(ag.id)::int AS meta
+              COALESCE(ag.realizadas, 0) + COALESCE(os.realizadas, 0) AS realizadas,
+              COALESCE(ag.meta, 0) + COALESCE(os.meta, 0) AS meta
        FROM teams t
        JOIN establishments e ON e.id = t.establishment_id
-        LEFT JOIN agenda_services ag
-         ON ag.team_id = t.id
-        AND ((ag.scheduled_for >= ${bounds.start}
-          AND ag.scheduled_for <= ${bounds.end})
-          OR ag.scheduled_for = $2::date)
+       LEFT JOIN (
+         SELECT team_id,
+                COUNT(*) FILTER (WHERE status = 'completed')::int AS realizadas,
+                COUNT(*)::int AS meta
+         FROM agenda_services
+         WHERE (scheduled_for >= ${bounds.start} AND scheduled_for <= ${bounds.end})
+            OR scheduled_for = $2::date
+         GROUP BY team_id
+       ) ag ON ag.team_id = t.id
+       LEFT JOIN (
+         SELECT o.team_id,
+                COUNT(*) FILTER (WHERE o.status = 'completed')::int AS realizadas,
+                COUNT(*)::int AS meta
+         FROM service_orders o
+         JOIN teams order_team ON order_team.id = o.team_id
+         WHERE order_team.company_id = $1
+           AND o.status <> 'cancelled'
+           AND (COALESCE(o.completed_at::date, o.scheduled_for, o.request_date)
+                BETWEEN ${bounds.start} AND ${bounds.end}
+             OR COALESCE(o.completed_at::date, o.scheduled_for, o.request_date) = $2::date)
+         GROUP BY o.team_id
+       ) os ON os.team_id = t.id
        WHERE t.company_id = $1 AND t.active = true
          AND t.sort BETWEEN 1 AND 4
          AND t.name !~* '(^|[^0-9])equipe\\s*5($|[^0-9])'${teamScope}
-       GROUP BY t.id
        ORDER BY t.sort, t.name`,
       teamParams,
     );

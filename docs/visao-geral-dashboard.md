@@ -4,9 +4,9 @@
 
 A tela **Visão geral** é o painel operacional para desktop ou dispositivos menores. No desktop, usa a navegação lateral compartilhada com as demais telas. O conteúdo apresenta:
 
-- o banner operacional com filtro de período e foto de um ambiente hospitalar;
+- o banner do hospital com título, filtro de período e foto, seguido do horário e da ação para atualizar;
 - uma faixa com os quatro estados das O.S.;
-- o painel **Máquinas realizadas por equipe**.
+- o painel **Progresso das equipes**, com serviços concluídos, atribuídos e percentual de progresso.
 
 Os quatro estados das O.S. aparecem uma única vez nessa faixa; a tela não repete os mesmos dados em outro painel. Ações rápidas, Execução do mês e Próximos vencimentos não fazem parte dela.
 
@@ -15,12 +15,12 @@ Os quatro estados das O.S. aparecem uma única vez nessa faixa; a tela não repe
 O painel operacional exibe exatamente quatro equipes: Equipe 1, Equipe 2, Equipe 3 e Equipe 4. Cada linha apresenta:
 
 - nome da equipe;
-- máquinas realizadas;
-- meta do período;
+- O.S. concluídas;
+- O.S. atribuídas no período;
 - percentual de execução;
 - barra de progresso colorida.
 
-O endpoint `GET /dashboard/summary` filtra as equipes oficiais antes de entregar os dados ao navegador. Referências históricas de outros fluxos operacionais não devem ser usadas para alimentar este painel.
+O endpoint `GET /dashboard/summary` filtra as quatro equipes oficiais. A meta soma serviços da agenda preventiva e O.S. não canceladas atribuídas à equipe no período selecionado; realizadas soma as concluídas. As O.S. também são contabilizadas separadamente na faixa de indicadores. A API da VPS foi atualizada em 08/10/2026 para incluir O.S. no progresso por equipe.
 
 ## Faixa de indicadores das O.S.
 
@@ -67,13 +67,11 @@ tabela de preços.
 
 ## Responsividade
 
-No desktop, o menu lateral fica fixo e a Visão geral é compactada para caber na altura da tela. Em larguras de até 1100px, o menu vira um cabeçalho expansível; em telas pequenas, os indicadores ficam em duas colunas e a foto decorativa é ocultada. A tela de Equipamentos distribui as colunas no desktop e mostra os dados de cada máquina em cartões no celular, sem rolagem horizontal.
+No desktop, o menu lateral fica fixo. Em larguras de até 1100px, o menu vira um cabeçalho expansível; em telas pequenas, os indicadores ficam em duas colunas e a foto permanece no banner em tamanho reduzido. A tela de Equipamentos distribui as colunas no desktop e mostra os dados de cada máquina em cartões no celular, sem rolagem horizontal.
 
-A revisão mais recente da navegação e da tela de Equipamentos está somente no ambiente local (`http://localhost:4173`). A VPS permanece sem essa revisão até autorização para publicar.
-
-Esta documentação descreve o layout atual no ambiente local (`http://localhost:4173/dashboard.html`). O [VPS](https://pmoc.vps11788.panel.icontainer.site/dashboard.html) ainda apresenta o layout anterior em 29/09/2026; a publicação permanece pendente.
+Esta documentação descreve o layout da Visão geral em `dashboard.html`. A VPS usa a mesma regra de resumo por equipe descrita acima.
 
 Este documento descreve apenas o comportamento do sistema. O ETP, o Termo de Referência, os contratos e as regras do processo licitatório permanecem fora do escopo de alteração.
-## Revisão local de 07/10/2026
+## Revisão de 08/10/2026
 
-A Visão geral foi compactada para caber em uma tela no desktop. Em telas pequenas, a foto decorativa fica oculta para preservar espaço para indicadores e equipes. A revisão mais recente do menu e da tabela de equipamentos é local; ainda não foi publicada na VPS.
+O banner reúne título, filtro de período e foto; horário e ação de atualização ficam logo abaixo. O painel de equipes mostra O.S. concluídas, atribuídas e percentual de progresso.

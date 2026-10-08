@@ -47,19 +47,21 @@ function renderTeams(teams) {
     row.style.setProperty('--tc', scheme.color);
     row.style.setProperty('--tbg', scheme.bg);
     row.innerHTML = `
-      <span class="team-badge" aria-hidden="true">
+      <span class="team-identity"><span class="team-badge" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" stroke="none"><circle cx="9" cy="8" r="3.4"/><ellipse cx="9" cy="17.5" rx="5.5" ry="3.6"/><circle cx="17.2" cy="9.2" r="2.7"/><path d="M17.2 13.6c3 0 5 1.6 5.6 4.2.1.5-.3 1-.8 1h-3.4c-.2-1.9-1.1-3.5-2.6-4.6.4-.4.8-.6 1.2-.6z"/></svg>
-      </span>
-      <b class="team-name"></b>
-      <span class="team-nums"><b class="done"></b><i class="sep">/</i><span class="meta"></span></span>
-      <span class="team-labels"><span>realizadas</span><span>meta</span></span>
-      <div class="team-bar"><span></span></div>
+      </span><b class="team-name"></b></span>
+      <span class="team-count done"></span>
+      <span class="team-count meta"></span>
+      <div class="team-bar" role="progressbar" aria-label="Progresso da equipe"><span></span></div>
       <span class="team-pill"></span>`;
     row.querySelector('.team-name').textContent = team.name;
     row.querySelector('.done').textContent = team.realizadas;
     row.querySelector('.meta').textContent = team.meta;
     row.querySelector('.team-pill').textContent = `${team.percent}%`;
     row.querySelector('.team-bar span').style.width = `${Math.min(100, Math.max(0, team.percent))}%`;
+    row.querySelector('.team-bar').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, team.percent))));
+    row.querySelector('.team-bar').setAttribute('aria-valuemin', '0');
+    row.querySelector('.team-bar').setAttribute('aria-valuemax', '100');
     list.appendChild(row);
   });
 }

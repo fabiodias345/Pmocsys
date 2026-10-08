@@ -1,10 +1,12 @@
 # Dados fictícios para demonstração
 
-Os registros descritos aqui são fictícios e servem apenas para apresentação e testes. As alterações de interface são feitas no ambiente local; publique na VPS somente após solicitação.
+Os registros descritos aqui são fictícios e servem apenas para apresentação e testes. Os dados-base da frota existem no local e na VPS; os seeds de O.S. são específicos de cada ambiente.
 
 ## Frota e equipes
 
 O script `scripts/seed-demo-data.sql` prepara a empresa e os responsáveis fictícios, dois estabelecimentos (HU e AEHU), quatro equipes e 100 equipamentos. É idempotente e foi aplicado às bases local e de demonstração da VPS. Não execute em produção.
+
+Na VPS, os QR Codes da frota fictícia usam códigos curtos, como `HU001` e `AEHU001`.
 
 ## Ordens de serviço locais
 
@@ -18,6 +20,24 @@ Get-Content -Raw scripts\seed-local-demo-service-orders.sql |
 ```
 
 Esse seed de O.S. é exclusivo do ambiente local; não o copie nem execute na VPS.
+
+## Ordens de serviço de demonstração na VPS
+
+A VPS contém oito O.S. fictícias `TESTE-HU-OS-001` a `TESTE-HU-OS-008`, todas atribuídas à `DEMO - HU Equipe 3`. A ordem 001 está concluída; as demais estão pendentes. Tipos: corretiva (001 e 008), dutos (002), exaustão (003), pressão (004), qualidade do ar (005), movimentação (006) e cortina de ar (007). O painel mostra 7 pendentes e 1 concluída.
+
+As definições de checklist são cadastros separados das O.S. fake e permanecem na VPS se essas ordens forem removidas. Checklists ativos na empresa demo:
+
+| Serviço | Itens |
+|---|---:|
+| Corretiva | 13 |
+| Dutos | 6 |
+| Exaustão | 12 |
+| Movimentação | 9 |
+| Pressão | 9 |
+| Qualidade do ar | 13 |
+| Limpeza da condensadora | 6 |
+| Limpeza de filtros | 5 |
+| Higienização | 6 |
 
 ## Navegação e equipamentos
 

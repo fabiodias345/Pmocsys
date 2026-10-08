@@ -7,9 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./dashboard.css?v=2">
+<link rel="stylesheet" href="./dashboard.css?v=3">
 
-<link rel="stylesheet" href="./shell.css?v=4"></head>
+<link rel="stylesheet" href="./shell.css?v=6"></head>
 <body>
 <header class="top">
   <a class="brand" href="./dashboard.html"><span class="plus">+</span> PMOCSYS</a>
@@ -38,9 +38,8 @@
 <main class="main overview-main">
   <section class="banner">
     <div class="banner-left">
-      <small>PAINEL OPERACIONAL</small>
       <h1>Visão geral</h1>
-      <p>Acompanhe em tempo real a execução do PMOC e o desempenho das equipes.</p>
+      <p>Acompanhe a execução do PMOC e o progresso das equipes.</p>
       <div class="banner-filters">
         <label class="filter-select">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg>
@@ -54,9 +53,14 @@
       </div>
     </div>
     <div class="banner-right">
-      <img class="banner-photo" width="1600" height="1073" fetchpriority="high" decoding="async" src="./assets/overview-hospital-remote.webp" alt="Mão segurando um controle remoto de ar-condicionado em uma sala de espera hospitalar">
+      <img class="banner-photo" width="1600" height="1073" fetchpriority="high" decoding="async" src="./assets/overview-hospital-remote.webp" alt="Controle remoto de ar-condicionado em uma sala de espera hospitalar">
     </div>
   </section>
+
+  <div class="overview-toolbar">
+    <span class="updated" id="updated-at">Atualizado agora</span>
+    <button class="refresh-btn" id="refresh-btn" type="button"><i class="dot" aria-hidden="true"></i>Atualizar</button>
+  </div>
 
   <section class="overview-kpis" aria-label="Indicadores de ordens de serviço">
       <div class="os-grid overview-stat-grid">
@@ -90,30 +94,20 @@
         </div>
       </div>
 
-      <footer class="os-footer">
-        <span class="footer-line" aria-hidden="true"></span>
-        <button class="refresh-btn" id="refresh-btn" type="button">
-          <i class="dot" aria-hidden="true"></i>Atualizar agora
-        </button>
-        <span class="footer-line" aria-hidden="true"></span>
-      </footer>
   </section>
 
   <div class="grid">
     <section class="panel teams overview-panel">
       <header class="panel-head">
         <div class="panel-title">
-          <span class="panel-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" stroke="none"><circle cx="9" cy="8" r="3.4"/><ellipse cx="9" cy="17.5" rx="5.5" ry="3.6"/><circle cx="17.2" cy="9.2" r="2.7"/><path d="M17.2 13.6c3 0 5 1.6 5.6 4.2.1.5-.3 1-.8 1h-3.4c-.2-1.9-1.1-3.5-2.6-4.6.4-.4.8-.6 1.2-.6z"/></svg>
-          </span>
-          <h2>Máquinas realizadas por equipe</h2>
+          <div><h2>Progresso das equipes</h2><p>O.S. concluídas / O.S. atribuídas neste período</p></div>
         </div>
         <div class="panel-status">
-          <span class="updated" id="updated-at">Atualizado agora</span>
           <span class="live"><i class="dot" aria-hidden="true"></i>Em tempo real</span>
         </div>
       </header>
 
+      <div class="team-table-head" aria-hidden="true"><span>Equipe</span><span>Concluídas</span><span>Atribuídas</span><span>Progresso</span><span>Percentual</span></div>
       <div class="team-list overview-team-list" id="team-list">
         <div class="team-row" style="--tc:#0d7d8c;--tbg:#e5f4f6">
           <span class="team-badge" aria-hidden="true">
@@ -132,7 +126,7 @@
   </div>
 </main>
 
-<script src="./dashboard.js?v=4"></script>
+<script src="./dashboard.js?v=5"></script>
 <script src="./access.js?v=7"></script>
 <script src="./shell.js?v=3"></script>
 </body>

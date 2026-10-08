@@ -583,7 +583,7 @@ async function appLogin(request, response, body) {
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
      JOIN teams tm ON tm.id = tc.team_id
-     WHERE t.login = $1 AND t.active = true`,
+     WHERE lower(t.login) = lower($1) AND t.active = true`,
     [login],
   )).rows[0];
 

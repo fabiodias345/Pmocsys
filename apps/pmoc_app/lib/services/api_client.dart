@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -322,7 +323,7 @@ class ApiClient {
   static String _defaultApiUrl() {
     // No Android emulator, localhost aponta para o próprio aparelho.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://localhost:3003';
+      return 'https://pmoc.vps11788.panel.icontainer.site/api';
     }
     return 'http://localhost:3003';
   }
@@ -332,13 +333,22 @@ class ApiClient {
     required String login,
     required String password,
   }) async {
-    final response = await http
-        .post(
-          Uri.parse('$baseUrl/app/login'),
-          headers: const {'content-type': 'application/json'},
-          body: jsonEncode({'login': login.trim(), 'password': password}),
-        )
-        .timeout(const Duration(seconds: 12));
+    final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$baseUrl/app/login'),
+            headers: const {'content-type': 'application/json'},
+            body: jsonEncode({'login': login.trim().toLowerCase(), 'password': password}),
+          )
+          .timeout(const Duration(seconds: 12));
+    } on http.ClientException {
+      throw ApiException(
+        'Falha de conexão com o servidor. Verifique o Wi-Fi ou os dados móveis.',
+      );
+    } on TimeoutException {
+      throw ApiException('O servidor demorou para responder. Tente novamente.');
+    }
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return ApiSession.fromJson(payload);
