@@ -101,17 +101,28 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     for (const group of groups) {
       for (const machine of group.machines) {
         doc.addPage({ margin: 30 });
-        const records = machine.records;
-        const wantedHeight = 195 + records.reduce((total, record) => {
-          const answers = Array.isArray(record.details?.checklistAnswers) ? record.details.checklistAnswers : Array.isArray(record.details?.checklist) ? record.details.checklist : [];
-          const photos = Array.isArray(record.details?.photos) ? record.details.photos : [];
-          return total + 135 + answers.length * 13 + Math.ceil(photos.length / 3) * 52;
-        }, 0);
-        doc.save().scale(Math.min(1, 748 / wantedHeight));
         const left = 36; const width = 523; let y = 36;
-        const line = (value, size = 8, color = '#222', max = 115) => {
-          doc.fontSize(size).fillColor(color).text(String(value ?? '-').replace(/\s+/g, ' ').slice(0, max), left, y, { width, height: size + 4, lineBreak: false, ellipsis: true });
-          y += size + 7;
+        const bottom = doc.page.height - 54;
+        let continuation = 0;
+        const addContinuationPage = () => {
+          continuation += 1;
+          doc.addPage({ margin: 30 });
+          doc.fontSize(8).fillColor('#607a7d').text(
+            `FICHA CONTINUA  ${machine.tag || machine.equipment_id}  |  Continuação ${continuation}`,
+            left, 22, { width },
+          );
+          y = 40;
+        };
+        const ensureSpace = (height) => {
+          if (y + height > bottom) addContinuationPage();
+        };
+        const line = (value, size = 8, color = '#222', gap = 4) => {
+          const text = String(value ?? '-').replace(/\s+/g, ' ');
+          doc.font('Helvetica').fontSize(size);
+          const height = doc.heightOfString(text, { width });
+          ensureSpace(height + gap);
+          doc.fillColor(color).text(text, left, y, { width });
+          y += height + gap;
         };
         line('PMOCSYS', 18, '#145f4b');
         line('FICHA INDIVIDUAL DE MANUTEN\u00c7\u00c3O', 13, '#162b25');
@@ -119,11 +130,11 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
         line(`${group.location}  /  ${group.sector}`, 8, '#145f4b');
         if (demo) line('DEMONSTRA\u00c7\u00c3O \u2014 N\u00c3O OFICIAL', 8, '#9a4d00');
         y += 4; doc.moveTo(left, y).lineTo(left + width, y).stroke('#b8ccc4'); y += 12;
-        line(`EQUIPAMENTO  ${machine.tag || machine.equipment_id}  |  QR Code ${machine.qr_code || '-'}`, 12, '#162b25', 85);
+        line(`EQUIPAMENTO  ${machine.tag || machine.equipment_id}  |  QR Code ${machine.qr_code || '-'}`, 12, '#162b25');
         line(`Equipamento: ${machine.model || machine.equipment_name || '-'}  |  Marca: ${machine.manufacturer || '-'}  |  S\u00e9rie: ${machine.serial_number || '-'}`, 8);
         line(`Capacidade: ${machine.capacity_label || '-'}  |  Criticidade: ${machine.criticality || '-'}`, 8);
         y += 5;
-        machine.records.forEach((record, index) => {
+        machine.records.forEach((record) => {
           const details = record.details || {};
           line(`SERVI\u00c7O  ${serviceLabels[record.record_type] || record.record_type}  |  ${new Date(record.performed_at).toLocaleString('pt-BR')}`, 9, '#145f4b');
           line(`T\u00e9cnico: ${record.performed_by || '-'}  |  Equipe: ${details.team_name || '-'}`, 7.5);
@@ -137,32 +148,54 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
             const label = answer.label || fieldMap.get(Number(answer.fieldId)) || `Campo ${answer.fieldId || '-'}`;
             const answerValue = answer.value === true ? 'Sim' : answer.value === false ? 'N\u00e3o' : displayAnswer(answer.value);
             const observation = answer.nonConformity?.description || answer.description;
-            line(`- ${label}: ${answerValue}${observation ? ` | Observa\u00e7\u00e3o: ${observation}` : ''}`, 7, '#222', 150);
+            line(`- ${label}: ${answerValue}${observation ? ` | Observa\u00e7\u00e3o: ${observation}` : ''}`, 7, '#222');
           });
           const photos = Array.isArray(details.photos) ? details.photos : [];
           if (photos.length) {
             line(`FOTOS E EVID\u00caNCIAS (${photos.length})`, 8, '#145f4b');
             const columns = Math.min(3, photos.length);
             const cellWidth = width / columns;
-            const rows = Math.ceil(photos.length / columns);
-            const photoHeight = 48;
-            const photoTop = y;
-            photos.forEach((photo, photoIndex) => {
-              const image = imageBuffer(photo);
-              const x = left + (photoIndex % columns) * cellWidth;
-              const photoY = photoTop + Math.floor(photoIndex / columns) * (photoHeight + 4);
-              if (image) { try { doc.image(image, x, photoY, { fit: [cellWidth - 8, photoHeight] }); } catch (error) { doc.fontSize(6).fillColor('#8a5a00').text(`Evid\u00eancia ${photoIndex + 1} indispon\u00edvel`, x, photoY, { width: cellWidth - 8, height: photoHeight, lineBreak: false }); } }
-              else doc.fontSize(6).fillColor('#555').text(`Evid\u00eancia ${photoIndex + 1} registrada`, x, photoY, { width: cellWidth - 8, height: photoHeight, lineBreak: false });
-            });
-            y = photoTop + rows * (photoHeight + 4);
+            const photoHeight = 150;
+            for (let offset = 0; offset < photos.length; offset += columns) {
+              ensureSpace(photoHeight + 18);
+              const rowPhotos = photos.slice(offset, offset + columns);
+              rowPhotos.forEach((photo, columnIndex) => {
+                const photoIndex = offset + columnIndex;
+                const image = imageBuffer(photo);
+                const cellX = left + columnIndex * cellWidth;
+                if (image) {
+                  try {
+                    const metadata = doc.openImage(image);
+                    const scale = Math.min((cellWidth - 12) / metadata.width, photoHeight / metadata.height, 1);
+                    const imageWidth = metadata.width * scale;
+                    doc.image(metadata, cellX + (cellWidth - imageWidth) / 2, y, {
+                      width: imageWidth,
+                      height: metadata.height * scale,
+                    });
+                  } catch (error) {
+                    doc.fontSize(7).fillColor('#8a5a00').text(`Evidência ${photoIndex + 1} indisponível`, cellX + 4, y, { width: cellWidth - 8 });
+                  }
+                } else {
+                  doc.fontSize(7).fillColor('#555').text(`Evidência ${photoIndex + 1} registrada`, cellX + 4, y, { width: cellWidth - 8 });
+                }
+                doc.fontSize(7).fillColor('#607a7d').text(`Evidência ${photoIndex + 1}`, cellX + 4, y + photoHeight + 4, { width: cellWidth - 8 });
+              });
+              y += photoHeight + 18;
+            }
           }
           const signature = imageBuffer(details.signature);
           line('Assinatura da execu\u00e7\u00e3o', 8, '#145f4b');
-          if (signature) { try { doc.image(signature, left, y, { fit: [100, 28] }); } catch (error) { line('Assinatura registrada no sistema.', 7); } }
+          if (signature) {
+            ensureSpace(42);
+            try {
+              const metadata = doc.openImage(signature);
+              const scale = Math.min(130 / metadata.width, 34 / metadata.height, 1);
+              doc.image(metadata, left, y, { width: metadata.width * scale, height: metadata.height * scale });
+            } catch (error) { line('Assinatura registrada no sistema.', 7); }
+          }
           else line(details.signature ? 'Assinatura registrada no sistema.' : 'Assinatura n\u00e3o localizada.', 7);
           y += 32;
         });
-        doc.restore();
       }
     }
     doc.addPage().fillColor('#145f4b').fontSize(16).text('Conformidades e pendências');
