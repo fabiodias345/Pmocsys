@@ -1,0 +1,67 @@
+.finance-page { display: grid; gap: 22px; }
+.price-management-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 28px 32px; border: 1px solid #d5e5e2; border-radius: 18px; background: linear-gradient(120deg, #fff 50%, #edf8f4); box-shadow: 0 12px 32px #0b3f4510; }
+.price-management-card h2 { margin: 8px 0; color: #073f46; font-size: 1.35rem; }
+.price-management-card p, .price-drawer__header p { margin: 0; color: #617b7d; }
+.price-management-card .primary { min-height: 48px; padding: 0 22px; white-space: nowrap; }
+.price-drawer-overlay[hidden] { display: none; }
+.price-drawer-overlay { position: fixed; z-index: 1000; inset: 0; }
+.price-drawer-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #062d32a8; cursor: default; }
+.price-drawer { position: absolute; inset: 0 0 0 auto; display: flex; width: min(820px, 92vw); flex-direction: column; overflow: hidden; padding: 28px; background: #f8fbfa; box-shadow: -18px 0 48px #062d3230; }
+.price-drawer:focus { outline: none; }
+.price-drawer__header { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 4px 0 22px; }
+.price-drawer__header h2 { margin: 7px 0 12px; color: #073f46; font-size: 1.65rem; }
+.price-drawer__header strong { color: #073f46; }
+.price-drawer__close { display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border: 1px solid #d1e2df; border-radius: 12px; background: white; color: #073f46; font-size: 1.8rem; line-height: 1; cursor: pointer; }
+.company-profile-message:empty { display: none; }
+.company-profile-message { margin-top: 6px !important; color: #8b4b00 !important; font-size: .88rem; }
+.company-profile-message a { color: inherit; font-weight: 700; }
+.prices-feedback { flex: 0 0 auto; margin: 0; padding: 12px 14px; border-radius: 10px; color: #526c6e; background: #eaf3f1; }
+.prices-feedback.is-error { color: #8c2d21; background: #fff0ed; }
+.prices-feedback.is-loading { color: #526c6e; }
+.price-table-wrap { flex: 1 1 auto; overflow: auto; border: 1px solid #d6e5e2; border-radius: 14px; background: white; }
+.prices-table { width: 100%; border-collapse: collapse; }
+.prices-table th { position: sticky; top: 0; z-index: 1; padding: 14px 16px; background: #0b4b52; color: #fff; text-align: left; font-size: .76rem; }
+.prices-table td { padding: 13px 16px; border-bottom: 1px solid #e5eeec; vertical-align: middle; }
+.prices-table tbody tr:last-child td { border-bottom: 0; }
+.prices-table td:first-child { min-width: 205px; color: #173e42; font-weight: 650; }
+.price-input { display: flex; min-width: 145px; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid #cfe0dd; border-radius: 9px; color: #59787a; }
+.price-input:focus-within { border-color: #0b6970; box-shadow: 0 0 0 3px #0b69701c; }
+.price-input input { width: 100%; min-width: 0; padding: 11px 0; border: 0; outline: 0; background: transparent; color: #103f45; font: inherit; }
+.prices-table select { min-height: 42px; padding: 0 30px 0 10px; border: 1px solid #cfe0dd; border-radius: 9px; background: white; color: #173e42; }
+.price-row-action { display: flex; align-items: center; gap: 9px; }
+.price-row-action .primary { padding: 10px 14px; white-space: nowrap; }
+.price-row-feedback { color: #276b4b; font-size: .8rem; }
+.price-row-feedback.is-error { color: #a43e31; }
+.price-status { display: block; margin-top: 5px; color: #89600e; font-size: .78rem; }
+.price-status.is-pending::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #d69418; }
+body.price-panel-open { overflow: hidden; }
+.finance-closing { padding: 28px; border: 1px solid #d5e5e2; border-radius: 18px; background: #fff; box-shadow: 0 12px 32px #0b3f4510; }
+.finance-closing__head { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.finance-closing__head h2 { margin: 6px 0; color: #073f46; font-size: 1.8rem; }
+.finance-closing__head p { margin: 0; color: #617b7d; }
+.finance-closing__actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.finance-closing__actions label { display: grid; gap: 6px; color: #526c6e; font-weight: 600; }
+.finance-closing__actions input { min-height: 46px; padding: 0 12px; border: 1px solid #cfe0dd; border-radius: 9px; }
+.finance-closing__cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 24px 0; }
+.finance-closing__cards > div { display: grid; gap: 7px; padding: 18px; border: 1px solid #d6e5e2; border-radius: 13px; color: #617b7d; }
+.finance-closing__cards strong { color: #07515b; font-size: 1.55rem; }
+.finance-closing__preview { overflow: hidden; border: 1px solid #d6e5e2; border-radius: 13px; }
+.finance-closing__title { display: flex; justify-content: space-between; gap: 12px; padding: 18px 20px; }
+.finance-closing__title h3 { margin: 5px 0 0; color: #073f46; }
+.finance-closing__preview table { width: 100%; border-collapse: collapse; }
+.finance-closing__preview th, .finance-closing__preview td { padding: 12px 16px; border-top: 1px solid #e5eeec; text-align: left; }
+.finance-closing__preview thead, .finance-closing__preview tfoot { background: #0b4b52; color: white; }
+.finance-closing__preview small { display: block; color: #71898a; }
+@media (max-width: 760px) {
+  .price-management-card, .finance-closing__head { align-items: stretch; flex-direction: column; }
+  .price-management-card { padding: 22px; }
+  .price-drawer { width: 100%; padding: 20px 15px; }
+  .price-drawer__header { padding-bottom: 16px; }
+  .prices-table { min-width: 620px; }
+  .finance-closing { padding: 20px 15px; }
+  .finance-closing__actions { align-items: stretch; }
+  .finance-closing__actions > * { width: 100%; }
+  .finance-closing__cards { grid-template-columns: 1fr; }
+  .finance-closing__preview { overflow-x: auto; }
+  .finance-closing__preview table { min-width: 600px; }
+}
