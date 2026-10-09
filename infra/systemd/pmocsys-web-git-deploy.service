@@ -1,5 +1,5 @@
 [Unit]
-Description=Update PMOCSYS web container from Git
+Description=Update PMOCSYS API and web containers from Git
 ConditionPathExists=/opt/pmocsys/.env
 ConditionPathIsDirectory=/opt/pmocsys/source/.git
 

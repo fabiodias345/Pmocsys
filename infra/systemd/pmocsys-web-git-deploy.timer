@@ -1,5 +1,5 @@
 [Unit]
-Description=Check GitHub for PMOCSYS web updates
+Description=Check GitHub for PMOCSYS container updates
 
 [Timer]
 OnBootSec=2min

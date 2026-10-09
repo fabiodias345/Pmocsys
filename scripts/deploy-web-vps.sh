@@ -13,17 +13,18 @@ git fetch --quiet origin "$branch"
 
 current_commit="$(git rev-parse HEAD)"
 target_commit="$(git rev-parse "origin/$branch")"
-if [[ "$current_commit" == "$target_commit" ]]; then
+deployed_commit="$(cat "$app_root/.deployed-commit" 2>/dev/null || true)"
+if [[ "$deployed_commit" == "$target_commit" ]]; then
   exit 0
 fi
 
 if [[ -n "$(git status --porcelain)" ]]; then
-  echo "Deploy interrompido: há alterações locais em $source_dir." >&2
+  echo "Deploy interrompido: ha alteracoes locais em $source_dir." >&2
   exit 1
 fi
 
 if ! git merge-base --is-ancestor "$current_commit" "$target_commit"; then
-  echo "Deploy interrompido: origin/$branch não é avanço linear de HEAD." >&2
+  echo "Deploy interrompido: origin/$branch nao e avanco linear de HEAD." >&2
   exit 1
 fi
 
@@ -35,6 +36,9 @@ docker compose \
   --env-file "$app_root/.env" \
   -f "$source_dir/docker-compose.yml" \
   -f "$source_dir/compose.production.yml" \
-  up -d --build --no-deps web
+  up -d --build --no-deps api web
 
-echo "Web atualizado para $target_commit"
+printf '%s\n' "$target_commit" > "$app_root/.deployed-commit.tmp"
+mv "$app_root/.deployed-commit.tmp" "$app_root/.deployed-commit"
+
+echo "PMOCSYS API e web atualizados para $target_commit"
