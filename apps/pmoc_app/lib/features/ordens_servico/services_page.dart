@@ -264,7 +264,11 @@ class _ServicesPageState extends State<ServicesPage>
           robotLinks[orderId] = uploadUrl;
         }
         statuses[orderId] = uploadUrl != null && uploadUrl.isNotEmpty
-            ? payload['robotEvidenceEmailStatus'] == 'sent'
+            ? reason == 'robot_evidence_files_required'
+                  ? payload['robotEvidenceEmailStatus'] == 'sent'
+                        ? 'Aguardando a empresa enviar os arquivos do robô.'
+                        : 'Arquivos do robô pendentes; envio do link à empresa pendente.'
+                  : payload['robotEvidenceEmailStatus'] == 'sent'
                   ? 'Link enviado ao e-mail da empresa.'
                   : 'Link criado; envio por e-mail pendente.'
             : item['state'] == 'rejected'
@@ -455,7 +459,6 @@ class _ServicesPageState extends State<ServicesPage>
   List<Widget> _realOrders(BuildContext context) {
     final orders = sortRouteOrders(
       (_route?.orders ?? const <RouteOrder>[])
-          .where((order) => !_locallyCompletedOrderIds.contains(order.id))
           .where(
             (order) =>
                 widget.serviceTypeFilter == null ||
@@ -507,19 +510,21 @@ class _ServicesPageState extends State<ServicesPage>
             order: order,
             queuedStatus: _queuedStatusByOrder[order.id],
             queuedRobotLink: _queuedRobotLinkByOrder[order.id],
-            onTap: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => RealServiceDetailPage(
-                    api: widget.api,
-                    session: widget.session,
-                    order: order,
-                    checklist: _route?.checklistFor(order.serviceType),
-                  ),
-                ),
-              );
-              if (mounted) _load();
-            },
+            onTap: _locallyCompletedOrderIds.contains(order.id)
+                ? null
+                : () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => RealServiceDetailPage(
+                          api: widget.api,
+                          session: widget.session,
+                          order: order,
+                          checklist: _route?.checklistFor(order.serviceType),
+                        ),
+                      ),
+                    );
+                    if (mounted) _load();
+                  },
           ),
         ),
       );
@@ -995,7 +1000,7 @@ class _RealOrderCard extends StatelessWidget {
   });
 
   final RouteOrder order;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String? queuedStatus;
   final String? queuedRobotLink;
 
