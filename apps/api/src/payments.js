@@ -10,6 +10,26 @@ async function handlePayments(request, response, user, url) {
     const result = await pool.query('SELECT id, service_type, unit_price, provider_name, active FROM service_prices WHERE company_id=$1 ORDER BY service_type', [user.companyId]);
     return json(response, 200, { prices: result.rows }, request);
   }
+  if (request.method === 'PUT' && url.pathname === '/service-prices') {
+    const item = await body(request);
+    const rawPrice = String(item.unitPrice ?? '').trim();
+    const price = Number(rawPrice);
+    if (!TYPES.includes(String(item.serviceType)) || !rawPrice || !Number.isFinite(price) || price < 0) {
+      return json(response, 400, { error: 'valid_price_required' }, request);
+    }
+    const result = await pool.query(
+      `INSERT INTO service_prices (company_id, service_type, unit_price, provider_name, active)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (company_id, service_type) DO UPDATE SET
+         unit_price = EXCLUDED.unit_price,
+         provider_name = EXCLUDED.provider_name,
+         active = EXCLUDED.active,
+         updated_at = now()
+       RETURNING id, service_type, unit_price, provider_name, active`,
+      [user.companyId, item.serviceType, price, String(item.providerName || '').trim() || null, item.active !== false],
+    );
+    return json(response, 200, { price: result.rows[0] }, request);
+  }
   if (!financialAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
   const match = url.pathname.match(/^\/service-prices\/(\d+)$/);
   if (request.method !== 'PUT' || !match) return false;
