@@ -73,7 +73,7 @@ body.price-panel-open { overflow: hidden; }
 
 /* Financeiro: hierarquia direta para o fechamento mensal. */
 .finance-page { gap: 20px; }
-.finance-page .page-head {
+.app-sidebar ~ .page.finance-page .page-head {
   display: flex;
   align-items: center !important;
   justify-content: space-between;
@@ -86,8 +86,8 @@ body.price-panel-open { overflow: hidden; }
   background: transparent !important;
   box-shadow: none !important;
 }
-.finance-page .page-head h1 { margin: 0; color: var(--ui-ink) !important; font-size: clamp(2rem, 3vw, 2.55rem) !important; letter-spacing: -.045em; }
-.finance-page .page-head span { display: block; max-width: 58ch; margin-top: 6px; color: var(--ui-muted) !important; font-size: 15px; }
+.app-sidebar ~ .page.finance-page .page-head h1 { margin: 0; color: var(--ui-ink) !important; font-size: clamp(2rem, 3vw, 2.55rem) !important; letter-spacing: -.045em; }
+.app-sidebar ~ .page.finance-page .page-head span { display: block; max-width: 58ch; margin-top: 6px; color: var(--ui-muted) !important; font-size: 15px; }
 .finance-page__prices { flex: 0 0 auto; min-height: 48px; padding: 0 20px; }
 .finance-page .finance-closing { margin: 0; border: 1px solid var(--ui-line); border-radius: 16px; background: #fff; box-shadow: 0 10px 26px rgba(16, 60, 57, .055); }
 .finance-page .finance-closing__head { align-items: center; padding: 24px 26px; background: #fff; }
@@ -120,7 +120,7 @@ body.price-panel-open { overflow: hidden; }
   .finance-page .finance-closing__preview { margin-inline: 20px; }
 }
 @media (max-width: 600px) {
-  .finance-page .page-head { align-items: stretch !important; flex-direction: column; gap: 14px; padding-bottom: 18px !important; }
+  .app-sidebar ~ .page.finance-page .page-head { align-items: stretch !important; flex-direction: column; gap: 14px; padding-bottom: 18px !important; }
   .finance-page__prices { width: 100%; }
   .finance-page .finance-closing__actions { grid-template-columns: 1fr 1fr; }
   .finance-page .finance-closing__actions label { grid-column: 1 / -1; }
@@ -132,3 +132,5 @@ body.price-panel-open { overflow: hidden; }
   .finance-page .finance-closing__preview { margin: 0 20px 20px; }
   .finance-page .finance-closing table { min-width: 620px; }
 }
+
+.app-sidebar ~ .page.finance-page .page-head .finance-page__prices { background: var(--ui-brand-dark) !important; color: #fff !important; box-shadow: 0 6px 14px rgba(7, 67, 76, .16) !important; }
