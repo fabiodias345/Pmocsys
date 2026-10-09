@@ -4,6 +4,7 @@ const path = require('node:path');
 const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
 const { hasCompleteEvidence, completedPmocRecords } = require('./pmoc-eligibility');
+const { drawMachineSheet } = require('./pmoc-machine-sheet');
 
 const serviceLabels = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
@@ -42,17 +43,6 @@ function pdfBuffer(title, period, rows, footer) {
     const range = doc.bufferedPageRange(); for (let i = range.start; i < range.start + range.count; i += 1) { doc.switchToPage(i); doc.fontSize(8).fillColor('#666').text(`PMOCSYS | Página ${i + 1} de ${range.count}`, 36, 790, { align: 'center', width: 523 }); }
     doc.end();
   });
-}
-
-function imageBuffer(value) {
-  const source = typeof value === 'string' ? value : value?.data || value?.base64 || value?.uri;
-  if (!source) return null;
-  try { return Buffer.from(source.replace(/^data:[^;]+;base64,/, ''), 'base64'); } catch (error) { return null; }
-}
-function displayAnswer(value) {
-  if (value == null || value === '') return '-';
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return text.length > 180 || text.startsWith('data:image/') ? 'Foto/evidência anexada' : text;
 }
 
 function equipmentSections(expected, records) {
@@ -110,137 +100,7 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     for (const group of groups) {
       for (const machine of group.machines) {
         doc.addPage({ margin: 0 });
-        const left = 40; const width = 515; let y = 30;
-        const bottom = 790;
-        let continuation = 0;
-        const drawHeader = (continued = false) => {
-          doc.rect(0, 0, 595, 12).fill('#0b4c52');
-          doc.roundedRect(left, 30, width, 86, 9).fill('#0b4c52');
-          doc.fillColor('#b8dfd7').font('Helvetica-Bold').fontSize(9).text(continued ? 'FICHA DE MANUTENCAO - CONTINUACAO' : 'FICHA INDIVIDUAL DE MANUTENCAO', left + 16, 44);
-          doc.fillColor('#fff').fontSize(18).text(machine.tag || `Equipamento ${machine.equipment_id}`, left + 16, 62, { width: 330 });
-          doc.fillColor('#e0efed').font('Helvetica').fontSize(9).text(`${group.location} / ${group.sector}  |  ${establishmentCode}  |  ${period}`, left + 16, 91, { width: width - 32 });
-          if (continued) doc.fillColor('#e0efed').fontSize(9).text(`Continuação ${continuation}`, left + width - 125, 48, { width: 108, align: 'right' });
-          y = 132;
-        };
-        drawHeader();
-        const addContinuationPage = () => {
-          continuation += 1;
-          doc.addPage({ margin: 0 });
-          drawHeader(true);
-        };
-        const ensureSpace = (height) => {
-          if (y + height > bottom) { addContinuationPage(); return true; }
-          return false;
-        };
-        const section = (title) => {
-          ensureSpace(30);
-          doc.roundedRect(left, y, width, 23, 4).fill('#eaf3f1');
-          doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(10).text(title.toUpperCase(), left + 10, y + 6, { width: width - 20 });
-          y += 30;
-        };
-        const line = (value, size = 8, color = '#222', gap = 4) => {
-          const text = String(value ?? '-').replace(/\s+/g, ' ');
-          doc.font('Helvetica').fontSize(size);
-          const height = doc.heightOfString(text, { width });
-          ensureSpace(height + gap);
-          doc.fillColor(color).text(text, left, y, { width });
-          y += height + gap;
-        };
-        if (demo) line('DEMONSTRACAO - NAO OFICIAL', 8, '#9a4d00');
-        section('Identificação do equipamento');
-        line(`Modelo: ${machine.model || machine.equipment_name || '-'}   |   Marca: ${machine.manufacturer || '-'}   |   Série: ${machine.serial_number || '-'}`, 9);
-        line(`Código / QR: ${machine.tag || machine.equipment_id} / ${machine.qr_code || '-'}   |   Capacidade: ${machine.capacity_label || '-'}   |   Criticidade: ${machine.criticality || '-'}`, 9);
-        y += 5;
-        machine.records.forEach((record) => {
-          const details = record.details || {};
-          section('Execução do serviço');
-          line(`Serviço: ${serviceLabels[record.record_type] || record.record_type}   |   Data: ${new Date(record.performed_at).toLocaleString('pt-BR')}`, 10, '#145f4b');
-          line(`Técnico: ${record.performed_by || '-'}   |   Equipe: ${details.team_name || '-'}`, 9);
-          const responsible = details.responsible?.name || details.responsible?.fullName || details.responsible || '-';
-          line(`Responsável local: ${responsible}  |  Início: ${details.startedAt || '-'}  |  Fim: ${details.completedAt || '-'}`, 9);
-          if (details.gps) line(`GPS: ${JSON.stringify(details.gps)}`, 8);
-          if (details.notes) line(`Observações: ${details.notes}`, 9);
-          const answers = Array.isArray(details.checklistAnswers) ? details.checklistAnswers : Array.isArray(details.checklist) ? details.checklist : [];
-          if (answers.length) {
-            section(`Checklist do serviço - ${answers.length} itens`);
-            const columns = [width * 0.58, width * 0.24, width * 0.18];
-            const tableHeader = () => {
-              doc.rect(left, y, width, 24).fill('#0b4c52');
-              ['ITEM DO CHECKLIST', 'RESPOSTA', 'STATUS'].forEach((label, index) => {
-                const x = left + columns.slice(0, index).reduce((sum, value) => sum + value, 0);
-                doc.fillColor('#fff').font('Helvetica-Bold').fontSize(8).text(label, x + 7, y + 8, { width: columns[index] - 14 });
-              });
-              y += 24;
-            };
-            ensureSpace(30); tableHeader();
-            answers.forEach((answer, answerIndex) => {
-              const label = answer.label || fieldMap.get(Number(answer.fieldId)) || `Campo ${answer.fieldId || '-'}`;
-              const answerValue = answer.value === true ? 'Sim' : answer.value === false ? 'N\u00e3o' : displayAnswer(answer.value);
-              const observation = answer.nonConformity?.description || answer.description;
-              const itemHeight = doc.heightOfString(String(label), { width: columns[0] - 14, fontSize: 9 });
-              const responseHeight = doc.heightOfString(String(answerValue), { width: columns[1] - 14, fontSize: 9 });
-              const observationHeight = observation ? doc.heightOfString(`Observação: ${observation}`, { width: width - 14, fontSize: 8 }) : 0;
-              const rowHeight = Math.max(itemHeight, responseHeight, 18) + (observation ? observationHeight + 12 : 10);
-              if (ensureSpace(rowHeight + 1)) tableHeader();
-              doc.rect(left, y, width, rowHeight).fill(answerIndex % 2 ? '#f4f8f7' : '#fff').strokeColor('#d5e4e1').stroke();
-              const values = [label, answerValue, answer.nonConformity ? 'ATENÇÃO' : 'REGISTRADO'];
-              values.forEach((value, index) => {
-                const x = left + columns.slice(0, index).reduce((sum, column) => sum + column, 0);
-                doc.fillColor(index === 2 && answer.nonConformity ? '#9a4d00' : '#243c43').font(index === 2 ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).text(String(value), x + 7, y + 6, { width: columns[index] - 14 });
-              });
-              if (observation) doc.fillColor('#60777b').font('Helvetica').fontSize(8).text(`Observação: ${observation}`, left + 7, y + Math.max(itemHeight, responseHeight, 18) + 10, { width: width - 14 });
-              y += rowHeight;
-            });
-          }
-          const photos = Array.isArray(details.photos) ? details.photos : [];
-          if (photos.length) {
-            section(`Fotos e evidências - ${photos.length}`);
-            const columns = Math.min(2, photos.length);
-            const cellWidth = (width - 12) / columns;
-            const photoHeight = 180;
-            for (let offset = 0; offset < photos.length; offset += columns) {
-              ensureSpace(photoHeight + 40);
-              const rowPhotos = photos.slice(offset, offset + columns);
-              rowPhotos.forEach((photo, columnIndex) => {
-                const photoIndex = offset + columnIndex;
-                const image = imageBuffer(photo);
-                const cellX = left + columnIndex * (cellWidth + 12);
-                doc.roundedRect(cellX, y, cellWidth, photoHeight + 30, 5).lineWidth(0.7).strokeColor('#c9ddda').stroke();
-                if (image) {
-                  try {
-                    const metadata = doc.openImage(image);
-                    const scale = Math.min((cellWidth - 12) / metadata.width, photoHeight / metadata.height, 1);
-                    const imageWidth = metadata.width * scale;
-                    doc.image(metadata, cellX + (cellWidth - imageWidth) / 2, y + 5, {
-                      width: imageWidth,
-                      height: metadata.height * scale,
-                    });
-                  } catch (error) {
-                    doc.fontSize(7).fillColor('#8a5a00').text(`Evidência ${photoIndex + 1} indisponível`, cellX + 4, y, { width: cellWidth - 8 });
-                  }
-                } else {
-                  doc.fontSize(7).fillColor('#555').text(`Evidência ${photoIndex + 1} registrada`, cellX + 4, y, { width: cellWidth - 8 });
-                }
-                doc.font('Helvetica-Bold').fontSize(8).fillColor('#49666b').text(`EVIDÊNCIA ${photoIndex + 1}`, cellX + 8, y + photoHeight + 10, { width: cellWidth - 16 });
-              });
-              y += photoHeight + 38;
-            }
-          }
-          const signature = imageBuffer(details.signature);
-          section('Confirmação do serviço');
-          line('Assinatura da execução', 9, '#145f4b');
-          if (signature) {
-            ensureSpace(70);
-            doc.roundedRect(left, y, 190, 58, 5).lineWidth(0.7).strokeColor('#c9ddda').stroke();
-            try {
-              const metadata = doc.openImage(signature);
-              const scale = Math.min(168 / metadata.width, 48 / metadata.height, 1);
-              doc.image(metadata, left + 10, y + 5, { width: metadata.width * scale, height: metadata.height * scale });
-            } catch (error) { line('Assinatura registrada no sistema.', 7); }
-          }
-          else line(details.signature ? 'Assinatura registrada no sistema.' : 'Assinatura n\u00e3o localizada.', 7);
-          y += 62;
-        });
+        drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels);
       }
     }
     doc.addPage().fillColor('#145f4b').fontSize(16).text('Conformidades e pendências');

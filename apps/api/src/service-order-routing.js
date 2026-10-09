@@ -35,13 +35,16 @@ async function routeOperationalOrder({ companyId, serviceOrderId, establishmentI
   candidates.sort((a, b) => {
     const aLoad = Number(a.order_load) + Number(a.agenda_load);
     const bLoad = Number(b.order_load) + Number(b.agenda_load);
-    return Number(aLoad >= Number(a.capacity)) - Number(bLoad >= Number(b.capacity)) || aLoad - bLoad || Number(a.id) - Number(b.id);
+    return Number(aLoad >= Number(a.capacity)) - Number(bLoad >= Number(b.capacity))
+      || Number(!roles.includes(a.role)) - Number(!roles.includes(b.role))
+      || aLoad - bLoad || Number(a.id) - Number(b.id);
   });
   const team = candidates[0];
   const load = Number(team.order_load) + Number(team.agenda_load);
   const dispatchStatus = priority === 'urgent' || priority === 'high' ? 'ready' : 'pending';
+  const source = roles.includes(team.role) ? 'automatic' : assignmentSource;
   await pool.query(`UPDATE service_orders SET team_id=$2, team_name=$3, dispatch_status=$4, team_assignment_source=$5
-    WHERE id=$1 AND status IN ('planned','scheduled')`, [serviceOrderId, team.id, team.name, dispatchStatus, assignmentSource]);
+    WHERE id=$1 AND status IN ('planned','scheduled')`, [serviceOrderId, team.id, team.name, dispatchStatus, source]);
   return { assigned: true, teamId: team.id, teamName: team.name, capacityUsed: load, capacity: Number(team.capacity), dispatchStatus };
 }
 

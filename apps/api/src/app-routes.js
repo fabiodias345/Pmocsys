@@ -7,6 +7,7 @@ const { SERVICE_DURATION_MINUTES, isWorkingDay, addDays } = require('../../../pa
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
 const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason, robotEvidenceValidationReason } = require('./robot-evidence');
+const { routeUnassignedOperationalOrders } = require('./service-order-routing');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
@@ -76,6 +77,7 @@ async function getRoute(request, response, user, date) {
     return json(response, 404, { error: 'technician_not_found' }, request);
   }
   const routeDate = await operationalDate(tech.company_id, date);
+  await routeUnassignedOperationalOrders(tech.company_id, routeDate);
 
   // 2. Ordens da agenda e corretivas atribuídas à equipe
   const orders = (await pool.query(
@@ -105,7 +107,7 @@ async function getRoute(request, response, user, date) {
      FROM service_orders o
      JOIN equipment eq ON eq.id = o.equipment_id
      JOIN units u ON u.id = eq.unit_id
-       WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'air_curtain', 'movement')
+       WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
        AND COALESCE(o.scheduled_for, o.request_date) <= $2
        AND o.status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY 8, 6`,
@@ -351,7 +353,7 @@ async function syncServices(request, response, user, body) {
         );
       };
 
-      const roomTaskId = Number(roomEvaluationId || (['pressure', 'air_quality'].includes(serviceType) ? orderId : 0));
+      const roomTaskId = Number(roomEvaluationId || 0);
       if (Number.isInteger(roomTaskId) && roomTaskId > 0 && ['pressure', 'air_quality'].includes(serviceType)) {
         const roomTask = (await client.query(
           `SELECT t.id, t.evaluation_type, t.status
@@ -379,7 +381,7 @@ async function syncServices(request, response, user, body) {
          WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
          UNION ALL
          SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, NULL::boolean, NULL::timestamptz, NULL::timestamptz, 'service_order' AS order_source FROM service_orders
-         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'exhaust', 'air_curtain', 'movement')
+         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
            AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
         [orderId, tech.team_id],

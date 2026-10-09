@@ -22,23 +22,44 @@ function addDeleteButtons() {
 new MutationObserver(addDeleteButtons).observe(ordersList, { childList: true, subtree: true });
 
 const orderForm = document.querySelector('#order-form');
+orderForm?.querySelector('[name="teamName"]')?.closest('.field')?.remove();
 const originalSubmit = orderForm?.onsubmit;
-const fieldNames = ['requestNumber', 'requestDate', 'priority', 'serviceCode', 'serviceType', 'quantity', 'requestingOrg', 'requesterName', 'requesterContact', 'requesterEmail', 'situation', 'executionLocation', 'serviceDescription', 'teamName', 'technicianName', 'technicianPhone', 'dispatchStatus', 'status', 'assignedTo'];
+const fieldNames = ['requestNumber', 'requestDate', 'equipmentIdentifier', 'priority', 'serviceCode', 'serviceType', 'quantity', 'requestingOrg', 'requesterName', 'requesterContact', 'requesterEmail', 'situation', 'executionLocation', 'serviceDescription', 'teamName', 'teamId', 'technicianName', 'technicianPhone', 'dispatchStatus', 'status', 'assignedTo'];
 
 function editOrder(order) {
   if (!orderForm || typeof openModal !== 'function') return;
   openModal();
   orderForm.dataset.editId = order.id;
   document.querySelector('#modal-title').textContent = 'Editar solicitação';
-  fieldNames.forEach((name) => { if (orderForm.elements[name]) orderForm.elements[name].value = order[name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)] ?? ''; });
+  fieldNames.forEach((name) => {
+    const field = orderForm.elements[name];
+    if (!field) return;
+    const value = order[name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)] ?? '';
+    if (name === 'teamId' && value && !field.querySelector(`option[value="${value}"]`)) field.add(new Option(order.team_name || `Equipe ${value}`, value));
+    field.value = name === 'requestDate' ? String(value).slice(0, 10) : name === 'teamId' && order.team_assignment_source !== 'manual' ? '' : value;
+  });
+  orderForm.elements.serviceType.dispatchEvent(new Event('change'));
   if (typeof updatePricePreview === 'function') updatePricePreview();
 }
 
 if (orderForm && originalSubmit) orderForm.onsubmit = async (event) => {
-  if (!orderForm.dataset.editId) return originalSubmit(event);
   event.preventDefault();
   const message = document.querySelector('#message');
   try {
+    if (!orderForm.dataset.editId) {
+      const data = await request('/service-orders', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(orderForm))) });
+      await load();
+      if (!data.assignedTeam) {
+        orderForm.dataset.editId = data.serviceOrder.id;
+        document.querySelector('#modal-title').textContent = 'Editar solicitação';
+        message.hidden = false;
+        message.textContent = 'Solicitação salva, mas nenhuma equipe compatível foi encontrada. Selecione uma equipe para enviar ao APK.';
+        return;
+      }
+      closeModal();
+      orderForm.reset();
+      return;
+    }
     await request('/service-orders', { method: 'PUT', body: JSON.stringify({ id: Number(orderForm.dataset.editId), ...Object.fromEntries(new FormData(orderForm)) }) });
     delete orderForm.dataset.editId;
     closeModal();
