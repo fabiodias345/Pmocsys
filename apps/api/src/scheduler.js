@@ -90,6 +90,7 @@ function condenserTeamForPair(evaporatorOrder, selectedTeamId) {
 }
 
 function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstablishmentId) {
+  const correctiveBusy = correctiveBusyEstablishments instanceof Set ? correctiveBusyEstablishments : new Set();
   const huTeams = teams.filter((team) => team.active !== false && String(teamEstablishmentId(team)) === String(huEstablishmentId));
   const filter = huTeams.find((team) => team.role === 'filter');
   const hygiene = huTeams.find((team) => team.role === 'hygienization');
@@ -97,9 +98,17 @@ function automaticDailyAssignments(teams, correctiveBusyEstablishments, huEstabl
   if (filter) assignments.push({ teamId: filter.id, serviceType: 'filter_cleaning', quantity: filter.filterCleaning });
   if (filter?.monthlyServiceTypes?.includes('hygienization')) assignments.push({ teamId: filter.id, serviceType: 'hygienization', quantity: filter.hygienization });
   if (hygiene) assignments.push({ teamId: hygiene.id, serviceType: 'hygienization', quantity: hygiene.hygienization });
+  huTeams
+    .filter((team) => team.role === 'corrective' && !correctiveBusy.has(String(teamEstablishmentId(team))))
+    .forEach((team) => assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: team.hygienization }));
   teams
     .filter((team) => team.active !== false && team.role === 'general' && String(teamEstablishmentId(team)) !== String(huEstablishmentId))
-    .forEach((team) => assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: team.hygienization }));
+    .forEach((team) => {
+      if (correctiveBusy.has(String(teamEstablishmentId(team)))) return;
+      const serviceTypes = team.monthlyServiceTypes || ['hygienization'];
+      if (serviceTypes.includes('filter_cleaning')) assignments.push({ teamId: team.id, serviceType: 'filter_cleaning', quantity: team.filterCleaning });
+      if (serviceTypes.includes('hygienization')) assignments.push({ teamId: team.id, serviceType: 'hygienization', quantity: team.hygienization });
+    });
   return assignments;
 }
 
@@ -207,7 +216,9 @@ async function loadState(client, companyId, referenceDate, establishmentId = nul
 
 function applyMonthlyTeamCapabilities(state, date) {
   const huId = [...state.estCode.entries()].find(([, code]) => String(code).toUpperCase() === 'HU')?.[0];
+  const aehuId = [...state.estCode.entries()].find(([, code]) => ['HE', 'AEHU'].includes(String(code).toUpperCase()))?.[0];
   const huEquipment = state.equipment.filter((item) => String(item.establishmentId) === String(huId));
+  const aehuEquipment = state.equipment.filter((item) => String(item.establishmentId) === String(aehuId));
   const month = monthOfDate(date);
   const [year, monthNumber] = month.split('-').map(Number);
   const monthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
@@ -217,27 +228,34 @@ function applyMonthlyTeamCapabilities(state, date) {
   const completedFilters = completedThisMonth('filter_cleaning');
   const completedHygiene = completedThisMonth('hygienization');
   const completedCondenser = completedThisMonth('condenser_cleaning');
-  const openFor = (type) => state.open.filter((row) => row.serviceType === type && String(row.establishmentId) === String(huId));
-  const openHygiene = openFor('hygienization');
-  const openCondenser = openFor('condenser_cleaning');
-  const openInMonth = (type) => openFor(type).filter((row) => monthOfDate(row.scheduledFor) === month);
-  const hygieneCovered = new Set([...completedHygiene, ...openInMonth('hygienization').map((row) => String(row.equipmentId))]);
+  const openFor = (type, establishmentId) => state.open.filter((row) => row.serviceType === type && String(row.establishmentId) === String(establishmentId));
+  const openHygiene = openFor('hygienization', huId);
+  const openCondenser = openFor('condenser_cleaning', huId);
+  const openInMonth = (type, establishmentId) => openFor(type, establishmentId).filter((row) => monthOfDate(row.scheduledFor) === month);
+  const hygieneCovered = new Set([...completedHygiene, ...openInMonth('hygienization', huId).map((row) => String(row.equipmentId))]);
   const pendingFilters = dayFilterCandidates(huEquipment, state.lastCompleted, monthEnd, new Set(), hygieneCovered)
     .filter((item) => !completedFilters.has(String(item.equipmentId)));
   const pendingHygiene = monthHygieneCandidates(huEquipment, state.lastCompleted, monthEnd, hygieneCovered);
   const pendingCondenser = condenserCandidates(huEquipment, state.lastCompleted, monthEnd, new Set(), { firstImplementation: state.firstImplementation })
     .filter((item) => !completedCondenser.has(String(item.equipmentId)));
   const openPreventivesDue = [...openHygiene, ...openCondenser].some((row) => row.scheduledFor <= monthEnd);
-  const filtersComplete = pendingFilters.length === 0 && openInMonth('filter_cleaning').length === 0;
+  const filtersComplete = pendingFilters.length === 0 && openInMonth('filter_cleaning', huId).length === 0;
   const preventivesComplete = pendingHygiene.length === 0 && pendingCondenser.length === 0 && !openPreventivesDue;
+
+  const aehuHygieneCovered = new Set([...completedHygiene, ...openInMonth('hygienization', aehuId).map((row) => String(row.equipmentId))]);
+  const aehuPendingFilters = dayFilterCandidates(aehuEquipment, state.lastCompleted, monthEnd, new Set(), aehuHygieneCovered)
+    .filter((item) => !completedFilters.has(String(item.equipmentId)));
+  const aehuFiltersComplete = aehuPendingFilters.length === 0 && openInMonth('filter_cleaning', aehuId).length === 0;
   for (const team of state.teams) {
-    if (String(team.establishmentId) !== String(huId)) continue;
-    if (team.role === 'filter') {
+    const teamEstablishmentId = String(team.establishmentId);
+    if (teamEstablishmentId === String(huId) && team.role === 'filter') {
       team.monthlyServiceTypes = ['filter_cleaning'];
       if (filtersComplete) team.monthlyServiceTypes.push('hygienization', 'condenser_cleaning');
       team.canSupportCorrectives = filtersComplete && preventivesComplete;
-    } else if (team.role === 'hygienization') {
+    } else if (teamEstablishmentId === String(huId) && team.role === 'hygienization') {
       team.canSupportCorrectives = preventivesComplete;
+    } else if (teamEstablishmentId === String(aehuId) && team.role === 'general') {
+      team.monthlyServiceTypes = aehuFiltersComplete ? ['hygienization', 'condenser_cleaning'] : ['filter_cleaning'];
     }
   }
 }

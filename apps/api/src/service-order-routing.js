@@ -1,5 +1,7 @@
 const { pool } = require('./db');
 
+// Official team priorities are documented in docs/regras-agenda-operacional.md.
+
 const HU_CORRECTIVE_TYPES = ['corrective', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement'];
 const ROUTING = {
   filter_cleaning: { hu: ['filter'], aehu: ['general'] },
@@ -14,12 +16,12 @@ const ROUTING = {
   movement: { hu: ['corrective'], aehu: ['general'] },
 };
 
-async function routeOperationalOrder({ companyId, serviceOrderId, establishmentId, serviceType, priority, additionalTeamIds = [], assignmentSource = 'automatic' }) {
-  const establishment = (await pool.query('SELECT code FROM establishments WHERE id=$1 AND company_id=$2', [establishmentId, companyId])).rows[0];
+async function routeOperationalOrder({ companyId, serviceOrderId, establishmentId, serviceType, priority, additionalTeamIds = [], assignmentSource = 'automatic', queryable = pool }) {
+  const establishment = (await queryable.query('SELECT code FROM establishments WHERE id=$1 AND company_id=$2', [establishmentId, companyId])).rows[0];
   const roles = ROUTING[serviceType]?.[['HE', 'AEHU'].includes(String(establishment?.code || '').toUpperCase()) ? 'aehu' : 'hu'];
   if (!roles) return { assigned: false, reason: 'service_type_keeps_manual_triage' };
   const extraIds = new Set(additionalTeamIds.map(String));
-  const teams = (await pool.query(`
+  const teams = (await queryable.query(`
     SELECT t.id, t.name, t.role, t.capacity_minutes AS capacity,
       (SELECT COALESCE(SUM(GREATEST(o.quantity, 1) * 60), 0)::int FROM service_orders o
        WHERE o.team_id=t.id AND o.status IN ('planned','scheduled','in_progress')) AS order_load,
@@ -43,7 +45,7 @@ async function routeOperationalOrder({ companyId, serviceOrderId, establishmentI
   const load = Number(team.order_load) + Number(team.agenda_load);
   const dispatchStatus = priority === 'urgent' || priority === 'high' ? 'ready' : 'pending';
   const source = roles.includes(team.role) ? 'automatic' : assignmentSource;
-  await pool.query(`UPDATE service_orders SET team_id=$2, team_name=$3, dispatch_status=$4, team_assignment_source=$5
+  await queryable.query(`UPDATE service_orders SET team_id=$2, team_name=$3, dispatch_status=$4, team_assignment_source=$5
     WHERE id=$1 AND status IN ('planned','scheduled')`, [serviceOrderId, team.id, team.name, dispatchStatus, source]);
   return { assigned: true, teamId: team.id, teamName: team.name, capacityUsed: load, capacity: Number(team.capacity), dispatchStatus };
 }

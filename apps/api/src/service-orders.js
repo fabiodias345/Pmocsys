@@ -35,7 +35,7 @@ const select = `SELECT o.id, o.request_number, o.request_date, o.priority, o.sta
 
 async function handleServiceOrders(request, response, user, url) {
   if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-  if (request.method === 'GET' && url.pathname === '/service-orders') { await routeUnassignedOperationalOrders(user.companyId, new Date().toISOString().slice(0, 10)); const scoped = await scope(user, url.searchParams.get('establishmentId') ? Number(url.searchParams.get('establishmentId')) : null); const result = await pool.query(`${select} WHERE ${scoped.where} AND o.status NOT IN ('completed', 'cancelled') ORDER BY o.request_date DESC, o.id DESC`, scoped.params); const completed = await pool.query(`SELECT COUNT(*)::int AS total FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN establishments oe ON oe.id = o.establishment_id WHERE ${scoped.where} AND o.status = 'completed' AND o.completed_at >= date_trunc('month', CURRENT_DATE)`, scoped.params); return json(response, 200, { serviceOrders: result.rows, completedThisMonth: completed.rows[0].total }, request); }
+  if (request.method === 'GET' && url.pathname === '/service-orders') { const date = new Date().toISOString().slice(0, 10); await routeUnassignedOperationalOrders(user.companyId, date, (establishmentId, targetDate) => correctiveSupportTeamIds({ companyId: user.companyId, establishmentId, date: targetDate })); const scoped = await scope(user, url.searchParams.get('establishmentId') ? Number(url.searchParams.get('establishmentId')) : null); const result = await pool.query(`${select} WHERE ${scoped.where} AND o.status NOT IN ('completed', 'cancelled') ORDER BY o.request_date DESC, o.id DESC`, scoped.params); const completed = await pool.query(`SELECT COUNT(*)::int AS total FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN establishments oe ON oe.id = o.establishment_id WHERE ${scoped.where} AND o.status = 'completed' AND o.completed_at >= date_trunc('month', CURRENT_DATE)`, scoped.params); return json(response, 200, { serviceOrders: result.rows, completedThisMonth: completed.rows[0].total }, request); }
   if (request.method === 'PUT' && (url.pathname === '/service-orders' || /^\/service-orders\/\d+$/.test(url.pathname))) {
     const body = await readBody(request);
     const orderId = Number(url.pathname === '/service-orders' ? body.id : url.pathname.split('/').pop());
@@ -56,13 +56,37 @@ async function handleServiceOrders(request, response, user, url) {
     const team = item.teamId ? (await pool.query('SELECT id, name, role FROM teams WHERE id=$1 AND company_id=$2 AND establishment_id=$3 AND active=true', [item.teamId, user.companyId, accessible.rows[0].establishment_id])).rows[0] : null;
     if (item.teamId && !team) return json(response, 404, { error: 'team_not_found' }, request);
     const params = [item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || null, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id, team?.id || null, team ? 'manual' : 'automatic', orderId];
-    const result = await pool.query(`UPDATE service_orders o SET request_number=$1, request_date=$2, priority=$3, status=$4, requesting_org=$5, requester_name=$6, requester_contact=$7, requester_email=$8, execution_location=$9, service_code=$10, service_description=$11, situation=$12, payment_mode=$13, budget_classification=$14, standard_unit=$15, quantity=$16, estimated_value=$17, source_document_name=$18, team_name=$19, technician_name=$20, technician_phone=$21, assigned_to=$22, dispatch_status=$23, service_type=$24, unit_price=$25, price_id=$26, team_id=$27, team_assignment_source=$28 WHERE o.id = $29 RETURNING o.id, o.request_number`, params);
-    if (!result.rows[0]) return json(response, 404, { error: 'service_order_not_found' }, request);
-    if (!team && ['planned', 'scheduled'].includes(item.status)) await routeOperationalOrder({ companyId: user.companyId, serviceOrderId: orderId, establishmentId: accessible.rows[0].establishment_id, serviceType: item.serviceType, priority: item.priority });
-    if (team?.role === 'corrective' && HU_CORRECTIVE_TYPES.includes(item.serviceType)) {
-      const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
-      await rebalanceCorrectiveDayTasks({ companyId: user.companyId, date, establishmentId: accessible.rows[0].establishment_id });
+    const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
+    const additionalTeamIds = !team && HU_CORRECTIVE_TYPES.includes(item.serviceType)
+      ? await correctiveSupportTeamIds({ companyId: user.companyId, establishmentId: accessible.rows[0].establishment_id, date })
+      : [];
+    const client = await pool.connect();
+    let result;
+    let routing = null;
+    try {
+      await client.query('BEGIN');
+      result = await client.query(`UPDATE service_orders o SET request_number=$1, request_date=$2, priority=$3, status=$4, requesting_org=$5, requester_name=$6, requester_contact=$7, requester_email=$8, execution_location=$9, service_code=$10, service_description=$11, situation=$12, payment_mode=$13, budget_classification=$14, standard_unit=$15, quantity=$16, estimated_value=$17, source_document_name=$18, team_name=$19, technician_name=$20, technician_phone=$21, assigned_to=$22, dispatch_status=$23, service_type=$24, unit_price=$25, price_id=$26, team_id=$27, team_assignment_source=$28 WHERE o.id = $29 RETURNING o.id, o.request_number`, params);
+      if (!result.rows[0]) {
+        await client.query('ROLLBACK');
+        return json(response, 404, { error: 'service_order_not_found' }, request);
+      }
+      if (!team) {
+        routing = ['planned', 'scheduled'].includes(item.status)
+          ? await routeOperationalOrder({ companyId: user.companyId, serviceOrderId: orderId, establishmentId: accessible.rows[0].establishment_id, serviceType: item.serviceType, priority: item.priority, additionalTeamIds, assignmentSource: additionalTeamIds.length ? 'automatic_support' : 'automatic', queryable: client })
+          : { assigned: false };
+        if (!routing.assigned) {
+          await client.query('ROLLBACK');
+          return json(response, 409, { error: 'team_assignment_required', message: 'A solicitação não foi salva: não foi possível atribuir uma equipe.' }, request);
+        }
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
+    if (HU_CORRECTIVE_TYPES.includes(item.serviceType)) await rebalanceCorrectiveDayTasks({ companyId: user.companyId, date, establishmentId: accessible.rows[0].establishment_id });
     return json(response, 200, { serviceOrder: result.rows[0] }, request);
   }
   if (request.method === 'DELETE' && /^\/service-orders\/\d+$/.test(url.pathname)) {
@@ -101,24 +125,32 @@ async function handleServiceOrders(request, response, user, url) {
       if (!team) return json(response, 404, { error: 'team_not_found' }, request);
     }
     const values = [item.unitId, establishmentId, equipment.rows[0].id, team?.id || null, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || null, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id, team ? 'manual' : 'automatic'];
-    const result = await pool.query(`INSERT INTO service_orders (unit_id, establishment_id, equipment_id, team_id, request_number, request_date, priority, status, requesting_org, requester_name, requester_contact, requester_email, execution_location, service_code, service_description, situation, payment_mode, budget_classification, standard_unit, quantity, estimated_value, source_document_name, team_name, technician_name, technician_phone, assigned_to, dispatch_status, service_type, unit_price, price_id, team_assignment_source) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id, request_number`, values);
-    if (team) {
-      if (team.role === 'corrective' && HU_CORRECTIVE_TYPES.includes(item.serviceType)) {
-        const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
-        await rebalanceCorrectiveDayTasks({ companyId: user.companyId, date, establishmentId });
-      }
-      return json(response, 201, { serviceOrder: result.rows[0], assignedTeam: { id: team.id, name: team.name } }, request);
-    }
     const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
     const additionalTeamIds = HU_CORRECTIVE_TYPES.includes(item.serviceType)
       ? await correctiveSupportTeamIds({ companyId: user.companyId, establishmentId, date })
       : [];
-    const routing = await routeOperationalOrder({ companyId: user.companyId, serviceOrderId: result.rows[0].id, establishmentId, serviceType: item.serviceType, priority: item.priority, additionalTeamIds, assignmentSource: additionalTeamIds.length ? 'automatic_support' : 'automatic' });
-    if (routing.assigned && HU_CORRECTIVE_TYPES.includes(item.serviceType)) {
-      const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
-      await rebalanceCorrectiveDayTasks({ companyId: user.companyId, date, establishmentId });
+    const client = await pool.connect();
+    let result;
+    let routing = null;
+    try {
+      await client.query('BEGIN');
+      result = await client.query(`INSERT INTO service_orders (unit_id, establishment_id, equipment_id, team_id, request_number, request_date, priority, status, requesting_org, requester_name, requester_contact, requester_email, execution_location, service_code, service_description, situation, payment_mode, budget_classification, standard_unit, quantity, estimated_value, source_document_name, team_name, technician_name, technician_phone, assigned_to, dispatch_status, service_type, unit_price, price_id, team_assignment_source) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id, request_number`, values);
+      if (!team) {
+        routing = await routeOperationalOrder({ companyId: user.companyId, serviceOrderId: result.rows[0].id, establishmentId, serviceType: item.serviceType, priority: item.priority, additionalTeamIds, assignmentSource: additionalTeamIds.length ? 'automatic_support' : 'automatic', queryable: client });
+        if (!routing.assigned) {
+          await client.query('ROLLBACK');
+          return json(response, 409, { error: 'team_assignment_required', message: 'A solicitação não foi salva: não foi possível atribuir uma equipe.' }, request);
+        }
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    const assignedTeam = routing.assigned ? { id: routing.teamId, name: routing.teamName } : null;
+    if (HU_CORRECTIVE_TYPES.includes(item.serviceType)) await rebalanceCorrectiveDayTasks({ companyId: user.companyId, date, establishmentId });
+    const assignedTeam = team ? { id: team.id, name: team.name } : { id: routing.teamId, name: routing.teamName };
     return json(response, 201, { serviceOrder: result.rows[0], assignedTeam }, request);
   }
   return false;

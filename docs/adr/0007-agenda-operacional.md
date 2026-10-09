@@ -2,7 +2,8 @@
 
 > Atualização em 19/09/2026: a API amplia `service_orders` para
 > corretiva, duto, exaustão, cortina de ar, pressão, qualidade do ar e movimentação.
-> A exclusividade
+> A distribuição oficial das Equipes 01–04 está em
+> [Regras da Agenda Operacional](../regras-agenda-operacional.md). A exclusividade
 > corretiva abaixo é histórica. Preventivas seguem em `agenda_services`.
 > Preços não constituem faturamento completo; ver [PRD](../../prd.md).
 
@@ -10,9 +11,7 @@
 
 ## Atualização operacional consolidada
 
-A distribuição oficial utiliza quatro equipes: Equipe 1 para filtros no HU,
-Equipe 2 para higienização no HU, Equipe 3 para corretivas no HU e Equipe 4 para
-filtros, higienização e corretivas no AEHU, com apoio eventual ao HU.
+Consulte a referência canônica para as prioridades atuais das quatro equipes.
 
 A limpeza anual da condensadora é um serviço preventivo independente, em visita
 separada da higienização da evaporadora. Chuva bloqueia somente essa visita externa.

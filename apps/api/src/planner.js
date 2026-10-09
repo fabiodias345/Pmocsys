@@ -191,15 +191,19 @@ function dailyServiceCapacity(team, serviceType) {
 // Tipos de serviço que a equipe executa em uma data, conforme o override do
 // admin (modos da seção 9 das regras). 'auto' segue o papel; 'filter' e
 // 'hygienization' restringem o dia; 'disabled' não executa nada no dia.
-// `correctiveBusyEstIds`: estabelecimentos com corretiva aberta (equipe
-// corrective não recebe preventivas.
+// `correctiveBusyEstIds`: com corretiva aberta, Equipes 3 e 4 aguardam antes
+// de assumir preventivas ou demais serviços da fila automática.
 function dayServiceTypes(team, override, correctiveBusyEstIds) {
   const operation = override && typeof override === 'object' ? override : null;
   const mode = operation?.mode || override || 'auto';
-  const byRole = { filter: ['filter_cleaning'], hygienization: ['hygienization', 'condenser_cleaning'], corrective: [], general: ['filter_cleaning', 'hygienization', 'condenser_cleaning'] };
-  const allowed = team.manualOverride
+  const establishmentId = String(team.operatingEstablishmentId || team.establishmentId);
+  const correctiveBusy = correctiveBusyEstIds instanceof Set && correctiveBusyEstIds.has(establishmentId);
+  const byRole = { filter: ['filter_cleaning'], hygienization: ['hygienization', 'condenser_cleaning'], corrective: ['hygienization', 'condenser_cleaning'], general: ['filter_cleaning', 'hygienization', 'condenser_cleaning'] };
+  let allowed = team.manualOverride
     ? ['filter_cleaning', 'hygienization', 'condenser_cleaning']
     : team.monthlyServiceTypes || byRole[team.role] || [];
+  // Automatic: teams 3 and 4 stop preventive work while their base has open corrective orders.
+  if (!team.manualOverride && correctiveBusy && ['corrective', 'general'].includes(team.role)) allowed = [];
   if (mode === 'disabled' || mode === 'corrective') return [];
   let requested = allowed;
   if (operation?.serviceTypes?.length) requested = operation.serviceTypes;
