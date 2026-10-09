@@ -10,8 +10,22 @@ const serviceLabels = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
   corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', air_quality: 'Qualidade do ar', movement: 'Movimentação', pressure: 'Pressão',
 };
+const pdfFontCandidates = [
+  {
+    regular: process.env.PMOC_PDF_FONT_REGULAR || '/usr/share/fonts/liberation/LiberationSans-Regular.ttf',
+    bold: process.env.PMOC_PDF_FONT_BOLD || '/usr/share/fonts/liberation/LiberationSans-Bold.ttf',
+  },
+  { regular: 'C:/Windows/Fonts/arial.ttf', bold: 'C:/Windows/Fonts/arialbd.ttf' },
+];
 const storageRoot = () => process.env.PMOC_STORAGE_DIR || path.join(process.cwd(), 'output', 'pmoc');
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+
+function registerPdfFonts(doc) {
+  const fonts = pdfFontCandidates.find(({ regular, bold }) => fs.existsSync(regular) && fs.existsSync(bold));
+  if (!fonts) throw new Error('pmoc_pdf_font_not_found');
+  doc.registerFont('PmocSans', fonts.regular);
+  doc.registerFont('PmocSans-Bold', fonts.bold);
+}
 
 function previousPeriod(date = new Date().toISOString().slice(0, 10)) {
   const [year, month] = date.slice(0, 7).split('-').map(Number);
@@ -35,12 +49,13 @@ function shouldCreateDossier(dossier) { return !dossier || !['sent', 'signed'].i
 function pdfBuffer(title, period, rows, footer) {
   return new Promise((resolve) => {
     const doc = new PDFDocument({ margin: 36, size: 'A4', bufferPages: true }); const chunks = [];
+    registerPdfFonts(doc);
     doc.on('data', (chunk) => chunks.push(chunk)); doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.fontSize(18).fillColor('#145f4b').text('PMOCSYS'); doc.fontSize(14).fillColor('#162b25').text(title);
-    doc.fontSize(9).fillColor('#555').text(`Competência: ${period} | Gerado em: ${new Date().toLocaleString('pt-BR')}`); doc.moveDown();
-    rows.forEach((row) => { doc.fontSize(8).fillColor('#222').text(row); });
-    if (footer) { doc.moveDown(); doc.fontSize(10).fillColor('#162b25').text(footer); }
-    const range = doc.bufferedPageRange(); for (let i = range.start; i < range.start + range.count; i += 1) { doc.switchToPage(i); doc.fontSize(8).fillColor('#666').text(`PMOCSYS | Página ${i + 1} de ${range.count}`, 36, 790, { align: 'center', width: 523 }); }
+    doc.font('PmocSans-Bold').fontSize(18).fillColor('#145f4b').text('PMOCSYS'); doc.font('PmocSans-Bold').fontSize(14).fillColor('#162b25').text(title);
+    doc.font('PmocSans').fontSize(9).fillColor('#555').text(`Competência: ${period} | Gerado em: ${new Date().toLocaleString('pt-BR')}`); doc.moveDown();
+    rows.forEach((row) => { doc.font('PmocSans').fontSize(8).fillColor('#222').text(row); });
+    if (footer) { doc.moveDown(); doc.font('PmocSans').fontSize(10).fillColor('#162b25').text(footer); }
+    const range = doc.bufferedPageRange(); for (let i = range.start; i < range.start + range.count; i += 1) { doc.switchToPage(i); doc.font('PmocSans').fontSize(8).fillColor('#666').text(`PMOCSYS | Página ${i + 1} de ${range.count}`, 36, 790, { align: 'center', width: 523 }); }
     doc.end();
   });
 }
@@ -75,27 +90,28 @@ function equipmentSections(expected, records) {
 function completePdf(establishmentCode, period, expected, records, summary, fieldMap = new Map(), { demo = false } = {}) {
   return new Promise((resolve) => {
     const doc = new PDFDocument({ margin: 34, size: 'A4', bufferPages: true }); const chunks = [];
+    registerPdfFonts(doc);
     doc.on('data', (chunk) => chunks.push(chunk)); doc.on('end', () => resolve(Buffer.concat(chunks)));
     const groups = equipmentSections(expected, records);
     doc.rect(0, 0, 595, 12).fill('#0b4c52');
-    doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(20).text('PMOCSYS', 40, 34);
+    doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(20).text('PMOCSYS', 40, 34);
     doc.fillColor('#183a42').fontSize(17).text('Relatório mensal de manutenção', 40, 63);
-    doc.fillColor('#49666b').font('Helvetica').fontSize(10).text(`Estabelecimento ${establishmentCode}  |  Competência ${period}`, 40, 91);
-    if (demo) doc.fillColor('#a45c00').font('Helvetica-Bold').fontSize(9).text('DEMONSTRAÇÃO - NÃO OFICIAL', 360, 40, { width: 195, align: 'right' });
+    doc.fillColor('#49666b').font('PmocSans').fontSize(10).text(`Estabelecimento ${establishmentCode}  |  Competência ${period}`, 40, 91);
+    if (demo) doc.fillColor('#a45c00').font('PmocSans-Bold').fontSize(9).text('DEMONSTRAÇÃO - NÃO OFICIAL', 360, 40, { width: 195, align: 'right' });
     doc.moveTo(40, 116).lineTo(555, 116).lineWidth(1).strokeColor('#c9ddda').stroke();
     doc.roundedRect(40, 134, 515, 82, 8).fill('#eff7f4');
-    doc.fillColor('#49666b').font('Helvetica-Bold').fontSize(9).text('RESUMO DA COMPETÊNCIA', 54, 146);
+    doc.fillColor('#49666b').font('PmocSans-Bold').fontSize(9).text('RESUMO DA COMPETÊNCIA', 54, 146);
     [['PREVISTAS', summary.totals.expected], ['EXECUTADAS', summary.totals.executed], ['PENDENTES', summary.totals.pending], ['INCOMPLETAS', summary.totals.incomplete]].forEach(([label, value], index) => {
       const x = 54 + index * 122;
-      doc.fillColor('#49666b').font('Helvetica-Bold').fontSize(8).text(label, x, 166, { width: 112 });
+      doc.fillColor('#49666b').font('PmocSans-Bold').fontSize(8).text(label, x, 166, { width: 112 });
       doc.fillColor('#0b4c52').fontSize(15).text(String(value), x, 181, { width: 112 });
     });
-    doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(11).text('UNIDADES INCLUÍDAS', 40, 239);
+    doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(11).text('UNIDADES INCLUÍDAS', 40, 239);
     groups.forEach((group, index) => {
       const y = 260 + index * 30;
       doc.roundedRect(40, y, 515, 25, 4).fill(index % 2 ? '#f6faf9' : '#eaf3f1');
-      doc.fillColor('#243c43').font('Helvetica').fontSize(9).text(`${group.location} / ${group.sector}`, 50, y + 8, { width: 390 });
-      doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(9).text(`${group.machines.length} máquina(s)`, 440, y + 8, { width: 105, align: 'right' });
+      doc.fillColor('#243c43').font('PmocSans').fontSize(9).text(`${group.location} / ${group.sector}`, 50, y + 8, { width: 390 });
+      doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(9).text(`${group.machines.length} máquina(s)`, 440, y + 8, { width: 105, align: 'right' });
     });
     for (const group of groups) {
       for (const machine of group.machines) {
@@ -103,8 +119,8 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
         drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels);
       }
     }
-    doc.addPage().fillColor('#145f4b').fontSize(16).text('Conformidades e pendências');
-    doc.fillColor('#222').fontSize(9).moveDown();
+    doc.addPage().font('PmocSans-Bold').fillColor('#145f4b').fontSize(16).text('Conformidades e pendências');
+    doc.font('PmocSans').fillColor('#222').fontSize(9).moveDown();
     doc.text(`Máquinas previstas: ${summary.totals.expected}`);
     doc.text(`Máquinas com execução registrada: ${summary.totals.executed}`);
     doc.text(`Máquinas pendentes: ${summary.totals.pending}`);
@@ -116,7 +132,7 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     const range = doc.bufferedPageRange();
     for (let index = range.start; index < range.start + range.count; index += 1) {
       doc.switchToPage(index);
-      doc.fontSize(8).fillColor('#666').text(`PMOCSYS | P\u00e1gina ${index + 1} de ${range.count}`, 36, 806, { align: 'center', width: 523, lineBreak: false });
+      doc.font('PmocSans').fontSize(8).fillColor('#666').text(`PMOCSYS | Página ${index + 1} de ${range.count}`, 36, 760, { align: 'center', width: 523, lineBreak: false });
     }
     doc.end();
   });
@@ -266,4 +282,4 @@ async function handlePmocClosing(request, response, user, url) {
   return false;
 }
 
-module.exports = { previousPeriod, buildConformanceSummary, dossierFilename, shouldCreateDossier, equipmentSections, createMonthlyDossier, generatePreview, generateEstablishmentPreview, handlePmocClosing };
+module.exports = { previousPeriod, buildConformanceSummary, dossierFilename, shouldCreateDossier, equipmentSections, completePdf, createMonthlyDossier, generatePreview, generateEstablishmentPreview, handlePmocClosing };
