@@ -4,8 +4,11 @@ O serviço `pmocsys-web-git-deploy.timer` consulta `origin/master` a cada cinco 
 
 ## Instalação inicial no VPS
 
+O repositório é privado. Cadastre no GitHub uma chave de deploy somente leitura gerada no VPS em `/opt/pmocsys/github_deploy_key` e configure o clone para usá-la:
+
 ```sh
-git clone --branch master https://github.com/fabiodias345/Pmocsys.git /opt/pmocsys/source
+git clone --branch master git@github.com:fabiodias345/Pmocsys.git /opt/pmocsys/source
+git -C /opt/pmocsys/source config core.sshCommand 'ssh -i /opt/pmocsys/github_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
 install -m 0644 /opt/pmocsys/source/infra/systemd/pmocsys-web-git-deploy.service /etc/systemd/system/
 install -m 0644 /opt/pmocsys/source/infra/systemd/pmocsys-web-git-deploy.timer /etc/systemd/system/
 chmod 0755 /opt/pmocsys/source/scripts/deploy-web-vps.sh
