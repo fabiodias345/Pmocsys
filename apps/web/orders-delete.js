@@ -68,3 +68,43 @@ ordersList?.addEventListener('click', async (event) => {
   if (!order || !confirm(`Apagar a O.S. ${order.request_number || ''}? Essa ação não pode ser desfeita.`)) return;
   try { await request(`/service-orders/${deleteButton.dataset.delete}`, { method: 'DELETE' }); await load(); } catch (error) { alert(error.message); }
 });
+
+const updatedLabel = document.querySelector('#updated');
+if (updatedLabel && typeof request === 'function' && typeof render === 'function' && token) {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, options = {}) => {
+    const method = (options.method || input?.method || 'GET').toUpperCase();
+    return nativeFetch(input, {
+      ...options,
+      ...(method === 'GET' ? { cache: 'no-store' } : {}),
+    });
+  };
+
+  let refreshing = false;
+  async function refreshOrders() {
+    if (refreshing || document.visibilityState !== 'visible') return;
+    refreshing = true;
+    try {
+      const data = await request('/service-orders');
+      const latestOrders = data.serviceOrders || [];
+      if (JSON.stringify(latestOrders) !== JSON.stringify(orders)) {
+        orders = latestOrders;
+        render();
+        updatedLabel.textContent = 'Atualizado agora';
+      }
+      if (Number.isFinite(data.completedThisMonth)) {
+        document.querySelector('#done-count').textContent = data.completedThisMonth;
+      }
+    } catch {
+      // Mantém os dados atuais e tenta novamente na próxima atualização.
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  window.setInterval(refreshOrders, 15000);
+  window.addEventListener('focus', refreshOrders);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshOrders();
+  });
+}

@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../../services/api_client.dart';
+import '../../services/offline_media_store.dart';
 import '../../services/offline_store.dart';
 import '../../services/offline_sync_service.dart';
 import '../checklist/checklist_page.dart';
@@ -111,6 +112,7 @@ class _ServicesPageState extends State<ServicesPage>
   int _queuedCount = 0;
   String? _queuedSummary;
   String? _queuedRobotUploadUrl;
+  Set<int> _queuedOrderIds = {};
   Set<int> _locallyCompletedOrderIds = {};
   Map<int, String> _queuedStatusByOrder = {};
   Map<int, String> _queuedRobotLinkByOrder = {};
@@ -126,13 +128,13 @@ class _ServicesPageState extends State<ServicesPage>
     _demo = widget.session.token == 'demo';
     _load();
     if (!_demo) {
-      _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
-        (results) {
-          if (results.any((result) => result != ConnectivityResult.none)) {
-            _syncPending();
-          }
-        },
-      );
+      _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+        results,
+      ) {
+        if (results.any((result) => result != ConnectivityResult.none)) {
+          _syncPending();
+        }
+      });
       _syncRetryTimer = Timer.periodic(
         const Duration(seconds: 15),
         (_) => _retryPendingSync(),
@@ -215,10 +217,46 @@ class _ServicesPageState extends State<ServicesPage>
       if (mounted) setState(() => _manualSyncInProgress = false);
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
+  }
+
+  Future<void> _discardLocalExecution(int orderId, {String? identifier}) async {
+    final orderLabel = identifier ?? 'O.S. #$orderId';
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir pendência deste aparelho?'),
+        content: Text(
+          '$orderLabel: serão apagados do aparelho os dados e anexos ainda não sincronizados. A O.S. na web não será alterada.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Excluir pendência'),
+          ),
+        ],
+      ),
+    );
+    if (discard != true || !mounted) return;
+
+    final store = OfflineStore.instance;
+    final items = await store.outbox(widget.session);
+    final mediaStore = OfflineMediaStore();
+    for (final item in items.where(
+      (item) => int.tryParse(item['order_id'].toString()) == orderId,
+    )) {
+      final executionId = item['execution_id']! as String;
+      await store.removeSynced(widget.session, executionId);
+      await mediaStore.deleteExecution(executionId);
+    }
+    await _refreshOutboxSummary();
   }
 
   Future<void> _refreshOutboxSummary() async {
@@ -228,11 +266,13 @@ class _ServicesPageState extends State<ServicesPage>
     final statuses = <int, String>{};
     final robotLinks = <int, String>{};
     final locallyCompleted = <int>{};
+    final queuedOrderIds = <int>{};
     String? summary;
     String? summaryRobotLink;
     for (final item in items) {
       final orderId = int.tryParse(item['order_id'].toString());
       if (orderId != null) {
+        queuedOrderIds.add(orderId);
         locallyCompleted.add(orderId);
         final payload =
             jsonDecode(item['payload']! as String) as Map<String, dynamic>;
@@ -256,10 +296,14 @@ class _ServicesPageState extends State<ServicesPage>
             payload['serviceType'] == 'duct' &&
             (payload['checklistAnswers'] as List? ?? const [])
                 .whereType<Map>()
-                .any((answer) =>
-                    answer['value'] == true &&
-                    answer['label']?.toString().toLowerCase().contains('rob') ==
-                        true);
+                .any(
+                  (answer) =>
+                      answer['value'] == true &&
+                      answer['label']?.toString().toLowerCase().contains(
+                            'rob',
+                          ) ==
+                          true,
+                );
         if (uploadUrl != null && uploadUrl.isNotEmpty) {
           robotLinks[orderId] = uploadUrl;
         }
@@ -285,6 +329,7 @@ class _ServicesPageState extends State<ServicesPage>
         _queuedCount = count;
         _queuedSummary = summary;
         _queuedRobotUploadUrl = summaryRobotLink;
+        _queuedOrderIds = queuedOrderIds;
         _locallyCompletedOrderIds = locallyCompleted;
         _queuedStatusByOrder = statuses;
         _queuedRobotLinkByOrder = robotLinks;
@@ -407,7 +452,7 @@ class _ServicesPageState extends State<ServicesPage>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          if (_queuedCount > 0 || _routeSavedAt != null)
+          if (_queuedCount > 0)
             Card(
               child: ListTile(
                 leading: Icon(
@@ -419,7 +464,21 @@ class _ServicesPageState extends State<ServicesPage>
                       : 'Rota salva neste aparelho',
                 ),
                 subtitle: _queuedCount > 0
-                    ? Text(_queuedSummary ?? 'Aguardando sincronização.')
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_queuedSummary ?? 'Aguardando sincronização.'),
+                          if (_queuedOrderIds.length == 1)
+                            TextButton.icon(
+                              onPressed: () => _discardLocalExecution(
+                                _queuedOrderIds.single,
+                              ),
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Excluir esta pendência'),
+                            ),
+                        ],
+                      )
                     : _routeSavedAt == null
                     ? null
                     : Text('Atualizada em ${_routeSavedAt!.toLocal()}'),
@@ -435,12 +494,14 @@ class _ServicesPageState extends State<ServicesPage>
               ),
             ),
           if (_demo) ...[const _DemoNotice(), const SizedBox(height: 20)],
-          FilledButton.icon(
-            onPressed: _demo ? null : () => _scanAndOpenChecklist(context),
-            icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('Ler QR Code da máquina'),
-          ),
-          const SizedBox(height: 16),
+          if (_hasScannableOrder) ...[
+            FilledButton.icon(
+              onPressed: _demo ? null : () => _scanAndOpenChecklist(context),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Ler QR Code da máquina'),
+            ),
+            const SizedBox(height: 16),
+          ],
           Text(
             widget.serviceTypeFilter == 'filter_cleaning'
                 ? 'Limpezas de filtros — hoje'
@@ -510,6 +571,12 @@ class _ServicesPageState extends State<ServicesPage>
             order: order,
             queuedStatus: _queuedStatusByOrder[order.id],
             queuedRobotLink: _queuedRobotLinkByOrder[order.id],
+            onDiscardQueued: _locallyCompletedOrderIds.contains(order.id)
+                ? () => _discardLocalExecution(
+                    order.id,
+                    identifier: routeEquipmentIdentifiers(order).join(' · '),
+                  )
+                : null,
             onTap: _locallyCompletedOrderIds.contains(order.id)
                 ? null
                 : () async {
@@ -532,15 +599,27 @@ class _ServicesPageState extends State<ServicesPage>
     return result;
   }
 
+  bool get _hasScannableOrder => (_route?.orders ?? const <RouteOrder>[]).any(
+    (order) =>
+        (widget.serviceTypeFilter == null ||
+            order.serviceType == widget.serviceTypeFilter) &&
+        !_locallyCompletedOrderIds.contains(order.id),
+  );
+
   Future<void> _scanAndOpenChecklist(BuildContext context) async {
     final scannedQr = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(builder: (_) => const _QrScannerPage()),
     );
     if (!context.mounted || scannedQr == null) return;
     final order = findRouteOrderByQr(
-      (_route?.orders ?? const <RouteOrder>[]).where(
-        (item) => !_locallyCompletedOrderIds.contains(item.id),
-      ).toList(),
+      (_route?.orders ?? const <RouteOrder>[])
+          .where(
+            (item) =>
+                (widget.serviceTypeFilter == null ||
+                    item.serviceType == widget.serviceTypeFilter) &&
+                !_locallyCompletedOrderIds.contains(item.id),
+          )
+          .toList(),
       scannedQr,
     );
     if (order == null) {
@@ -669,9 +748,7 @@ class RealServiceDetailPage extends StatelessWidget {
                     children: [
                       const Icon(Icons.place_outlined, size: 18),
                       const SizedBox(width: 6),
-                      Expanded(
-                        child: Text('Setor: ${order.sector ?? '-'}'),
-                      ),
+                      Expanded(child: Text('Setor: ${order.sector ?? '-'}')),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -997,12 +1074,14 @@ class _RealOrderCard extends StatelessWidget {
     required this.onTap,
     this.queuedStatus,
     this.queuedRobotLink,
+    this.onDiscardQueued,
   });
 
   final RouteOrder order;
   final VoidCallback? onTap;
   final String? queuedStatus;
   final String? queuedRobotLink;
+  final VoidCallback? onDiscardQueued;
 
   @override
   Widget build(BuildContext context) {
@@ -1031,7 +1110,18 @@ class _RealOrderCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  _StatusBadge(label: _orderStatusLabel(order.status)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _StatusBadge(label: _orderStatusLabel(order.status)),
+                      if (onDiscardQueued != null)
+                        IconButton(
+                          tooltip: 'Excluir pendência deste aparelho',
+                          onPressed: onDiscardQueued,
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                    ],
+                  ),
                 ],
               ),
               const SizedBox(height: 12),

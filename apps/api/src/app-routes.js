@@ -68,8 +68,8 @@ async function getRoute(request, response, user, date) {
      JOIN team_compositions tc ON tc.technician_id = t.id
      JOIN teams tm ON tm.id = tc.team_id
      JOIN establishments e ON e.id = tm.establishment_id
-     WHERE t.id = $1 AND t.active = true`,
-    [user.technicianId],
+     WHERE t.id = $1 AND t.active = true AND tc.team_id = $2`,
+    [user.technicianId, user.teamId],
   )).rows[0];
 
   if (!tech) {

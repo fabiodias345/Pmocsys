@@ -28,6 +28,8 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
   DayRoute? _route;
   String? _error;
   Timer? _syncTimer;
+  Timer? _routeRefreshTimer;
+  bool _loadingRoute = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   @override
@@ -35,18 +37,28 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
-    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
-      (_) => _syncPending(),
-    );
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+      results,
+    ) {
+      if (results.any((result) => result != ConnectivityResult.none)) {
+        _syncPending();
+        _load();
+      }
+    });
     _syncTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => _syncPending(),
+    );
+    _routeRefreshTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _load(),
     );
   }
 
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _routeRefreshTimer?.cancel();
     _connectivitySubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -54,7 +66,10 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _syncPending();
+    if (state == AppLifecycleState.resumed) {
+      _syncPending();
+      _load();
+    }
   }
 
   Future<void> _syncPending() async {
@@ -67,32 +82,40 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
   }
 
   Future<void> _load() async {
+    if (_loadingRoute) return;
+    _loadingRoute = true;
     try {
-      final cached = await OfflineStore.instance.loadRoute(
-        widget.session,
-        _todayKey(),
-      );
-      if (mounted && cached != null && _route == null) {
-        setState(() {
-          _route = cached.route;
-          _error = null;
-        });
+      try {
+        final cached = await OfflineStore.instance.loadRoute(
+          widget.session,
+          _todayKey(),
+        );
+        if (mounted && cached != null && _route == null) {
+          setState(() {
+            _route = cached.route;
+            _error = null;
+          });
+        }
+      } catch (_) {}
+      try {
+        final route = await widget.api.fetchRoute(
+          date: _todayKey(),
+          token: widget.session.token,
+        );
+        await OfflineStore.instance.saveRoute(widget.session, route);
+        if (mounted) {
+          setState(() {
+            _route = route;
+            _error = null;
+          });
+        }
+      } catch (error) {
+        if (mounted && _route == null) {
+          setState(() => _error = error.toString());
+        }
       }
-    } catch (_) {}
-    try {
-      final route = await widget.api.fetchRoute(
-        date: _todayKey(),
-        token: widget.session.token,
-      );
-      await OfflineStore.instance.saveRoute(widget.session, route);
-      if (mounted) {
-        setState(() {
-          _route = route;
-          _error = null;
-        });
-      }
-    } catch (error) {
-      if (mounted && _route == null) setState(() => _error = error.toString());
+    } finally {
+      _loadingRoute = false;
     }
   }
 
