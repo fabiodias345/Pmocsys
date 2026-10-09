@@ -101,63 +101,68 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     for (const group of groups) {
       for (const machine of group.machines) {
         doc.addPage({ margin: 30 });
-        doc.fillColor('#145f4b').fontSize(8).text(`${establishmentCode}  /  ${group.location}  /  ${group.sector}`);
-        if (demo) doc.fillColor('#9a4d00').fontSize(7).text('DEMONSTRAÇÃO — NÃO OFICIAL').moveDown(0.3);
-        doc.moveDown(0.3);
-        doc.fillColor('#162b25').fontSize(14).text(`Máquina ${machine.tag || machine.equipment_id}  |  QR Code ${machine.qr_code || '-'}`);
-        doc.fillColor('#222').fontSize(8).text(`Equipamento: ${machine.model || machine.equipment_name || '-'} | Marca: ${machine.manufacturer || '-'} | Série: ${machine.serial_number || '-'}`);
-        doc.text(`Capacidade: ${machine.capacity_label || '-'} | Criticidade: ${machine.criticality || '-'}`);
-        doc.moveDown(0.4);
-        if (!machine.records.length) {
-          doc.fillColor('#8a5a00').fontSize(9).text('PENDENTE — não há execução registrada nesta competência.');
-        }
+        const records = machine.records;
+        const wantedHeight = 195 + records.reduce((total, record) => {
+          const answers = Array.isArray(record.details?.checklistAnswers) ? record.details.checklistAnswers : Array.isArray(record.details?.checklist) ? record.details.checklist : [];
+          const photos = Array.isArray(record.details?.photos) ? record.details.photos : [];
+          return total + 135 + answers.length * 13 + Math.ceil(photos.length / 3) * 52;
+        }, 0);
+        doc.save().scale(Math.min(1, 748 / wantedHeight));
+        const left = 36; const width = 523; let y = 36;
+        const line = (value, size = 8, color = '#222', max = 115) => {
+          doc.fontSize(size).fillColor(color).text(String(value ?? '-').replace(/\s+/g, ' ').slice(0, max), left, y, { width, height: size + 4, lineBreak: false, ellipsis: true });
+          y += size + 7;
+        };
+        line('PMOCSYS', 18, '#145f4b');
+        line('FICHA INDIVIDUAL DE MANUTEN\u00c7\u00c3O', 13, '#162b25');
+        line(`Estabelecimento: ${establishmentCode}  |  Compet\u00eancia: ${period}`, 9, '#555');
+        line(`${group.location}  /  ${group.sector}`, 8, '#145f4b');
+        if (demo) line('DEMONSTRA\u00c7\u00c3O \u2014 N\u00c3O OFICIAL', 8, '#9a4d00');
+        y += 4; doc.moveTo(left, y).lineTo(left + width, y).stroke('#b8ccc4'); y += 12;
+        line(`EQUIPAMENTO  ${machine.tag || machine.equipment_id}  |  QR Code ${machine.qr_code || '-'}`, 12, '#162b25', 85);
+        line(`Equipamento: ${machine.model || machine.equipment_name || '-'}  |  Marca: ${machine.manufacturer || '-'}  |  S\u00e9rie: ${machine.serial_number || '-'}`, 8);
+        line(`Capacidade: ${machine.capacity_label || '-'}  |  Criticidade: ${machine.criticality || '-'}`, 8);
+        y += 5;
         machine.records.forEach((record, index) => {
-          doc.x = 30;
           const details = record.details || {};
-          doc.fillColor('#145f4b').fontSize(9).text(`${index + 1}. ${serviceLabels[record.record_type] || record.record_type} — ${new Date(record.performed_at).toLocaleString('pt-BR')}`);
-          doc.fillColor('#222').fontSize(7.5).text(`Técnico: ${record.performed_by || '-'} | Equipe: ${details.team_name || '-'}`);
+          line(`SERVI\u00c7O  ${serviceLabels[record.record_type] || record.record_type}  |  ${new Date(record.performed_at).toLocaleString('pt-BR')}`, 9, '#145f4b');
+          line(`T\u00e9cnico: ${record.performed_by || '-'}  |  Equipe: ${details.team_name || '-'}`, 7.5);
           const responsible = details.responsible?.name || details.responsible?.fullName || details.responsible || '-';
-          doc.text(`Responsável local: ${responsible} | Início: ${details.startedAt || '-'} | Fim: ${details.completedAt || '-'}`);
-          if (details.gps) doc.text(`GPS: ${JSON.stringify(details.gps)}`);
-          if (details.notes) doc.text(`Observações: ${details.notes}`);
+          line(`Respons\u00e1vel local: ${responsible}  |  In\u00edcio: ${details.startedAt || '-'}  |  Fim: ${details.completedAt || '-'}`, 7.5);
+          if (details.gps) line(`GPS: ${JSON.stringify(details.gps)}`, 7);
+          if (details.notes) line(`Observa\u00e7\u00f5es: ${details.notes}`, 7.5);
           const answers = Array.isArray(details.checklistAnswers) ? details.checklistAnswers : Array.isArray(details.checklist) ? details.checklist : [];
-          if (answers.length) {
-            doc.fillColor('#145f4b').fontSize(8).text('Checklist');
-            doc.fillColor('#222').fontSize(7);
-            answers.forEach((answer) => {
-              const label = answer.label || fieldMap.get(Number(answer.fieldId)) || `Campo ${answer.fieldId || '-'}`;
-              const answerValue = answer.value === true ? 'Sim' : answer.value === false ? 'Não' : displayAnswer(answer.value);
-              const observation = answer.nonConformity?.description || answer.description;
-              doc.text(`${label}: ${answerValue}${observation ? ` | Observação: ${observation}` : ''}`, { width: 540 });
-            });
-          }
+          if (answers.length) line(`Checklist (${answers.length} itens)`, 8, '#145f4b');
+          answers.forEach((answer) => {
+            const label = answer.label || fieldMap.get(Number(answer.fieldId)) || `Campo ${answer.fieldId || '-'}`;
+            const answerValue = answer.value === true ? 'Sim' : answer.value === false ? 'N\u00e3o' : displayAnswer(answer.value);
+            const observation = answer.nonConformity?.description || answer.description;
+            line(`- ${label}: ${answerValue}${observation ? ` | Observa\u00e7\u00e3o: ${observation}` : ''}`, 7, '#222', 150);
+          });
           const photos = Array.isArray(details.photos) ? details.photos : [];
           if (photos.length) {
-            doc.moveDown(0.2).fillColor('#145f4b').fontSize(8).text(`Fotos e evidências (${photos.length})`);
-            const photoTop = doc.y;
-            const columns = photos.length > 2 ? 3 : 2;
-            const cellWidth = 535 / columns;
+            line(`FOTOS E EVID\u00caNCIAS (${photos.length})`, 8, '#145f4b');
+            const columns = Math.min(3, photos.length);
+            const cellWidth = width / columns;
+            const rows = Math.ceil(photos.length / columns);
+            const photoHeight = 48;
+            const photoTop = y;
             photos.forEach((photo, photoIndex) => {
               const image = imageBuffer(photo);
-              const x = 30 + (photoIndex % columns) * cellWidth;
-              const y = photoTop + Math.floor(photoIndex / columns) * 48;
-              if (image) {
-                try { doc.image(image, x, y, { fit: [cellWidth - 8, 44] }); }
-                catch (error) { doc.fillColor('#8a5a00').fontSize(7).text(`Foto ${photoIndex + 1}: arquivo não pôde ser incorporado`, x, y); }
-              } else doc.fillColor('#222').fontSize(7).text(`Foto ${photoIndex + 1}: evidência registrada`, x, y);
+              const x = left + (photoIndex % columns) * cellWidth;
+              const photoY = photoTop + Math.floor(photoIndex / columns) * (photoHeight + 4);
+              if (image) { try { doc.image(image, x, photoY, { fit: [cellWidth - 8, photoHeight] }); } catch (error) { doc.fontSize(6).fillColor('#8a5a00').text(`Evid\u00eancia ${photoIndex + 1} indispon\u00edvel`, x, photoY, { width: cellWidth - 8, height: photoHeight, lineBreak: false }); } }
+              else doc.fontSize(6).fillColor('#555').text(`Evid\u00eancia ${photoIndex + 1} registrada`, x, photoY, { width: cellWidth - 8, height: photoHeight, lineBreak: false });
             });
-            doc.y = photoTop + Math.ceil(photos.length / columns) * 48;
-            doc.x = 30;
+            y = photoTop + rows * (photoHeight + 4);
           }
           const signature = imageBuffer(details.signature);
-          doc.fillColor('#145f4b').fontSize(8).text('Assinatura da execução');
-          if (signature) {
-            try { doc.image(signature, { fit: [100, 32], align: 'left' }); }
-            catch (error) { doc.fillColor('#222').fontSize(7).text('Assinatura registrada no sistema.'); }
-          } else doc.fillColor('#222').fontSize(7).text(details.signature ? 'Assinatura registrada no sistema.' : 'Assinatura não localizada.');
-          doc.x = 30;
-          doc.moveDown(0.3);
+          line('Assinatura da execu\u00e7\u00e3o', 8, '#145f4b');
+          if (signature) { try { doc.image(signature, left, y, { fit: [100, 28] }); } catch (error) { line('Assinatura registrada no sistema.', 7); } }
+          else line(details.signature ? 'Assinatura registrada no sistema.' : 'Assinatura n\u00e3o localizada.', 7);
+          y += 32;
         });
+        doc.restore();
       }
     }
     doc.addPage().fillColor('#145f4b').fontSize(16).text('Conformidades e pendências');
@@ -170,6 +175,11 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     doc.text(summary.pendingEquipmentIds.length ? `Equipamentos pendentes: ${summary.pendingEquipmentIds.join(', ')}` : 'Não há máquinas pendentes na competência.');
     doc.moveDown();
     doc.text('Este relatório reúne os registros disponíveis no sistema na data da geração e deve ser revisado pelo responsável técnico antes da assinatura.');
+    const range = doc.bufferedPageRange();
+    for (let index = range.start; index < range.start + range.count; index += 1) {
+      doc.switchToPage(index);
+      doc.fontSize(8).fillColor('#666').text(`PMOCSYS | P\u00e1gina ${index + 1} de ${range.count}`, 36, 806, { align: 'center', width: 523, lineBreak: false });
+    }
     doc.end();
   });
 }
@@ -270,19 +280,19 @@ async function generatePreview(companyId, period) {
   return generateEstablishmentPreview(companyId, period, 'HU');
 }
 
-async function generateEstablishmentPreview(companyId, period, code = 'HU', { completedOnly = false } = {}) {
+async function generateEstablishmentPreview(companyId, period, code = 'HU') {
   if (!['HU', 'AEHU'].includes(code)) throw new Error('invalid_establishment_code');
   const context = await establishmentContext(companyId, code, { requireContacts: false });
   const { records, expected: scheduled } = await periodRows(companyId, context.id, period);
   const eligibleRecords = completedPmocRecords(records);
   const completedIds = new Set(eligibleRecords.map((record) => String(record.equipment_id)));
-  const expected = completedOnly ? scheduled.filter((item) => completedIds.has(String(item.equipment_id))) : scheduled;
+  const expected = scheduled.filter((item) => completedIds.has(String(item.equipment_id)));
   const summary = buildConformanceSummary({ expected, records });
   const fields = await pool.query('SELECT f.id, f.label FROM service_checklist_fields f JOIN service_checklist_defs d ON d.id=f.checklist_id WHERE d.company_id=$1', [companyId]);
   const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field.label]));
   const complete = await completePdf(context.code, period, expected, eligibleRecords, summary, fieldMap, { demo: true });
-  const dir = path.join(storageRoot(), completedOnly ? 'demo' : 'preview', String(companyId), period); fs.mkdirSync(dir, { recursive: true });
-  const suffix = completedOnly ? 'DEMONSTRACAO_concluidas' : 'completo';
+  const dir = path.join(storageRoot(), 'preview', String(companyId), period); fs.mkdirSync(dir, { recursive: true });
+  const suffix = 'completo';
   const completePath = path.join(dir, `PMOC_${context.code}_${period}_${suffix}.pdf`); fs.writeFileSync(completePath, complete);
   return { period, companyId, establishment: context.code, summary, completePath, filename: path.basename(completePath), pdf: complete };
 }

@@ -40,7 +40,7 @@ form.addEventListener('submit', async (event) => {
     download.href = currentUrl;
     download.download = filename;
     const totals = ['expected', 'executed', 'pending', 'incomplete'];
-    const labels = ['Previstas', 'Com execução', 'Pendentes', 'Com evidência incompleta'];
+    const labels = ['Concluídas', 'Com execução', 'Pendentes', 'Com evidência incompleta'];
     summary.innerHTML = totals.map((key, index) => `<span>${labels[index]}<strong>${Number(response.headers.get(`x-pmoc-${key}`) || 0)}</strong></span>`).join('');
     summary.hidden = false;
     preview.hidden = false;
