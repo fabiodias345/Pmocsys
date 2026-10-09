@@ -87,34 +87,56 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     const doc = new PDFDocument({ margin: 34, size: 'A4', bufferPages: true }); const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk)); doc.on('end', () => resolve(Buffer.concat(chunks)));
     const groups = equipmentSections(expected, records);
-    doc.fillColor('#145f4b').fontSize(22).text('PMOCSYS');
-    doc.fillColor('#162b25').fontSize(17).text('Relatório mensal do PMOC');
-    doc.fillColor('#555').fontSize(10).text(`Estabelecimento: ${establishmentCode} | Competência: ${period}`);
-    if (demo) doc.fillColor('#9a4d00').fontSize(10).text('DEMONSTRAÇÃO — NÃO OFICIAL');
-    doc.moveDown();
-    doc.fillColor('#222').fontSize(9).text(`Máquinas previstas: ${summary.totals.expected} | Com execução: ${summary.totals.executed} | Pendentes: ${summary.totals.pending} | Execuções incompletas: ${summary.totals.incomplete}`);
-    doc.moveDown();
-    doc.fillColor('#145f4b').fontSize(12).text('Índice por local e setor');
-    groups.forEach((group) => {
-      doc.fillColor('#222').fontSize(8).text(`${group.location} / ${group.sector} — ${group.machines.length} máquina(s)`);
+    doc.rect(0, 0, 595, 12).fill('#0b4c52');
+    doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(20).text('PMOCSYS', 40, 34);
+    doc.fillColor('#183a42').fontSize(17).text('Relatório mensal de manutenção', 40, 63);
+    doc.fillColor('#49666b').font('Helvetica').fontSize(10).text(`Estabelecimento ${establishmentCode}  |  Competência ${period}`, 40, 91);
+    if (demo) doc.fillColor('#a45c00').font('Helvetica-Bold').fontSize(9).text('DEMONSTRAÇÃO - NÃO OFICIAL', 360, 40, { width: 195, align: 'right' });
+    doc.moveTo(40, 116).lineTo(555, 116).lineWidth(1).strokeColor('#c9ddda').stroke();
+    doc.roundedRect(40, 134, 515, 82, 8).fill('#eff7f4');
+    doc.fillColor('#49666b').font('Helvetica-Bold').fontSize(9).text('RESUMO DA COMPETÊNCIA', 54, 146);
+    [['PREVISTAS', summary.totals.expected], ['EXECUTADAS', summary.totals.executed], ['PENDENTES', summary.totals.pending], ['INCOMPLETAS', summary.totals.incomplete]].forEach(([label, value], index) => {
+      const x = 54 + index * 122;
+      doc.fillColor('#49666b').font('Helvetica-Bold').fontSize(8).text(label, x, 166, { width: 112 });
+      doc.fillColor('#0b4c52').fontSize(15).text(String(value), x, 181, { width: 112 });
+    });
+    doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(11).text('UNIDADES INCLUÍDAS', 40, 239);
+    groups.forEach((group, index) => {
+      const y = 260 + index * 30;
+      doc.roundedRect(40, y, 515, 25, 4).fill(index % 2 ? '#f6faf9' : '#eaf3f1');
+      doc.fillColor('#243c43').font('Helvetica').fontSize(9).text(`${group.location} / ${group.sector}`, 50, y + 8, { width: 390 });
+      doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(9).text(`${group.machines.length} máquina(s)`, 440, y + 8, { width: 105, align: 'right' });
     });
     for (const group of groups) {
       for (const machine of group.machines) {
-        doc.addPage({ margin: 30 });
-        const left = 36; const width = 523; let y = 36;
-        const bottom = doc.page.height - 54;
+        doc.addPage({ margin: 0 });
+        const left = 40; const width = 515; let y = 30;
+        const bottom = 790;
         let continuation = 0;
+        const drawHeader = (continued = false) => {
+          doc.rect(0, 0, 595, 12).fill('#0b4c52');
+          doc.roundedRect(left, 30, width, 86, 9).fill('#0b4c52');
+          doc.fillColor('#b8dfd7').font('Helvetica-Bold').fontSize(9).text(continued ? 'FICHA DE MANUTENCAO - CONTINUACAO' : 'FICHA INDIVIDUAL DE MANUTENCAO', left + 16, 44);
+          doc.fillColor('#fff').fontSize(18).text(machine.tag || `Equipamento ${machine.equipment_id}`, left + 16, 62, { width: 330 });
+          doc.fillColor('#e0efed').font('Helvetica').fontSize(9).text(`${group.location} / ${group.sector}  |  ${establishmentCode}  |  ${period}`, left + 16, 91, { width: width - 32 });
+          if (continued) doc.fillColor('#e0efed').fontSize(9).text(`Continuação ${continuation}`, left + width - 125, 48, { width: 108, align: 'right' });
+          y = 132;
+        };
+        drawHeader();
         const addContinuationPage = () => {
           continuation += 1;
-          doc.addPage({ margin: 30 });
-          doc.fontSize(8).fillColor('#607a7d').text(
-            `FICHA CONTINUA  ${machine.tag || machine.equipment_id}  |  Continuação ${continuation}`,
-            left, 22, { width },
-          );
-          y = 40;
+          doc.addPage({ margin: 0 });
+          drawHeader(true);
         };
         const ensureSpace = (height) => {
-          if (y + height > bottom) addContinuationPage();
+          if (y + height > bottom) { addContinuationPage(); return true; }
+          return false;
+        };
+        const section = (title) => {
+          ensureSpace(30);
+          doc.roundedRect(left, y, width, 23, 4).fill('#eaf3f1');
+          doc.fillColor('#0b4c52').font('Helvetica-Bold').fontSize(10).text(title.toUpperCase(), left + 10, y + 6, { width: width - 20 });
+          y += 30;
         };
         const line = (value, size = 8, color = '#222', gap = 4) => {
           const text = String(value ?? '-').replace(/\s+/g, ' ');
@@ -124,51 +146,72 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
           doc.fillColor(color).text(text, left, y, { width });
           y += height + gap;
         };
-        line('PMOCSYS', 18, '#145f4b');
-        line('FICHA INDIVIDUAL DE MANUTEN\u00c7\u00c3O', 13, '#162b25');
-        line(`Estabelecimento: ${establishmentCode}  |  Compet\u00eancia: ${period}`, 9, '#555');
-        line(`${group.location}  /  ${group.sector}`, 8, '#145f4b');
-        if (demo) line('DEMONSTRA\u00c7\u00c3O \u2014 N\u00c3O OFICIAL', 8, '#9a4d00');
-        y += 4; doc.moveTo(left, y).lineTo(left + width, y).stroke('#b8ccc4'); y += 12;
-        line(`EQUIPAMENTO  ${machine.tag || machine.equipment_id}  |  QR Code ${machine.qr_code || '-'}`, 12, '#162b25');
-        line(`Equipamento: ${machine.model || machine.equipment_name || '-'}  |  Marca: ${machine.manufacturer || '-'}  |  S\u00e9rie: ${machine.serial_number || '-'}`, 8);
-        line(`Capacidade: ${machine.capacity_label || '-'}  |  Criticidade: ${machine.criticality || '-'}`, 8);
+        if (demo) line('DEMONSTRACAO - NAO OFICIAL', 8, '#9a4d00');
+        section('Identificação do equipamento');
+        line(`Modelo: ${machine.model || machine.equipment_name || '-'}   |   Marca: ${machine.manufacturer || '-'}   |   Série: ${machine.serial_number || '-'}`, 9);
+        line(`Código / QR: ${machine.tag || machine.equipment_id} / ${machine.qr_code || '-'}   |   Capacidade: ${machine.capacity_label || '-'}   |   Criticidade: ${machine.criticality || '-'}`, 9);
         y += 5;
         machine.records.forEach((record) => {
           const details = record.details || {};
-          line(`SERVI\u00c7O  ${serviceLabels[record.record_type] || record.record_type}  |  ${new Date(record.performed_at).toLocaleString('pt-BR')}`, 9, '#145f4b');
-          line(`T\u00e9cnico: ${record.performed_by || '-'}  |  Equipe: ${details.team_name || '-'}`, 7.5);
+          section('Execução do serviço');
+          line(`Serviço: ${serviceLabels[record.record_type] || record.record_type}   |   Data: ${new Date(record.performed_at).toLocaleString('pt-BR')}`, 10, '#145f4b');
+          line(`Técnico: ${record.performed_by || '-'}   |   Equipe: ${details.team_name || '-'}`, 9);
           const responsible = details.responsible?.name || details.responsible?.fullName || details.responsible || '-';
-          line(`Respons\u00e1vel local: ${responsible}  |  In\u00edcio: ${details.startedAt || '-'}  |  Fim: ${details.completedAt || '-'}`, 7.5);
-          if (details.gps) line(`GPS: ${JSON.stringify(details.gps)}`, 7);
-          if (details.notes) line(`Observa\u00e7\u00f5es: ${details.notes}`, 7.5);
+          line(`Responsável local: ${responsible}  |  Início: ${details.startedAt || '-'}  |  Fim: ${details.completedAt || '-'}`, 9);
+          if (details.gps) line(`GPS: ${JSON.stringify(details.gps)}`, 8);
+          if (details.notes) line(`Observações: ${details.notes}`, 9);
           const answers = Array.isArray(details.checklistAnswers) ? details.checklistAnswers : Array.isArray(details.checklist) ? details.checklist : [];
-          if (answers.length) line(`Checklist (${answers.length} itens)`, 8, '#145f4b');
-          answers.forEach((answer) => {
-            const label = answer.label || fieldMap.get(Number(answer.fieldId)) || `Campo ${answer.fieldId || '-'}`;
-            const answerValue = answer.value === true ? 'Sim' : answer.value === false ? 'N\u00e3o' : displayAnswer(answer.value);
-            const observation = answer.nonConformity?.description || answer.description;
-            line(`- ${label}: ${answerValue}${observation ? ` | Observa\u00e7\u00e3o: ${observation}` : ''}`, 7, '#222');
-          });
+          if (answers.length) {
+            section(`Checklist do serviço - ${answers.length} itens`);
+            const columns = [width * 0.58, width * 0.24, width * 0.18];
+            const tableHeader = () => {
+              doc.rect(left, y, width, 24).fill('#0b4c52');
+              ['ITEM DO CHECKLIST', 'RESPOSTA', 'STATUS'].forEach((label, index) => {
+                const x = left + columns.slice(0, index).reduce((sum, value) => sum + value, 0);
+                doc.fillColor('#fff').font('Helvetica-Bold').fontSize(8).text(label, x + 7, y + 8, { width: columns[index] - 14 });
+              });
+              y += 24;
+            };
+            ensureSpace(30); tableHeader();
+            answers.forEach((answer, answerIndex) => {
+              const label = answer.label || fieldMap.get(Number(answer.fieldId)) || `Campo ${answer.fieldId || '-'}`;
+              const answerValue = answer.value === true ? 'Sim' : answer.value === false ? 'N\u00e3o' : displayAnswer(answer.value);
+              const observation = answer.nonConformity?.description || answer.description;
+              const itemHeight = doc.heightOfString(String(label), { width: columns[0] - 14, fontSize: 9 });
+              const responseHeight = doc.heightOfString(String(answerValue), { width: columns[1] - 14, fontSize: 9 });
+              const observationHeight = observation ? doc.heightOfString(`Observação: ${observation}`, { width: width - 14, fontSize: 8 }) : 0;
+              const rowHeight = Math.max(itemHeight, responseHeight, 18) + (observation ? observationHeight + 12 : 10);
+              if (ensureSpace(rowHeight + 1)) tableHeader();
+              doc.rect(left, y, width, rowHeight).fill(answerIndex % 2 ? '#f4f8f7' : '#fff').strokeColor('#d5e4e1').stroke();
+              const values = [label, answerValue, answer.nonConformity ? 'ATENÇÃO' : 'REGISTRADO'];
+              values.forEach((value, index) => {
+                const x = left + columns.slice(0, index).reduce((sum, column) => sum + column, 0);
+                doc.fillColor(index === 2 && answer.nonConformity ? '#9a4d00' : '#243c43').font(index === 2 ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).text(String(value), x + 7, y + 6, { width: columns[index] - 14 });
+              });
+              if (observation) doc.fillColor('#60777b').font('Helvetica').fontSize(8).text(`Observação: ${observation}`, left + 7, y + Math.max(itemHeight, responseHeight, 18) + 10, { width: width - 14 });
+              y += rowHeight;
+            });
+          }
           const photos = Array.isArray(details.photos) ? details.photos : [];
           if (photos.length) {
-            line(`FOTOS E EVID\u00caNCIAS (${photos.length})`, 8, '#145f4b');
-            const columns = Math.min(3, photos.length);
-            const cellWidth = width / columns;
-            const photoHeight = 150;
+            section(`Fotos e evidências - ${photos.length}`);
+            const columns = Math.min(2, photos.length);
+            const cellWidth = (width - 12) / columns;
+            const photoHeight = 180;
             for (let offset = 0; offset < photos.length; offset += columns) {
-              ensureSpace(photoHeight + 18);
+              ensureSpace(photoHeight + 40);
               const rowPhotos = photos.slice(offset, offset + columns);
               rowPhotos.forEach((photo, columnIndex) => {
                 const photoIndex = offset + columnIndex;
                 const image = imageBuffer(photo);
-                const cellX = left + columnIndex * cellWidth;
+                const cellX = left + columnIndex * (cellWidth + 12);
+                doc.roundedRect(cellX, y, cellWidth, photoHeight + 30, 5).lineWidth(0.7).strokeColor('#c9ddda').stroke();
                 if (image) {
                   try {
                     const metadata = doc.openImage(image);
                     const scale = Math.min((cellWidth - 12) / metadata.width, photoHeight / metadata.height, 1);
                     const imageWidth = metadata.width * scale;
-                    doc.image(metadata, cellX + (cellWidth - imageWidth) / 2, y, {
+                    doc.image(metadata, cellX + (cellWidth - imageWidth) / 2, y + 5, {
                       width: imageWidth,
                       height: metadata.height * scale,
                     });
@@ -178,23 +221,25 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
                 } else {
                   doc.fontSize(7).fillColor('#555').text(`Evidência ${photoIndex + 1} registrada`, cellX + 4, y, { width: cellWidth - 8 });
                 }
-                doc.fontSize(7).fillColor('#607a7d').text(`Evidência ${photoIndex + 1}`, cellX + 4, y + photoHeight + 4, { width: cellWidth - 8 });
+                doc.font('Helvetica-Bold').fontSize(8).fillColor('#49666b').text(`EVIDÊNCIA ${photoIndex + 1}`, cellX + 8, y + photoHeight + 10, { width: cellWidth - 16 });
               });
-              y += photoHeight + 18;
+              y += photoHeight + 38;
             }
           }
           const signature = imageBuffer(details.signature);
-          line('Assinatura da execu\u00e7\u00e3o', 8, '#145f4b');
+          section('Confirmação do serviço');
+          line('Assinatura da execução', 9, '#145f4b');
           if (signature) {
-            ensureSpace(42);
+            ensureSpace(70);
+            doc.roundedRect(left, y, 190, 58, 5).lineWidth(0.7).strokeColor('#c9ddda').stroke();
             try {
               const metadata = doc.openImage(signature);
-              const scale = Math.min(130 / metadata.width, 34 / metadata.height, 1);
-              doc.image(metadata, left, y, { width: metadata.width * scale, height: metadata.height * scale });
+              const scale = Math.min(168 / metadata.width, 48 / metadata.height, 1);
+              doc.image(metadata, left + 10, y + 5, { width: metadata.width * scale, height: metadata.height * scale });
             } catch (error) { line('Assinatura registrada no sistema.', 7); }
           }
           else line(details.signature ? 'Assinatura registrada no sistema.' : 'Assinatura n\u00e3o localizada.', 7);
-          y += 32;
+          y += 62;
         });
       }
     }
