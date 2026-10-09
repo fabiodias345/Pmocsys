@@ -31,7 +31,15 @@
           <label>Conselho profissional<input name="pmocSignerRegistryType" placeholder="Ex.: CREA-PR"></label><label>N&ordm; do registro<input name="pmocSignerRegistry"></label><label>Especialidade<input name="pmocSignerSpecialty" placeholder="Ex.: Engenharia Mec&acirc;nica"></label>
           <label>E-mail profissional<input name="pmocSignerEmail" type="email"></label><label>Telefone / WhatsApp<input name="pmocSignerPhone"></label><label>ART ou RRT<input name="pmocSignerArtNumber" placeholder="N&ordm; da ART/RRT, quando aplic&aacute;vel"></label>
         </div>
-      </section>      <section class="card"><div class="card-head"><div><h2>Licitação e contrato vigente</h2><span>Preencha após a adjudicação. Pode ficar vazio enquanto a contratação não estiver definida.</span></div><b class="tag planned">PLANEJADO</b></div>
+      </section>
+      <section class="card"><div class="card-head"><div><h2>Laboratório de análise da qualidade do ar</h2><span>Empresa responsável pelas coletas e análises laboratoriais. Preencha quando houver laboratório contratado.</span></div><b class="tag">ANÁLISES DE QAI</b></div>
+        <div class="grid">
+          <label class="wide">Razão social<input name="labLegalName"></label><label>Nome fantasia<input name="labTradeName"></label><label>CNPJ<input name="labDocument"></label>
+          <label>Responsável técnico<input name="labTechnicalManager"></label><label>Registro profissional<input name="labTechnicalRegistry"></label><label>Acreditação / cadastro<input name="labAccreditation" placeholder="Ex.: acreditação e escopo aplicável"></label>
+          <label>E-mail<input name="labEmail" type="email"></label><label>Telefone / WhatsApp<input name="labPhone"></label><label class="wide">Endereço<input name="labAddress"></label>
+        </div>
+      </section>
+      <section class="card"><div class="card-head"><div><h2>Licitação e contrato vigente</h2><span>Preencha após a adjudicação. Pode ficar vazio enquanto a contratação não estiver definida.</span></div><b class="tag planned">PLANEJADO</b></div>
         <div class="grid">
           <label>Nº do processo<input name="processNumber"></label><label>Nº do contrato<input name="contractNumber"></label><label>Órgão contratante<input name="contractingBody" placeholder="Universidade Estadual de Londrina"></label>
           <label>Início da vigência<input name="startsOn" type="date"></label><label>Fim da vigência<input name="endsOn" type="date"></label><label>Valor global (R$)<input name="contractValue" inputmode="decimal"></label>
