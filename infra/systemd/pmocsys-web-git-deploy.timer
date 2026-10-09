@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub for PMOCSYS web updates
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=pmocsys-web-git-deploy.service
+
+[Install]
+WantedBy=timers.target

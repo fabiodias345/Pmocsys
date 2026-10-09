@@ -1,0 +1,9 @@
+[Unit]
+Description=Update PMOCSYS web container from Git
+ConditionPathExists=/opt/pmocsys/.env
+ConditionPathIsDirectory=/opt/pmocsys/source/.git
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/pmocsys/source/scripts/deploy-web-vps.sh
