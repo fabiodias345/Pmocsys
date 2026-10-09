@@ -111,8 +111,8 @@ async function loadMonthlySummary(user, month) {
     const group = groups.get(item.service_type);
     const historical = item.billing_unit_price == null ? null : Number(item.billing_unit_price);
     const fallback = item.fallback_price == null ? null : Number(item.fallback_price);
-    const sameContractPrice = item.billing_price_id != null
-      && String(item.billing_price_id) === String(item.fallback_price_id);
+    const sameContractPrice = item.billing_price_id == null
+      || String(item.billing_price_id) === String(item.fallback_price_id);
     const price = (sameContractPrice ? fallback : null) ?? historical ?? fallback;
     group.quantity += 1;
     group.subtotal += price ?? 0;
