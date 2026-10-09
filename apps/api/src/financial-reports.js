@@ -11,6 +11,7 @@ const SERVICE_LABELS = {
   corrective: 'Corretiva',
   duct: 'Duto',
   exhaust: 'Exaustão',
+  air_curtain: 'Cortina de ar',
   pressure: 'Pressão',
   air_quality: 'Qualidade do ar',
   movement: 'Movimentação',
@@ -46,7 +47,8 @@ async function loadMonthlySummary(user, month) {
   const [agendaResult, ordersResult, recordsResult] = await Promise.all([
     pool.query(
       `SELECT ag.service_type, COALESCE(ag.completed_at, ag.scheduled_for::timestamptz) AS performed_at,
-              ag.billing_unit_price, ag.billing_price_source, sp.unit_price AS fallback_price,
+              ag.billing_unit_price, ag.billing_price_source,
+              ag.billing_price_id, sp.unit_price AS fallback_price,
               sp.id AS fallback_price_id, sp.provider_name
        FROM agenda_services ag
        JOIN equipment eq ON eq.id = ag.equipment_id
@@ -61,7 +63,8 @@ async function loadMonthlySummary(user, month) {
     pool.query(
       `SELECT o.service_type, COALESCE(o.completed_at, o.scheduled_for::timestamptz,
                                       o.request_date::timestamptz, o.created_at) AS performed_at,
-              o.unit_price AS billing_unit_price, sp.unit_price AS fallback_price,
+              o.unit_price AS billing_unit_price, o.price_id AS billing_price_id,
+              sp.unit_price AS fallback_price,
               sp.id AS fallback_price_id, sp.provider_name
        FROM service_orders o
        LEFT JOIN units u ON u.id = o.unit_id
@@ -108,7 +111,9 @@ async function loadMonthlySummary(user, month) {
     const group = groups.get(item.service_type);
     const historical = item.billing_unit_price == null ? null : Number(item.billing_unit_price);
     const fallback = item.fallback_price == null ? null : Number(item.fallback_price);
-    const price = historical ?? fallback;
+    const sameContractPrice = item.billing_price_id != null
+      && String(item.billing_price_id) === String(item.fallback_price_id);
+    const price = (sameContractPrice ? fallback : null) ?? historical ?? fallback;
     group.quantity += 1;
     group.subtotal += price ?? 0;
     if (price != null) group.prices.add(price.toFixed(2));
