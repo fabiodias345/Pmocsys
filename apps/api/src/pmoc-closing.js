@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
+const { sendGmailEmail } = require('./gmail-email');
 const { hasCompleteEvidence, completedPmocRecords } = require('./pmoc-eligibility');
 const { drawMachineSheet } = require('./pmoc-machine-sheet');
 
@@ -19,6 +20,34 @@ const pdfFontCandidates = [
 ];
 const storageRoot = () => process.env.PMOC_STORAGE_DIR || path.join(process.cwd(), 'output', 'pmoc');
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+
+async function deliverSignedPdf(dossierId, recipientId, { force = false } = {}) {
+  const recipient = (await pool.query(`SELECT r.id, r.company_id, r.establishment_id, r.label, r.email, d.signed_pdf_path, d.period
+    FROM pmoc_signed_recipients r JOIN pmoc_dossiers d ON d.establishment_id=r.establishment_id
+    WHERE r.id=$1 AND d.id=$2 AND r.company_id=d.company_id`, [recipientId, dossierId])).rows[0];
+  if (!recipient?.signed_pdf_path || !fs.existsSync(recipient.signed_pdf_path)) throw new Error('signed_pdf_unavailable');
+  const inserted = await pool.query(`INSERT INTO pmoc_signed_deliveries (dossier_id, recipient_id, status, attempts)
+    VALUES ($1,$2,'sending',1) ON CONFLICT (dossier_id, recipient_id) DO NOTHING RETURNING id`, [dossierId, recipientId]);
+  const claimed = inserted.rowCount ? inserted : force ? await pool.query(`UPDATE pmoc_signed_deliveries SET status='sending', attempts=attempts+1, last_error=NULL, updated_at=now()
+    WHERE dossier_id=$1 AND recipient_id=$2 AND status IN ('failed','sending') RETURNING id`, [dossierId, recipientId]) : { rowCount: 0 };
+  if (!claimed.rowCount) return { skipped: true };
+  try {
+    const content = fs.readFileSync(recipient.signed_pdf_path);
+    await sendGmailEmail(recipient.company_id, { to: recipient.email, subject: `PMOC assinado - ${recipient.label} - ${recipient.period}`, html: `<p>Segue em anexo o PMOC assinado da competência ${recipient.period}.</p>`, attachment: { filename: path.basename(recipient.signed_pdf_path), contentType: 'application/pdf', content } });
+    await pool.query("UPDATE pmoc_signed_deliveries SET status='sent', sent_at=now(), last_error=NULL, updated_at=now() WHERE dossier_id=$1 AND recipient_id=$2", [dossierId, recipientId]);
+    return { sent: true };
+  } catch (error) {
+    await pool.query("UPDATE pmoc_signed_deliveries SET status='failed', last_error=$3, updated_at=now() WHERE dossier_id=$1 AND recipient_id=$2", [dossierId, recipientId, String(error.message || 'email_delivery_failed').slice(0, 500)]);
+    console.error('PMOC_SIGNED_EMAIL_ERROR', { dossierId, recipientId, error: error.message });
+    return { failed: true };
+  }
+}
+
+async function deliverSignedPdfToActiveRecipients(dossierId) {
+  const recipients = (await pool.query(`SELECT r.id FROM pmoc_signed_recipients r JOIN pmoc_dossiers d ON d.establishment_id=r.establishment_id
+    WHERE d.id=$1 AND r.company_id=d.company_id AND r.active=true ORDER BY r.id`, [dossierId])).rows;
+  for (const recipient of recipients) await deliverSignedPdf(dossierId, recipient.id);
+}
 
 function registerPdfFonts(doc) {
   const fonts = pdfFontCandidates.find(({ regular, bold }) => fs.existsSync(regular) && fs.existsSync(bold));
@@ -196,6 +225,7 @@ async function downloadSignedDocument(documentId, targetPath) {
   const base = (process.env.ASSINAFY_API_URL || 'https://api.assinafy.com.br/v1').replace(/\/$/, '');
   const response = await fetch(`${base}/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/documents/${documentId}/download/certificated`, { headers: { 'x-api-key': process.env.ASSINAFY_API_KEY } });
   if (!response.ok) throw new Error(`assinafy_download_http_${response.status}`);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   fs.writeFileSync(targetPath, Buffer.from(await response.arrayBuffer()));
 }
 
@@ -258,8 +288,85 @@ async function handlePmocClosing(request, response, user, url) {
   if (url.pathname.startsWith('/pmoc/') && request.method === 'OPTIONS') { response.writeHead(204, corsHeaders); response.end(); return true; }
   const json = (status, body) => { response.writeHead(status, { ...corsHeaders, 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
   const readBody = async () => { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; };
-  if (url.pathname === '/webhooks/assinafy' && request.method === 'POST') { const secret = process.env.ASSINAFY_WEBHOOK_SECRET || ''; const header = String(process.env.ASSINAFY_SIGNATURE_HEADER || 'x-assinafy-signature').toLowerCase(); const signature = String(request.headers[header] || '').replace(/^sha256=/i, ''); if (Buffer.byteLength(secret) < 32 || !/^[a-f0-9]{64}$/i.test(signature)) { request.resume(); return json(401, { error: 'invalid_webhook_signature' }); } let raw = ''; for await (const chunk of request) { raw += chunk; if (Buffer.byteLength(raw) > 1024 * 1024) return json(413, { error: 'payload_too_large' }); } const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex'); const actualBuffer = Buffer.from(signature, 'hex'); if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), actualBuffer)) return json(401, { error: 'invalid_webhook_signature' }); let body; try { body = JSON.parse(raw || '{}'); } catch { return json(400, { error: 'invalid_json' }); } const data = body.data || body.object || body.payload || body; const documentId = data.document_id || data.id || body.document_id || body.id; const dossier = (await pool.query('SELECT id, assinafy_id, signed_pdf_path FROM pmoc_dossiers WHERE assinafy_id=$1', [documentId])).rows[0]; if (dossier) { const event = String(body.event || body.type || data.status || 'webhook_received'); const signed = ['signed','document_signed','signer_signed_document'].includes(event); const rejected = ['rejected','document_rejected','signer_rejected_document'].includes(event); await pool.query('UPDATE pmoc_dossiers SET status=$1, assinafy_status=$2, signed_at=CASE WHEN $1=\'signed\' THEN now() ELSE signed_at END WHERE id=$3', [signed ? 'signed' : (rejected ? 'rejected' : 'sent'), event, dossier.id]); if (signed && process.env.ASSINAFY_API_KEY && process.env.ASSINAFY_ACCOUNT_ID) { try { const target = dossier.signed_pdf_path || path.join(storageRoot(), `signed-${dossier.id}.pdf`); await downloadSignedDocument(dossier.assinafy_id, target); await pool.query('UPDATE pmoc_dossiers SET signed_pdf_path=$1 WHERE id=$2', [target, dossier.id]); } catch (error) { console.error('PMOC_SIGNED_DOWNLOAD_ERROR', error.message); } } await pool.query('INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,\'webhook_received\',$2)', [dossier.id, JSON.stringify(body)]); } return json(204, {}); }
+  if (url.pathname === '/webhooks/assinafy' && request.method === 'POST') {
+    const secret = process.env.ASSINAFY_WEBHOOK_SECRET || '';
+    const header = String(process.env.ASSINAFY_SIGNATURE_HEADER || 'x-assinafy-signature').toLowerCase();
+    const signature = String(request.headers[header] || '').replace(/^sha256=/i, '');
+    if (Buffer.byteLength(secret) < 32 || !/^[a-f0-9]{64}$/i.test(signature)) { request.resume(); return json(401, { error: 'invalid_webhook_signature' }); }
+    let raw = '';
+    for await (const chunk of request) { raw += chunk; if (Buffer.byteLength(raw) > 1024 * 1024) return json(413, { error: 'payload_too_large' }); }
+    const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+    if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'))) return json(401, { error: 'invalid_webhook_signature' });
+    let body; try { body = JSON.parse(raw || '{}'); } catch { return json(400, { error: 'invalid_json' }); }
+    const data = body.data || body.object || body.payload || body;
+    const documentId = data.document_id || data.id || body.document_id || body.id;
+    const dossier = (await pool.query('SELECT id, assinafy_id, signed_pdf_path FROM pmoc_dossiers WHERE assinafy_id=$1', [documentId])).rows[0];
+    if (dossier) {
+      const event = String(body.event || body.type || data.status || 'webhook_received');
+      const signed = ['signed', 'document_signed', 'signer_signed_document'].includes(event.toLowerCase());
+      const rejected = ['rejected', 'document_rejected', 'signer_rejected_document'].includes(event.toLowerCase());
+      await pool.query("UPDATE pmoc_dossiers SET status=$1, assinafy_status=$2, signed_at=CASE WHEN $1='signed' THEN COALESCE(signed_at,now()) ELSE signed_at END WHERE id=$3", [signed ? 'signed' : (rejected ? 'rejected' : 'sent'), event, dossier.id]);
+      if (signed && process.env.ASSINAFY_API_KEY && process.env.ASSINAFY_ACCOUNT_ID) {
+        try {
+          const target = dossier.signed_pdf_path || path.join(storageRoot(), `signed-${dossier.id}.pdf`);
+          if (!dossier.signed_pdf_path || !fs.existsSync(dossier.signed_pdf_path)) await downloadSignedDocument(dossier.assinafy_id, target);
+          await pool.query('UPDATE pmoc_dossiers SET signed_pdf_path=$1 WHERE id=$2', [target, dossier.id]);
+          await deliverSignedPdfToActiveRecipients(dossier.id);
+        } catch (error) { console.error('PMOC_SIGNED_PROCESSING_ERROR', { dossierId: dossier.id, error: error.message }); }
+      }
+      await pool.query('INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,\'webhook_received\',$2)', [dossier.id, JSON.stringify(body)]);
+    }
+    response.writeHead(204, corsHeaders);
+    response.end();
+    return true;
+  }
   if (!user || !['admin', 'admin_technical'].includes(user.role)) return json(403, { error: 'forbidden' });
+  if (url.pathname === '/pmoc/signed-recipients' && request.method === 'GET') {
+    const code = url.searchParams.get('establishment') || 'HU';
+    if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
+    const result = await pool.query(`SELECT r.id,r.label,r.email,r.active,e.code AS establishment FROM pmoc_signed_recipients r
+      JOIN establishments e ON e.id=r.establishment_id WHERE r.company_id=$1 AND e.code=$2 ORDER BY r.label`, [user.companyId, code]);
+    return json(200, { recipients: result.rows });
+  }
+  if (url.pathname === '/pmoc/signed-recipients' && request.method === 'PUT') {
+    const code = url.searchParams.get('establishment') || 'HU';
+    if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
+    const { recipients = [] } = await readBody();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!Array.isArray(recipients) || recipients.some((item) => !String(item.label || '').trim() || !emailPattern.test(String(item.email || '').trim()))) return json(400, { error: 'invalid_signed_recipient' });
+    const labels = recipients.map((item) => String(item.label).trim().toLocaleLowerCase('pt-BR'));
+    if (new Set(labels).size !== labels.length) return json(400, { error: 'duplicate_recipient_sector' });
+    const establishment = (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0];
+    if (!establishment) return json(404, { error: 'establishment_not_found' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE pmoc_signed_recipients SET active=false,updated_at=now() WHERE company_id=$1 AND establishment_id=$2', [user.companyId, establishment.id]);
+      for (const item of recipients) await client.query(`INSERT INTO pmoc_signed_recipients (company_id,establishment_id,label,email,active)
+        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (establishment_id,label) DO UPDATE
+        SET email=EXCLUDED.email,active=EXCLUDED.active,updated_at=now()`, [user.companyId, establishment.id, String(item.label).trim(), String(item.email).trim().toLowerCase(), item.active !== false]);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+    return json(200, { recipients: (await pool.query(`SELECT id,label,email,active FROM pmoc_signed_recipients WHERE company_id=$1 AND establishment_id=$2 ORDER BY label`, [user.companyId, establishment.id])).rows });
+  }
+  if (url.pathname === '/pmoc/signed-deliveries' && request.method === 'GET') {
+    const code = url.searchParams.get('establishment') || 'HU';
+    if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
+    const result = await pool.query(`SELECT x.id,x.status,x.attempts,x.sent_at,x.last_error,d.id AS dossier_id,d.period,e.code AS establishment,r.label,r.email
+      FROM pmoc_signed_deliveries x JOIN pmoc_dossiers d ON d.id=x.dossier_id
+      JOIN establishments e ON e.id=d.establishment_id JOIN pmoc_signed_recipients r ON r.id=x.recipient_id
+      WHERE d.company_id=$1 AND e.code=$2 ORDER BY d.period DESC,x.updated_at DESC LIMIT 100`, [user.companyId, code]);
+    return json(200, { deliveries: result.rows });
+  }
+  const resendMatch = url.pathname.match(/^\/pmoc\/signed-deliveries\/(\d+)\/resend$/);
+  if (resendMatch && request.method === 'POST') {
+    const delivery = (await pool.query(`SELECT x.dossier_id,x.recipient_id FROM pmoc_signed_deliveries x
+      JOIN pmoc_dossiers d ON d.id=x.dossier_id WHERE x.id=$1 AND d.company_id=$2`, [resendMatch[1], user.companyId])).rows[0];
+    if (!delivery) return json(404, { error: 'delivery_not_found' });
+    try { const result = await deliverSignedPdf(delivery.dossier_id, delivery.recipient_id, { force: true }); return json(200, { result }); }
+    catch (error) { return json(409, { error: error.message }); }
+  }
   if (request.method === 'GET' && url.pathname === '/pmoc/preview') {
     const code = url.searchParams.get('establishment') || 'HU';
     const period = url.searchParams.get('period') || previousPeriod();

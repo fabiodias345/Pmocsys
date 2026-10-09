@@ -45,8 +45,17 @@ function json(response, status, body, request) {
   response.end(JSON.stringify(body));
 }
 
-function emailContent({ sender, to, subject, html }) {
-  return Buffer.from([`From: PMOCSYS <${sender}>`, `To: ${to}`, `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', '', html].join('\r\n')).toString('base64url');
+function emailContent({ sender, to, subject, html, attachment }) {
+  const cleanHeader = (value) => String(value || '').replace(/[\r\n]/g, ' ');
+  const encodedSubject = `=?UTF-8?B?${Buffer.from(cleanHeader(subject)).toString('base64')}?=`;
+  const headers = [`From: PMOCSYS <${cleanHeader(sender)}>`, `To: ${cleanHeader(to)}`, `Subject: ${encodedSubject}`, 'MIME-Version: 1.0'];
+  let message;
+  if (attachment) {
+    const boundary = `pmocsys_${crypto.randomBytes(12).toString('hex')}`;
+    const encoded = Buffer.from(attachment.content).toString('base64').match(/.{1,76}/g)?.join('\r\n') || '';
+    message = [...headers, `Content-Type: multipart/mixed; boundary="${boundary}"`, '', `--${boundary}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: 8bit', '', html || '<p>Segue o PMOC assinado.</p>', `--${boundary}`, `Content-Type: ${cleanHeader(attachment.contentType || 'application/pdf')}; name="${cleanHeader(attachment.filename)}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${cleanHeader(attachment.filename)}"`, '', encoded, `--${boundary}--`].join('\r\n');
+  } else message = [...headers, 'Content-Type: text/html; charset=UTF-8', '', html].join('\r\n');
+  return Buffer.from(message).toString('base64url');
 }
 
 async function sendGmailEmail(companyId, payload) {

@@ -33,7 +33,17 @@
       <iframe id="pmoc-pdf" title="Prévia do relatório mensal do PMOC"></iframe>
     </div>
   </section>
+  <section class="pmoc-panel" aria-labelledby="signed-recipients-heading">
+    <div class="panel-heading"><div><h2 id="signed-recipients-heading">Destinatários do PMOC assinado</h2><p>Cadastre os setores que receberão o PDF depois da assinatura do responsável técnico.</p></div></div>
+    <div class="pmoc-controls"><label for="recipient-establishment">Estabelecimento<select id="recipient-establishment"><option value="HU">HU</option><option value="AEHU">AEHU</option></select></label><button class="secondary" id="add-recipient" type="button">Adicionar setor</button><button class="primary" id="save-recipients" type="button">Salvar destinatários</button></div>
+    <div id="signed-recipient-list" class="signed-recipient-list"></div>
+    <p id="recipient-message" class="pmoc-message" role="status" aria-live="polite"></p>
+  </section>
+  <section class="pmoc-panel" aria-labelledby="signed-deliveries-heading">
+    <div class="panel-heading"><div><h2 id="signed-deliveries-heading">Entregas de PMOCs assinados</h2><p>Falhas podem ser reenviadas manualmente.</p></div><button class="secondary" id="refresh-deliveries" type="button">Atualizar</button></div>
+    <div id="signed-deliveries" class="signed-deliveries"></div>
+  </section>
 </main>
-<script src="./access.js?v=9"></script><script src="./pmoc.js?v=1"></script>
+<script src="./access.js?v=9"></script><script src="./pmoc.js?v=2"></script>
 <script src="./shell.js?v=3"></script></body>
 </html>
