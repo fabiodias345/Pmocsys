@@ -18,7 +18,7 @@
     <div class="user"><span id="user-initial">U</span><span id="user-name">Usuário</span></div>
   </header>
   <main class="page room-evaluations-page">
-    <section class="page-head"><div><p>QUALIDADE DO AR INTERIOR</p><h1>Avaliações de salas</h1><span>Cadastre os locais e acompanhe coletas e laudos por campanha.</span></div><button class="primary" id="new-campaign" type="button">+ Nova campanha</button></section>
+    <section class="page-head"><div><p>QUALIDADE DO AR INTERIOR</p><h1>Avaliações de salas</h1><span>Cadastre os locais e acompanhe coletas e laudos por campanha.</span></div><button class="primary" id="new-campaign" type="button" disabled>+ Nova campanha</button></section>
     <section class="room-tabs" role="tablist"><button class="active" data-tab="locations" type="button">Locais</button><button data-tab="campaigns" type="button">Campanhas</button><button data-tab="history" type="button">Histórico</button></section>
     <p id="message" class="form-message" role="status"></p>
     <section id="locations-panel" class="room-panel"><div class="panel-head"><div><h2>Locais de avaliação</h2><span>Cadastre cada setor por unidade, incluindo o número de leitos.</span></div><div class="panel-actions"><select id="location-filter"><option value="">Todas as unidades</option></select><button class="secondary" id="new-room" type="button">+ Cadastrar local</button></div></div><div class="table-wrap"><table><thead><tr><th>UNIDADE</th><th>CÓDIGO</th><th>LOCAL</th><th>LEITOS</th><th>CLASSIFICAÇÃO</th><th>AÇÕES</th></tr></thead><tbody id="rooms"></tbody></table></div></section>

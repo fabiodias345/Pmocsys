@@ -24,7 +24,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: npm run api
+    command: ["sh", "-c", "node scripts/apply-qai-campaign-migration.js && npm run api"]
     restart: unless-stopped
     read_only: true
     tmpfs:

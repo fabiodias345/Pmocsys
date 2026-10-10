@@ -1,0 +1,36 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { Pool } = require('pg');
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const version = '071_qai_campaign_team5_and_lab_reports';
+
+async function main() {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(71071)');
+    await client.query(`CREATE TABLE IF NOT EXISTS pmocsys_schema_migrations (
+      version TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
+    const applied = await client.query('SELECT 1 FROM pmocsys_schema_migrations WHERE version=$1', [version]);
+    if (!applied.rowCount) {
+      const sql = await fs.readFile(path.join(__dirname, '..', 'database', 'migrations', `${version}.sql`), 'utf8');
+      await client.query(sql);
+      await client.query('INSERT INTO pmocsys_schema_migrations (version) VALUES ($1)', [version]);
+      console.log(`Applied database migration ${version}`);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+main().catch((error) => {
+  console.error(`Database migration ${version} failed`, error);
+  process.exitCode = 1;
+}).finally(() => pool.end());
