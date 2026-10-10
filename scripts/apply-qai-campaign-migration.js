@@ -3,7 +3,10 @@ const path = require('node:path');
 const { Pool } = require('pg');
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const version = '071_qai_campaign_team5_and_lab_reports';
+const migrations = [
+  '069_pressao_como_checklist_corretivo',
+  '071_qai_campaign_team5_and_lab_reports',
+];
 
 async function main() {
   const client = await pool.connect();
@@ -14,8 +17,9 @@ async function main() {
       version TEXT PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`);
-    const applied = await client.query('SELECT 1 FROM pmocsys_schema_migrations WHERE version=$1', [version]);
-    if (!applied.rowCount) {
+    for (const version of migrations) {
+      const applied = await client.query('SELECT 1 FROM pmocsys_schema_migrations WHERE version=$1', [version]);
+      if (applied.rowCount) continue;
       const sql = await fs.readFile(path.join(__dirname, '..', 'database', 'migrations', `${version}.sql`), 'utf8');
       await client.query(sql);
       await client.query('INSERT INTO pmocsys_schema_migrations (version) VALUES ($1)', [version]);
@@ -31,6 +35,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`Database migration ${version} failed`, error);
+  console.error('Database migration failed', error);
   process.exitCode = 1;
 }).finally(() => pool.end());
