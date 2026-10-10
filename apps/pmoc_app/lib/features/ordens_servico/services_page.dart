@@ -30,6 +30,16 @@ String serviceTypeLabel(String type) {
   };
 }
 
+bool _matchesServiceFilter(RouteOrder order, String? filter) =>
+    filter == null ||
+    order.serviceType == filter ||
+    (filter == 'corrective' && order.serviceType == 'pressure');
+
+String _orderServiceLabel(RouteOrder order) =>
+    order.checklistType == 'pressure' || order.serviceType == 'pressure'
+        ? 'Corretiva · aferição de pressão'
+        : serviceTypeLabel(order.serviceType);
+
 class ServiceRecord {
   const ServiceRecord({
     required this.id,
@@ -523,7 +533,7 @@ class _ServicesPageState extends State<ServicesPage>
           .where(
             (order) =>
                 widget.serviceTypeFilter == null ||
-                order.serviceType == widget.serviceTypeFilter,
+                _matchesServiceFilter(order, widget.serviceTypeFilter),
           )
           .toList(),
     );
@@ -586,7 +596,7 @@ class _ServicesPageState extends State<ServicesPage>
                           api: widget.api,
                           session: widget.session,
                           order: order,
-                          checklist: _route?.checklistFor(order.serviceType),
+                          checklist: _route?.checklistFor(order.checklistType ?? order.serviceType),
                         ),
                       ),
                     );
@@ -601,8 +611,7 @@ class _ServicesPageState extends State<ServicesPage>
 
   bool get _hasScannableOrder => (_route?.orders ?? const <RouteOrder>[]).any(
     (order) =>
-        (widget.serviceTypeFilter == null ||
-            order.serviceType == widget.serviceTypeFilter) &&
+        _matchesServiceFilter(order, widget.serviceTypeFilter) &&
         !_locallyCompletedOrderIds.contains(order.id),
   );
 
@@ -615,8 +624,7 @@ class _ServicesPageState extends State<ServicesPage>
       (_route?.orders ?? const <RouteOrder>[])
           .where(
             (item) =>
-                (widget.serviceTypeFilter == null ||
-                    item.serviceType == widget.serviceTypeFilter) &&
+                _matchesServiceFilter(item, widget.serviceTypeFilter) &&
                 !_locallyCompletedOrderIds.contains(item.id),
           )
           .toList(),
@@ -642,7 +650,7 @@ class _ServicesPageState extends State<ServicesPage>
       MaterialPageRoute<void>(
         builder: (_) => ChecklistPage(
           service: _toDemoRecord(order),
-          checklist: _route?.checklistFor(order.serviceType),
+          checklist: _route?.checklistFor(order.checklistType ?? order.serviceType),
           submission: ChecklistSubmission(
             api: widget.api,
             session: widget.session,
@@ -1126,7 +1134,7 @@ class _RealOrderCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                serviceTypeLabel(order.serviceType),
+                _orderServiceLabel(order),
                 style: Theme.of(
                   context,
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),

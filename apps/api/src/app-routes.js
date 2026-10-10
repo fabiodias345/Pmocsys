@@ -90,7 +90,8 @@ async function getRoute(request, response, user, date) {
             ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
-            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
+            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId",
+            NULL::text AS "checklistType"
      FROM agenda_services ag
      JOIN equipment eq ON eq.id = ag.equipment_id
      JOIN units u ON u.id = eq.unit_id
@@ -103,7 +104,8 @@ async function getRoute(request, response, user, date) {
             to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
-            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
+            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId",
+            COALESCE(o.checklist_type, o.service_type) AS "checklistType"
      FROM service_orders o
      JOIN equipment eq ON eq.id = o.equipment_id
      JOIN units u ON u.id = eq.unit_id
@@ -130,7 +132,10 @@ async function getRoute(request, response, user, date) {
   )).rows;
   const serviceTypes = [...new Set(orders.map((o) => o.serviceType))];
   roomEvaluations.forEach((item) => { if (!serviceTypes.includes(item.evaluationType)) serviceTypes.push(item.evaluationType); });
-  const checklistTypes = [...serviceTypes];
+  const checklistTypes = [...new Set([
+    ...serviceTypes,
+    ...orders.map((order) => order.checklistType).filter(Boolean),
+  ])];
   if (serviceTypes.includes('air_curtain') && !checklistTypes.includes('exhaust')) {
     checklistTypes.push('exhaust');
   }

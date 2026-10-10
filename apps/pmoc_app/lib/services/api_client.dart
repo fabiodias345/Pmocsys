@@ -51,6 +51,7 @@ class RouteOrder {
     required this.id,
     required this.equipmentId,
     required this.serviceType,
+    this.checklistType,
     required this.status,
     required this.scheduledFor,
     required this.fuel,
@@ -67,6 +68,7 @@ class RouteOrder {
   final int id;
   final int? equipmentId;
   final String serviceType;
+  final String? checklistType;
   final String status;
   final String? scheduledFor;
   final String? fuel;
@@ -83,6 +85,7 @@ class RouteOrder {
     'id': id,
     'equipmentId': equipmentId,
     'serviceType': serviceType,
+    'checklistType': checklistType,
     'status': status,
     'scheduledFor': scheduledFor,
     'fuel': fuel,
@@ -100,6 +103,7 @@ class RouteOrder {
     id: _asInt(json['id']) ?? 0,
     equipmentId: _asInt(json['equipmentId']),
     serviceType: (json['serviceType'] as String?) ?? '',
+    checklistType: json['checklistType'] as String?,
     status: (json['status'] as String?) ?? 'scheduled',
     scheduledFor: json['scheduledFor'] as String?,
     fuel: json['fuel'] as String?,

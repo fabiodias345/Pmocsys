@@ -1,7 +1,7 @@
 const { pool } = require('./db');
 const { technicalAdmin } = require('./access');
 
-const evaluationTypes = ['pressure', 'air_quality'];
+const evaluationTypes = ['air_quality'];
 const roomClassifications = ['critical', 'semicritical', 'non_critical'];
 const frequencies = ['weekly', 'fortnightly', 'monthly', 'four_monthly', 'semiannual'];
 
@@ -37,8 +37,9 @@ function json(response, status, body, request) {
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 function nullable(value) { const text = String(value ?? '').trim(); return text || null; }
 function isType(value) { return evaluationTypes.includes(value); }
+function isReadableType(value) { return value === 'pressure' || isType(value); }
 function isClassification(value) { return roomClassifications.includes(value); }
-function isValidRoom(item) { return Boolean(item.establishmentId && item.code && item.sector && isClassification(item.classification)); }
+function isValidRoom(item) { return Boolean(item.establishmentId && item.code && item.sector && isClassification(item.classification) && item.airQualityEnabled); }
 function scope(user, alias = 'r') {
   return { clause: ` AND ${alias}.company_id = $1`, params: [user.companyId] };
 }
@@ -72,9 +73,9 @@ async function handleRoomEvaluations(request, response, user, url) {
     if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
     const item = await body(request);
     if (!isValidRoom(item)) return json(response, 400, { error: 'room_fields_required' }, request);
-    if (item.pressureFrequency || item.airQualityFrequency) validateOverride({ frequency: item.pressureFrequency || item.airQualityFrequency, justification: item.frequencyJustification });
+    if (item.airQualityFrequency) validateOverride({ frequency: item.airQualityFrequency, justification: item.frequencyJustification });
     const sector = nullable(item.sector);
-    const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id, establishment_id, unit_id, code, name, sector, classification, pressure_enabled, air_quality_enabled, pressure_frequency, air_quality_frequency, frequency_justification) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [user.companyId, Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.pressureEnabled), Boolean(item.airQualityEnabled), nullable(item.pressureFrequency), nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
+    const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id, establishment_id, unit_id, code, name, sector, classification, pressure_enabled, air_quality_enabled, pressure_frequency, air_quality_frequency, frequency_justification) VALUES ($1,$2,$3,$4,$5,$6,$7,false,$8,NULL,$9,$10) RETURNING *`, [user.companyId, Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.airQualityEnabled), nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
     return json(response, 201, { room: result.rows[0] }, request);
   }
 
@@ -82,16 +83,16 @@ async function handleRoomEvaluations(request, response, user, url) {
     if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
     const item = await body(request);
     if (!isValidRoom(item)) return json(response, 400, { error: 'room_fields_required' }, request);
-    if (item.pressureFrequency || item.airQualityFrequency) validateOverride({ frequency: item.pressureFrequency || item.airQualityFrequency, justification: item.frequencyJustification });
+    if (item.airQualityFrequency) validateOverride({ frequency: item.airQualityFrequency, justification: item.frequencyJustification });
     const sector = nullable(item.sector);
-    const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1, unit_id=$2, code=$3, name=$4, sector=$5, classification=$6, pressure_enabled=$7, air_quality_enabled=$8, pressure_frequency=$9, air_quality_frequency=$10, frequency_justification=$11, updated_at=now() WHERE id=$12 AND company_id=$13 RETURNING *`, [Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.pressureEnabled), Boolean(item.airQualityEnabled), nullable(item.pressureFrequency), nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
+    const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1, unit_id=$2, code=$3, name=$4, sector=$5, classification=$6, pressure_enabled=false, air_quality_enabled=$7, pressure_frequency=NULL, air_quality_frequency=$8, frequency_justification=$9, updated_at=now() WHERE id=$10 AND company_id=$11 RETURNING *`, [Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.airQualityEnabled), nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
     return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
   }
 
   if (request.method === 'GET' && url.pathname === '/room-evaluations/tasks') {
     const params = [user.companyId];
     const filters = ['t.company_id = $1'];
-    if (url.searchParams.get('type') && isType(url.searchParams.get('type'))) { params.push(url.searchParams.get('type')); filters.push(`t.evaluation_type = $${params.length}`); }
+    if (url.searchParams.get('type') && isReadableType(url.searchParams.get('type'))) { params.push(url.searchParams.get('type')); filters.push(`t.evaluation_type = $${params.length}`); }
     if (url.searchParams.get('status')) { params.push(url.searchParams.get('status')); filters.push(`t.status = $${params.length}`); }
     if (url.searchParams.get('from')) { params.push(url.searchParams.get('from')); filters.push(`t.scheduled_for >= $${params.length}`); }
     if (url.searchParams.get('to')) { params.push(url.searchParams.get('to')); filters.push(`t.scheduled_for <= $${params.length}`); }

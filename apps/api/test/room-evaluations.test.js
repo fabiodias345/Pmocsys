@@ -18,13 +18,14 @@ test('calcula as periodicidades padrão de Pressão e QAI', () => {
   assert.equal(periodicityFor('pressure', 'non_critical'), null);
 });
 
-test('permite somente os dois tipos de avaliação e classificações conhecidas', () => {
-  assert.deepEqual(evaluationTypes, ['pressure', 'air_quality']);
+test('permite programar somente qualidade do ar e mantém classificações conhecidas', () => {
+  assert.deepEqual(evaluationTypes, ['air_quality']);
   assert.deepEqual(roomClassifications, ['critical', 'semicritical', 'non_critical']);
 });
 
-test('permite cadastrar um setor sem nome de sala e sem programa ativo', () => {
-  assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', sector: 'UTI', classification: 'critical', pressureEnabled: false, airQualityEnabled: false }), true);
+test('exige o programa de qualidade do ar para cadastrar um setor', () => {
+  assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', sector: 'UTI', classification: 'critical', pressureEnabled: false, airQualityEnabled: true }), true);
+  assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', sector: 'UTI', classification: 'critical', pressureEnabled: true, airQualityEnabled: false }), false);
   assert.equal(isValidRoom({ establishmentId: 1, code: 'UTI-001', classification: 'critical' }), false);
 });
 

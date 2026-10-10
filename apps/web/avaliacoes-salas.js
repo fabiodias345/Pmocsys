@@ -31,13 +31,13 @@ function frequency(room, type) {
 }
 
 function programs(room) {
-  return [room.pressure_enabled && 'Pressão', room.air_quality_enabled && 'QAI'].filter(Boolean).join(' · ');
+  return [room.air_quality_enabled && 'QAI'].filter(Boolean).join(' · ');
 }
 
 function renderRooms() {
   const target = document.querySelector('#rooms');
   target.innerHTML = rooms.length
-    ? rooms.map((room) => `<tr><td><strong>${esc(room.code)}</strong></td><td>${esc(room.sector || '-')}</td><td>${esc(classificationLabels[room.classification] || room.classification)}</td><td>${programs(room)}</td><td>${room.pressure_enabled ? `P: ${frequency(room, 'pressure')}` : ''}${room.air_quality_enabled ? ` QAI: ${frequency(room, 'air_quality')}` : ''}</td></tr>`).join('')
+    ? rooms.map((room) => `<tr><td><strong>${esc(room.code)}</strong></td><td>${esc(room.sector || '-')}</td><td>${esc(classificationLabels[room.classification] || room.classification)}</td><td>${programs(room)}</td><td>${room.air_quality_enabled ? ` QAI: ${frequency(room, 'air_quality')}` : ''}</td></tr>`).join('')
     : '<tr><td colspan="5">Nenhum setor cadastrado.</td></tr>';
 }
 
@@ -87,7 +87,7 @@ function setupCampaignTeamPicker() {
 async function loadTeams() {
   const data = await api('/teams');
   const type = document.querySelector('#campaign-form [name="evaluationType"]').value;
-  const roles = type === 'pressure' ? ['room_pressure', 'room_evaluations'] : ['room_air_quality', 'room_evaluations'];
+  const roles = ['room_air_quality', 'room_evaluations'];
   const teams = data.teams.filter((team) => roles.includes(team.role));
   const select = document.querySelector('#campaign-team');
   select.innerHTML = '<option value="">Selecione o laboratório responsável</option>' + teams.map((team) => `<option value="${team.id}">${esc(team.name)} — ${esc(establishmentLabel(team.establishmentCode))}</option>`).join('');
@@ -157,7 +157,7 @@ document.querySelector('#room-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
-  data.pressureEnabled = form.pressureEnabled.checked;
+  data.pressureEnabled = false;
   data.airQualityEnabled = form.airQualityEnabled.checked;
   try {
     await api('/room-evaluations/rooms', { method: 'POST', body: JSON.stringify(data) });
