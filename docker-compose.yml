@@ -50,11 +50,13 @@ services:
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:4173}
       PMOC_EVIDENCE_DIR: /data/robot-evidence
       PMOC_EVIDENCE_MAX_BYTES: ${PMOC_EVIDENCE_MAX_BYTES:-107374182400}
+      PMOC_LAB_REPORTS_DIR: /data/lab-reports
       PMOC_STORAGE_DIR: /data/pmoc
     ports:
       - "127.0.0.1:3003:3003"
     volumes:
       - pmocsys_robot_evidence:/data/robot-evidence
+      - pmocsys_lab_reports:/data/lab-reports
       - pmocsys_pmoc_storage:/data/pmoc
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -86,4 +88,5 @@ services:
 volumes:
   pmocsys_postgres:
   pmocsys_robot_evidence:
+  pmocsys_lab_reports:
   pmocsys_pmoc_storage:

@@ -1,204 +1,199 @@
 const API = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const token = localStorage.getItem('pmocsys_token');
-const labels = { pressure: 'Pressão', air_quality: 'Qualidade do ar' };
-const classificationLabels = { critical: 'Crítica', semicritical: 'Semicrítica', non_critical: 'Não crítica' };
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const classificationLabels = { critical: 'Crítica', semicritical: 'Semicrítica', non_critical: 'Não crítica' };
+const statusLabels = { planned: 'Programada', sent: 'Enviada', in_progress: 'Coleta em andamento', awaiting_lab: 'Aguardando laudos', completed: 'Concluída', cancelled: 'Cancelada', scheduled: 'Programada', completed_tasks: 'Concluída' };
+const dateLabel = (value) => value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('pt-BR') : '-';
 
 async function api(path, options = {}) {
-  const response = await fetch(`${API}${path}`, {
-    ...options,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(options.headers || {}) },
-  });
+  const response = await fetch(`${API}${path}`, { ...options, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(options.headers || {}) } });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação.');
   return data;
 }
-
-function showMessage(text, error = false) {
-  const element = document.querySelector('#message');
-  element.textContent = text;
-  element.className = `form-message ${error ? 'error' : 'success'}`;
+function message(text, error = false) {
+  const target = document.querySelector('#message');
+  target.textContent = text;
+  target.className = `form-message ${error ? 'error' : 'success'}`;
 }
+function open(id) { document.querySelector(id).hidden = false; }
+function closeAll() { document.querySelectorAll('.modal').forEach((item) => { item.hidden = true; }); }
+function establishmentName(item) { return item.displayCode || (item.code === 'HE' ? 'AEHU' : item.code); }
 
+let establishments = [];
 let rooms = [];
-
-function frequency(room, type) {
-  const value = room[type === 'pressure' ? 'pressure_frequency' : 'air_quality_frequency'];
-  if (value) return value;
-  if (room.classification === 'non_critical') return 'Não aplicável';
-  if (type === 'pressure') return room.classification === 'critical' ? 'Semanal' : 'Mensal';
-  return room.classification === 'critical' ? 'Quadrimestral' : 'Semestral';
-}
-
-function programs(room) {
-  return [room.air_quality_enabled && 'QAI'].filter(Boolean).join(' · ');
-}
+let campaigns = [];
+let laboratoryName = '';
+let editingRoomId = null;
 
 function renderRooms() {
-  const target = document.querySelector('#rooms');
-  target.innerHTML = rooms.length
-    ? rooms.map((room) => `<tr><td><strong>${esc(room.code)}</strong></td><td>${esc(room.sector || '-')}</td><td>${esc(classificationLabels[room.classification] || room.classification)}</td><td>${programs(room)}</td><td>${room.air_quality_enabled ? ` QAI: ${frequency(room, 'air_quality')}` : ''}</td></tr>`).join('')
-    : '<tr><td colspan="5">Nenhum setor cadastrado.</td></tr>';
+  const selected = document.querySelector('#location-filter').value;
+  const visible = rooms.filter((room) => !selected || String(room.establishment_id) === selected);
+  document.querySelector('#rooms').innerHTML = visible.length ? visible.map((room) => `<tr>
+    <td>${esc(room.establishment_code)}</td><td><strong>${esc(room.code)}</strong></td><td>${esc(room.name)}</td><td>${room.beds_count ?? '—'}</td>
+    <td>${esc(classificationLabels[room.classification] || room.classification)}${room.active ? '' : ' · Inativo'}</td><td><div class="row-actions"><button class="link-button" data-edit-room="${room.id}">Editar</button><button class="link-button ${room.active ? 'danger' : ''}" data-toggle-room="${room.id}">${room.active ? 'Desativar' : 'Reativar'}</button></div></td></tr>`).join('') : '<tr><td colspan="6">Nenhum local cadastrado nesta unidade.</td></tr>';
 }
 
-function roomOption(room) {
-  return `${esc(room.code)} (${programs(room)})`;
+function roomOptions(establishmentId) {
+  const options = rooms.filter((room) => room.active && String(room.establishment_id) === String(establishmentId));
+  document.querySelector('#campaign-rooms').innerHTML = options.map((room) => `<option value="${room.id}">${esc(room.code)} · ${esc(room.name)} · ${room.beds_count ?? 0} leitos</option>`).join('');
 }
 
-async function loadRooms() {
-  rooms = (await api('/room-evaluations/rooms')).rooms;
+function reportRows(campaign) {
+  return (campaign.reports || []).map((report) => `<li><span>${esc(report.roomName || 'Amostra')} · ${esc(report.sampleId || 'sem identificação')}</span>${report.status === 'report_received'
+    ? `<a href="${API}/room-evaluations/lab-reports/${report.id}" target="_blank" rel="noopener" data-api-link="${report.id}">${esc(report.reportName || 'Abrir laudo PDF')}</a>`
+    : '<span class="room-status awaiting_lab">Aguardando PDF</span>'}</li>`).join('');
+}
+
+function campaignCard(campaign, historical = false) {
+  const roomsMarkup = (campaign.rooms || []).map((room) => `<li><span><strong>${esc(room.code)}</strong> · ${esc(room.name)}</span><span class="room-status ${esc(room.taskStatus)}">${esc(statusLabels[room.taskStatus] || room.taskStatus)}</span>${!historical && room.taskStatus !== 'completed' ? `<button class="link-button" data-reschedule="${room.taskId}">Reagendar</button>` : ''}</li>`).join('');
+  const reportMarkup = reportRows(campaign);
+  const status = statusLabels[campaign.status] || campaign.status;
+  const progress = campaign.sample_count ? `${campaign.received_reports || 0}/${campaign.sample_count} laudos` : `${campaign.completed_tasks || 0}/${campaign.task_count || 0} coletas`;
+  return `<article class="campaign-card"><header><div><p>${esc(campaign.establishment_code)} · início ${dateLabel(campaign.planned_for)}</p><h3>${esc(status)}</h3></div><strong class="campaign-progress">${progress}</strong></header>
+    <div class="campaign-meta"><span>Técnico: ${esc(campaign.technician_name || '—')}</span><span>Laboratório: ${esc(campaign.laboratory_name || '—')}</span><span>Equipe 5</span></div>
+    <details><summary>${historical ? 'Locais e laudos' : 'Locais e coletas'}</summary><ul class="campaign-rooms">${roomsMarkup || '<li>Sem locais vinculados.</li>'}</ul>${reportMarkup ? `<h4>Laudos por amostra</h4><ul class="campaign-reports">${reportMarkup}</ul>` : ''}</details></article>`;
+}
+
+function renderCampaigns() {
+  const openCampaigns = campaigns.filter((item) => !['completed', 'cancelled'].includes(item.status));
+  const history = campaigns.filter((item) => ['completed', 'cancelled'].includes(item.status));
+  document.querySelector('#campaigns').innerHTML = openCampaigns.length ? openCampaigns.map((item) => campaignCard(item)).join('') : '<div class="empty-state">Nenhuma campanha em andamento.</div>';
+  document.querySelector('#history').innerHTML = history.length ? history.map((item) => campaignCard(item, true)).join('') : '<div class="empty-state">O histórico de campanhas aparecerá aqui.</div>';
+}
+
+async function load() {
+  const [roomData, establishmentData, campaignData, labData] = await Promise.all([
+    api('/room-evaluations/rooms?includeInactive=true'),
+    api('/room-evaluations/establishments'),
+    api('/room-evaluations/campaigns'),
+    api('/room-evaluations/laboratory'),
+  ]);
+  rooms = roomData.rooms;
+  establishments = establishmentData.establishments;
+  campaigns = campaignData.campaigns;
+  laboratoryName = labData.name || '';
+  const unitOptions = '<option value="">Todas as unidades</option>' + establishments.map((item) => `<option value="${item.id}">${esc(establishmentName(item))}</option>`).join('');
+  document.querySelector('#location-filter').innerHTML = unitOptions;
+  document.querySelector('#establishments').innerHTML = establishments.map((item) => `<option value="${item.id}">${esc(establishmentName(item))}</option>`).join('');
+  document.querySelector('#campaign-establishment').innerHTML = establishments.map((item) => `<option value="${item.id}">${esc(establishmentName(item))}</option>`).join('');
   renderRooms();
-  const select = document.querySelector('#campaign-rooms');
-  const sectorSelect = document.querySelector('#campaign-sector');
-  const groups = [...new Set(rooms.map((room) => room.sector || 'Sem setor'))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  sectorSelect.innerHTML = '<option value="">Todos os setores</option>' + groups.map((sector) => `<option value="${esc(sector)}">${esc(sector)}</option>`).join('');
-  select.innerHTML = groups.map((sector) => {
-    const options = rooms
-      .filter((room) => (room.sector || 'Sem setor') === sector)
-      .map((room) => `<option value="${room.id}" data-sector="${esc(sector)}">${roomOption(room)}</option>`)
-      .join('');
-    return `<optgroup label="${esc(sector)}">${options}</optgroup>`;
-  }).join('');
+  renderCampaigns();
+  document.querySelector('#new-campaign').disabled = !laboratoryName || campaigns.some((item) => !['completed', 'cancelled'].includes(item.status));
+  document.querySelector('#new-campaign').title = !laboratoryName ? 'Cadastre o laboratório em Documentos para criar uma campanha.' : 'Uma campanha pode ficar ativa por vez.';
 }
 
-function setupCampaignRoomPicker() {
-  const select = document.querySelector('#campaign-rooms');
-  const label = select.closest('label');
-  const controls = document.createElement('div');
-  controls.className = 'room-picker-controls';
-  controls.innerHTML = '<select id="campaign-sector"><option value="">Todos os setores</option></select><button class="secondary" id="select-sector-rooms" type="button">Selecionar setores</button>';
-  label.insertBefore(controls, select);
-  document.querySelector('#select-sector-rooms').onclick = () => {
-    const sector = document.querySelector('#campaign-sector').value;
-    [...select.options].forEach((option) => { option.selected = !sector || option.dataset.sector === sector; });
-  };
-}
-
-function setupCampaignTeamPicker() {
-  const input = document.querySelector('#campaign-form input[name="teamId"]');
-  const select = document.createElement('select');
-  select.name = 'teamId';
-  select.id = 'campaign-team';
-  select.required = true;
-  select.innerHTML = '<option value="">Selecione a equipe/laboratório</option>';
-  input.replaceWith(select);
-}
-
-async function loadTeams() {
-  const data = await api('/teams');
-  const type = document.querySelector('#campaign-form [name="evaluationType"]').value;
-  const roles = ['room_air_quality', 'room_evaluations'];
-  const teams = data.teams.filter((team) => roles.includes(team.role));
-  const select = document.querySelector('#campaign-team');
-  select.innerHTML = '<option value="">Selecione o laboratório responsável</option>' + teams.map((team) => `<option value="${team.id}">${esc(team.name)} — ${esc(establishmentLabel(team.establishmentCode))}</option>`).join('');
-}
-
-async function loadEstablishments() {
-  let data;
-  try {
-    data = await api('/room-evaluations/establishments');
-  } catch (error) {
-    data = await api('/establishments');
-  }
-  const establishments = data.establishments
-    .map((item) => ({ ...item, displayCode: establishmentLabel(item.code) }))
-    .sort((a, b) => a.displayCode.localeCompare(b.displayCode, 'pt-BR'));
-  document.querySelector('#establishments').innerHTML = establishments.map((item) => `<option value="${item.id}">${esc(item.displayCode)}</option>`).join('');
-  if (!establishments.length) throw new Error('Nenhum estabelecimento ativo encontrado.');
-}
-
-function establishmentLabel(code) { return String(code || '').toUpperCase() === 'HE' ? 'AEHU' : String(code || '').toUpperCase() === 'HU' ? 'HU' : code; }
-
-function renderTasks(tasks) {
-  document.querySelector('#tasks').innerHTML = tasks.length
-    ? tasks.map((task) => `<tr><td>${esc(new Date(`${task.scheduled_for}T00:00:00`).toLocaleDateString('pt-BR'))}</td><td>${esc(labels[task.evaluation_type])}</td><td><strong>${esc(task.room_code)}</strong></td><td>${esc(task.sector || '-')}</td><td>${esc(task.team_name || 'Sem equipe')}</td><td><span class="room-status ${esc(task.status)}">${esc(task.status)}</span></td><td>${task.status === 'scheduled' ? `<button class="secondary" data-start="${task.id}" type="button">Iniciar</button>` : ''}</td></tr>`).join('')
-    : '<tr><td colspan="7">Nenhuma avaliação encontrada.</td></tr>';
-}
-
-async function loadTasks() {
-  const query = new URLSearchParams();
-  if (document.querySelector('#type-filter').value) query.set('type', document.querySelector('#type-filter').value);
-  if (document.querySelector('#status-filter').value) query.set('status', document.querySelector('#status-filter').value);
-  renderTasks((await api(`/room-evaluations/tasks?${query}`)).tasks);
-}
-
-function openModal(id) { document.querySelector(id).hidden = false; }
-function closeModals() { document.querySelectorAll('.modal').forEach((modal) => { modal.hidden = true; }); }
-
-setupCampaignRoomPicker();
-setupCampaignTeamPicker();
-
-document.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', async () => {
+document.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => {
   document.querySelectorAll('[data-tab]').forEach((item) => item.classList.toggle('active', item === button));
-  document.querySelector('#rooms-panel').hidden = button.dataset.tab !== 'rooms';
-  document.querySelector('#tasks-panel').hidden = button.dataset.tab === 'rooms';
-  if (button.dataset.tab !== 'rooms') {
-    document.querySelector('#type-filter').value = button.dataset.tab === 'history' ? '' : button.dataset.tab;
-    document.querySelector('#status-filter').value = button.dataset.tab === 'history' ? 'completed' : '';
-    await loadTasks();
-  }
+  for (const panel of ['locations', 'campaigns', 'history']) document.querySelector(`#${panel}-panel`).hidden = panel !== button.dataset.tab;
 }));
+document.querySelector('#location-filter').addEventListener('change', renderRooms);
+document.querySelector('#campaign-establishment').addEventListener('change', (event) => roomOptions(event.target.value));
+document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', closeAll));
 
-document.querySelector('#new-room').onclick = () => openModal('#room-modal');
-document.querySelector('#new-campaign').onclick = async () => {
-  try {
-    await loadTeams();
-    openModal('#campaign-modal');
-  } catch (error) {
-    showMessage(error.message, true);
+document.querySelector('#new-room').addEventListener('click', () => {
+  editingRoomId = null;
+  document.querySelector('#room-modal-title').textContent = 'Cadastrar local';
+  const form = document.querySelector('#room-form');
+  form.reset();
+  form.establishmentId.value = establishments[0]?.id || '';
+  open('#room-modal');
+});
+
+document.querySelector('#rooms').addEventListener('click', async (event) => {
+  const editButton = event.target.closest('[data-edit-room]');
+  const toggleButton = event.target.closest('[data-toggle-room]');
+  if (editButton) {
+    const room = rooms.find((item) => Number(item.id) === Number(editButton.dataset.editRoom));
+    if (!room) return;
+    editingRoomId = room.id;
+    document.querySelector('#room-modal-title').textContent = 'Editar local';
+    const form = document.querySelector('#room-form');
+    form.roomId.value = room.id;
+    form.establishmentId.value = room.establishment_id;
+    form.code.value = room.code;
+    form.name.value = room.name;
+    form.bedsCount.value = room.beds_count ?? '';
+    form.classification.value = room.classification;
+    form.frequencyJustification.value = room.frequency_justification || '';
+    open('#room-modal');
   }
-};
-document.querySelectorAll('[data-close]').forEach((button) => { button.onclick = closeModals; });
-document.querySelector('#type-filter').onchange = loadTasks;
-document.querySelector('#status-filter').onchange = loadTasks;
-document.querySelector('#campaign-form [name="evaluationType"]').onchange = loadTeams;
+  if (toggleButton) {
+    const room = rooms.find((item) => Number(item.id) === Number(toggleButton.dataset.toggleRoom));
+    const action = room?.active ? 'Desativar' : 'Reativar';
+    if (!room || !confirm(`${action} este local?`)) return;
+    try { await api(`/room-evaluations/rooms/${room.id}`, { method: 'PATCH', body: JSON.stringify({ active: !room.active }) }); await load(); }
+    catch (error) { message(error.message, true); }
+  }
+});
 
-document.querySelector('#room-form').onsubmit = async (event) => {
+document.querySelector('#room-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
-  data.pressureEnabled = false;
-  data.airQualityEnabled = form.airQualityEnabled.checked;
+  data.bedsCount = data.bedsCount === '' ? null : Number(data.bedsCount);
   try {
-    await api('/room-evaluations/rooms', { method: 'POST', body: JSON.stringify(data) });
-    closeModals();
-    form.reset();
-    await loadRooms();
-    showMessage('Setor cadastrado.');
-  } catch (error) {
-    showMessage(error.message, true);
-  }
-};
+    await api(editingRoomId ? `/room-evaluations/rooms/${editingRoomId}` : '/room-evaluations/rooms', { method: editingRoomId ? 'PUT' : 'POST', body: JSON.stringify(data) });
+    closeAll(); await load(); message(editingRoomId ? 'Local atualizado.' : 'Local cadastrado.');
+  } catch (error) { message(error.message, true); }
+});
 
-document.querySelector('#campaign-form').onsubmit = async (event) => {
+document.querySelector('#new-campaign').addEventListener('click', () => {
+  if (!laboratoryName) { message('Cadastre o laboratório em Documentos antes de criar uma campanha.', true); return; }
+  const form = document.querySelector('#campaign-form');
+  form.reset();
+  document.querySelector('#campaign-laboratory').value = laboratoryName;
+  const now = new Date();
+  form.plannedFor.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const unitId = establishments[0]?.id || '';
+  document.querySelector('#campaign-establishment').value = unitId;
+  roomOptions(unitId);
+  open('#campaign-modal');
+});
+
+document.querySelector('#campaign-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
   data.roomIds = [...form.roomIds.selectedOptions].map((option) => Number(option.value));
+  data.establishmentId = Number(form.establishmentId.value);
   try {
     const result = await api('/room-evaluations/campaigns', { method: 'POST', body: JSON.stringify(data) });
-    closeModals();
-    form.reset();
-    await loadTasks();
-    showMessage(`Campanha criada com ${result.taskCount} setor(es).`);
-  } catch (error) {
-    showMessage(error.message, true);
-  }
-};
+    closeAll();
+    document.querySelector('#credentials').innerHTML = `<p><strong>Técnico:</strong> ${esc(result.technician.name)}</p><p><strong>Login do APK:</strong> <code>${esc(result.technician.login)}</code></p><p><strong>Senha:</strong> <code>${esc(result.technician.password)}</code></p><p><strong>Laboratório:</strong> ${esc(result.laboratoryName)}</p>`;
+    open('#credentials-modal');
+    await load();
+  } catch (error) { message(error.message === 'active_campaign_exists' ? 'Já existe uma campanha ativa.' : error.message === 'campaign_single_establishment_only' ? 'Selecione locais de uma única unidade.' : error.message === 'laboratory_not_configured' ? 'Cadastre o laboratório em Documentos antes de criar uma campanha.' : error.message, true); }
+});
 
-document.querySelector('#tasks').onclick = async (event) => {
-  const button = event.target.closest('[data-start]');
+document.querySelector('#campaigns').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-reschedule]');
   if (!button) return;
-  try {
-    await api(`/room-evaluations/tasks/${button.dataset.start}/start`, { method: 'POST', body: '{}' });
-    await loadTasks();
-  } catch (error) {
-    showMessage(error.message, true);
-  }
-};
+  const scheduledFor = prompt('Nova data de coleta (AAAA-MM-DD):');
+  if (!scheduledFor) return;
+  const reason = prompt('Motivo do reagendamento:');
+  if (!reason) return;
+  try { await api(`/room-evaluations/tasks/${button.dataset.reschedule}/reschedule`, { method: 'POST', body: JSON.stringify({ scheduledFor, reason }) }); await load(); message('Coleta reagendada.'); }
+  catch (error) { message(error.message, true); }
+});
 
-if (!token) {
-  showMessage('Faça login para acessar as avaliações de salas.', true);
-} else {
-  Promise.all([loadRooms(), loadEstablishments()]).catch((error) => showMessage(error.message, true));
-}
+document.querySelectorAll('.campaign-list').forEach((list) => list.addEventListener('click', async (event) => {
+  const link = event.target.closest('[data-api-link]');
+  if (!link) return;
+  event.preventDefault();
+  try {
+    const response = await fetch(`${API}/room-evaluations/lab-reports/${link.dataset.apiLink}`, { headers: { authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error('Não foi possível abrir o laudo.');
+    const file = await response.blob();
+    const objectUrl = URL.createObjectURL(file);
+    const download = document.createElement('a');
+    download.href = objectUrl;
+    download.target = '_blank';
+    download.rel = 'noopener';
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  } catch (error) { message(error.message, true); }
+}));
+
+if (!token) message('Faça login para acessar a qualidade do ar.', true);
+else load().catch((error) => message(error.message, true));

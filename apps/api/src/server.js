@@ -16,6 +16,7 @@ const { handleRoomEvaluations } = require('./room-evaluations');
 const { handleGmailEmail } = require('./gmail-email');
 const { fullAdmin, technicalAdmin } = require('./access');
 const { uploadFiles, serveFile } = require('./robot-evidence');
+const { labLink } = require('./air-quality-lab');
 const { handlePmocClosing, createMonthlyDossier, previousPeriod } = require('./pmoc-closing');
 const loginAttempts = new Map();
 
@@ -40,6 +41,8 @@ function createServer() {
       else state.count += 1;
     }
     if (url.pathname === '/auth/google/callback') return handleGmailEmail(request, response, null, url);
+    const qaiLabMatch = url.pathname.match(/^\/qai-lab\/([A-Za-z0-9_-]{32,})$/);
+    if (qaiLabMatch) return labLink(request, response, qaiLabMatch[1]);
     if (url.pathname.startsWith('/email/gmail') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleGmailEmail(request, response, user, url); if (handled !== false) return handled; }
     if (url.pathname.startsWith('/service-prices') && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handlePayments(request, response, user, url); if (handled !== false) return handled; }
     if ((url.pathname === '/admin-users' || url.pathname.match(/^\/admin-users\/\d+(?:\/resend-verification)?$/)) && request.method !== 'OPTIONS') { const user = serviceOrderUser(request); if (!user) return unauthorized(request, response); const handled = await handleAdminUsers(request, response, user, url); if (handled !== false) return handled; }

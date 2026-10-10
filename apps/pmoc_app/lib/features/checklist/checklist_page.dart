@@ -1978,7 +1978,8 @@ class _ChecklistPageState extends State<ChecklistPage>
   Future<void> _createAirQualityLabLink() async {
     final submission = widget.submission;
     final equipmentId = submission?.equipmentId;
-    if (submission == null || equipmentId == null) {
+    final roomEvaluationId = submission?.roomEvaluationId;
+    if (submission == null || (equipmentId == null && roomEvaluationId == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('A amostra precisa estar vinculada a uma ordem.'),
@@ -1999,6 +2000,7 @@ class _ChecklistPageState extends State<ChecklistPage>
         token: submission.session.token,
         orderId: submission.orderId,
         equipmentId: equipmentId,
+        roomEvaluationId: roomEvaluationId,
         sampleId: sampleId,
       );
       if (!mounted) return;
@@ -2040,7 +2042,8 @@ class _ChecklistPageState extends State<ChecklistPage>
   ) async {
     final submission = widget.submission;
     final equipmentId = submission?.equipmentId;
-    if (submission == null || equipmentId == null) {
+    final roomEvaluationId = submission?.roomEvaluationId;
+    if (submission == null || (equipmentId == null && roomEvaluationId == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('A amostra precisa estar vinculada a uma ordem.'),
@@ -2053,6 +2056,7 @@ class _ChecklistPageState extends State<ChecklistPage>
         token: submission.session.token,
         orderId: submission.orderId,
         equipmentId: equipmentId,
+        roomEvaluationId: roomEvaluationId,
         sampleId: sample.textAnswers[9],
         sampleKey: sample.clientKey,
       );

@@ -187,7 +187,7 @@ async function loadState(client, companyId, referenceDate, establishmentId = nul
       COALESCE(s.hygienization, 5) AS hygienization
     FROM teams t
     LEFT JOIN team_agenda_standards s ON s.company_id = t.company_id AND s.team_id = t.id
-    WHERE t.company_id = $1${teamScope} ORDER BY t.sort, t.id`, params)).rows;
+    WHERE t.company_id = $1 AND t.role <> 'qai_temporary'${teamScope} ORDER BY t.sort, t.id`, params)).rows;
   const equipment = (await client.query(`SELECT eq.id, eq.unit_id AS "unitId", eq.tag, eq.location, eq.sector, eq.criticality, COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId" FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND eq.active = true${scope}`, params)).rows;
   const lastCompleted = new Map();
   const completed = (await client.query(`SELECT DISTINCT ON (equipment_id, service_type) equipment_id, service_type, completed_at

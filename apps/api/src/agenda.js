@@ -60,7 +60,7 @@ async function listTeams(user) {
     FROM teams t
     JOIN establishments e ON e.id = t.establishment_id
     LEFT JOIN team_agenda_standards s ON s.company_id = t.company_id AND s.team_id = t.id
-    WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, params);
+    WHERE t.company_id = $1 AND t.active = true AND t.role <> 'qai_temporary'${scope} ORDER BY e.code, t.sort, t.id`, params);
 }
 
 function agendaStandard(row) {

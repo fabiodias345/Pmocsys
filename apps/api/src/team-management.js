@@ -109,9 +109,9 @@ async function applyRotation(request, response, user) {
   try {
     await client.query('BEGIN');
     // O AEHU/HE fica fora da rotação: é uma operação fixa e distante da sede HU.
-    const teamResult = await client.query("SELECT t.id, t.sort FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('AEHU','HE') ORDER BY t.sort, t.id", [user.companyId]);
+    const teamResult = await client.query("SELECT t.id, t.sort FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND t.role <> 'qai_temporary' AND e.code NOT IN ('AEHU','HE') ORDER BY t.sort, t.id", [user.companyId]);
     if (teamResult.rows.length < 2) { await client.query('ROLLBACK'); return json(response, 400, { error: 'at_least_two_active_teams_required' }, request); }
-    const composition = await client.query("SELECT tc.team_id, tc.technician_id, tc.assistant_id FROM team_compositions tc JOIN teams t ON t.id=tc.team_id JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND e.code NOT IN ('AEHU','HE')", [user.companyId]);
+    const composition = await client.query("SELECT tc.team_id, tc.technician_id, tc.assistant_id FROM team_compositions tc JOIN teams t ON t.id=tc.team_id JOIN establishments e ON e.id=t.establishment_id WHERE t.company_id=$1 AND t.active=true AND t.role <> 'qai_temporary' AND e.code NOT IN ('AEHU','HE')", [user.companyId]);
     const byTeam = new Map(composition.rows.map((row) => [Number(row.team_id), row]));
     if (teamResult.rows.some((team) => !byTeam.get(Number(team.id))?.technician_id || !byTeam.get(Number(team.id))?.assistant_id)) { await client.query('ROLLBACK'); return json(response, 400, { error: 'all_active_teams_need_technician_and_assistant_before_rotation' }, request); }
     const cycle = await client.query('INSERT INTO team_rotation_cycles (company_id, starts_on, ends_on, created_by) VALUES ($1,$2,$3,$4) RETURNING id, starts_on, ends_on, status', [user.companyId, start, end, user.userId]);
@@ -135,7 +135,7 @@ async function seedDemoPeople(request, response, user) {
     await client.query('BEGIN');
     const demoTechs = await client.query("SELECT id FROM technicians WHERE company_id=$1 AND login LIKE 'demo_tecnico_%'", [user.companyId]);
     for (const tech of demoTechs.rows) await client.query('UPDATE technicians SET password_hash=$1 WHERE id=$2', [hashPassword(crypto.randomBytes(32).toString('base64url')), tech.id]);
-    const teams = await client.query('SELECT t.id, t.name FROM teams t LEFT JOIN team_compositions tc ON tc.team_id=t.id WHERE t.company_id=$1 AND t.active=true ORDER BY t.sort, t.id', [user.companyId]);
+    const teams = await client.query("SELECT t.id, t.name FROM teams t LEFT JOIN team_compositions tc ON tc.team_id=t.id WHERE t.company_id=$1 AND t.active=true AND t.role <> 'qai_temporary' ORDER BY t.sort, t.id", [user.companyId]);
     for (const team of teams.rows) {
       const current = await client.query('SELECT technician_id, assistant_id FROM team_compositions WHERE team_id=$1', [team.id]);
       let technicianId = current.rows[0]?.technician_id || null;
@@ -229,6 +229,8 @@ async function handleTeamManagement(request, response, user, url) {
     }    const composition = url.pathname.match(/^\/teams\/(\d+)\/composition$/);
     if (request.method === 'POST' && composition) {
       const item = await body(request); const teamId = Number(composition[1]); const technicianId = Number(item.technicianId); const assistantId = Number(item.assistantId);
+      const role = (await pool.query('SELECT role FROM teams WHERE id=$1 AND company_id=$2', [teamId, user.companyId])).rows[0]?.role;
+      if (role === 'qai_temporary') return json(response, 409, { error: 'qai_team_managed_by_campaign' }, request);
       const [team, technician, assistant] = await Promise.all([
         pool.query('SELECT id FROM teams WHERE id=$1 AND company_id=$2 AND active=true', [teamId, user.companyId]),
         pool.query('SELECT id FROM technicians WHERE id=$1 AND company_id=$2 AND active=true', [technicianId, user.companyId]),

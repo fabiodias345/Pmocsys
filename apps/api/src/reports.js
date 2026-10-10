@@ -14,7 +14,7 @@ const text = (value) => String(value ?? '').trim() || null;
 const iso = (value, fallback) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : fallback;
 const today = () => new Date().toISOString().slice(0, 10);
 function airQualityLabUrl(token) {
-  const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || 'http://localhost:4173';
+  const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || process.env.WEB_BASE_URL || 'http://localhost:4173';
   return `${baseUrl.replace(/\/$/, '')}/qualidade-ar-laboratorio.html?token=${encodeURIComponent(token)}`;
 }
 

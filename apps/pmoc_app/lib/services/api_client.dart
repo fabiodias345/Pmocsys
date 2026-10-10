@@ -469,7 +469,8 @@ class ApiClient {
   Future<String> createAirQualityLabLink({
     required String token,
     required int orderId,
-    required int equipmentId,
+    int? equipmentId,
+    int? roomEvaluationId,
     String? sampleId,
     String? sampleKey,
   }) async {
@@ -478,7 +479,8 @@ class ApiClient {
       headers: _headers(token, json: true),
       body: jsonEncode({
         'orderId': orderId,
-        'equipmentId': equipmentId,
+        if (equipmentId != null) 'equipmentId': equipmentId,
+        if (roomEvaluationId != null) 'roomEvaluationId': roomEvaluationId,
         if (sampleId != null && sampleId.trim().isNotEmpty)
           'sampleId': sampleId.trim(),
         if (sampleKey != null && sampleKey.trim().isNotEmpty)

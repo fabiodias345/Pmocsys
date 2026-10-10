@@ -1,131 +1,204 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { pool } = require('./db');
+const { hashPassword } = require('./security');
 const { technicalAdmin } = require('./access');
 
-const evaluationTypes = ['air_quality'];
 const roomClassifications = ['critical', 'semicritical', 'non_critical'];
-const frequencies = ['weekly', 'fortnightly', 'monthly', 'four_monthly', 'semiannual'];
-
-function periodicityFor(type, classification) {
-  if (classification === 'non_critical') return null;
-  if (type === 'pressure' && classification === 'critical') return { frequency: 'weekly', days: 7 };
-  if (type === 'pressure' && classification === 'semicritical') return { frequency: 'monthly', days: 30 };
-  if (type === 'air_quality' && classification === 'critical') return { frequency: 'four_monthly', days: 120 };
-  if (type === 'air_quality' && classification === 'semicritical') return { frequency: 'semiannual', days: 180 };
-  return null;
-}
-
-function validateOverride(value) {
-  if (!value || !frequencies.includes(value.frequency)) throw new Error('invalid_frequency');
-  if (!String(value.justification || '').trim()) throw new Error('justification_required');
-}
-
-function nextEvaluationDate(date, frequency) {
-  const result = new Date(`${date}T00:00:00Z`);
-  const months = { monthly: 1, four_monthly: 4, semiannual: 6 };
-  if (months[frequency]) result.setUTCMonth(result.getUTCMonth() + months[frequency]);
-  else result.setUTCDate(result.getUTCDate() + (frequency === 'fortnightly' ? 14 : 7));
-  return result.toISOString().slice(0, 10);
-}
-
-function json(response, status, body, request) {
+const json = (response, status, value, request) => {
   const origin = request?.headers?.origin || '';
   const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
-  response.writeHead(status, { 'content-type': 'application/json', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS' });
-  response.end(JSON.stringify(body));
-}
-
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS' });
+  response.end(JSON.stringify(value));
+};
+const nullable = (value) => String(value ?? '').trim() || null;
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
-function nullable(value) { const text = String(value ?? '').trim(); return text || null; }
-function isType(value) { return evaluationTypes.includes(value); }
-function isReadableType(value) { return value === 'pressure' || isType(value); }
-function isClassification(value) { return roomClassifications.includes(value); }
-function isValidRoom(item) { return Boolean(item.establishmentId && item.code && item.sector && isClassification(item.classification) && item.airQualityEnabled); }
-function scope(user, alias = 'r') {
-  return { clause: ` AND ${alias}.company_id = $1`, params: [user.companyId] };
+const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+
+async function closeCampaignIfReady(client, campaignId) {
+  const campaign = (await client.query('SELECT id, team_id, technician_id, status FROM room_evaluation_campaigns WHERE id=$1 FOR UPDATE', [campaignId])).rows[0];
+  if (!campaign || campaign.status === 'completed' || campaign.status === 'cancelled') return;
+  const counts = (await client.query(`SELECT
+      (SELECT COUNT(*) FROM room_evaluation_tasks WHERE campaign_id=$1) AS task_count,
+      (SELECT COUNT(*) FROM room_evaluation_tasks WHERE campaign_id=$1 AND status='completed') AS completed_tasks,
+      (SELECT COUNT(*) FROM air_quality_lab_links WHERE room_campaign_id=$1) AS link_count,
+      (SELECT COUNT(*) FROM air_quality_lab_links WHERE room_campaign_id=$1 AND status='report_received') AS received_links`, [campaignId])).rows[0];
+  if (Number(counts.completed_tasks) > 0 && Number(counts.completed_tasks) < Number(counts.task_count)) {
+    await client.query("UPDATE room_evaluation_campaigns SET status='in_progress' WHERE id=$1", [campaignId]);
+    return;
+  }
+  if (Number(counts.task_count) && Number(counts.completed_tasks) === Number(counts.task_count)) {
+    if (Number(counts.link_count) && Number(counts.received_links) === Number(counts.link_count)) {
+      await client.query("UPDATE room_evaluation_campaigns SET status='completed' WHERE id=$1", [campaignId]);
+      await client.query('UPDATE teams SET active=false WHERE id=$1', [campaign.team_id]);
+      if (campaign.technician_id) await client.query('UPDATE technicians SET active=false, updated_at=now() WHERE id=$1', [campaign.technician_id]);
+    } else {
+      await client.query("UPDATE room_evaluation_campaigns SET status='awaiting_lab' WHERE id=$1", [campaignId]);
+    }
+  }
 }
 
 async function handleRoomEvaluations(request, response, user, url) {
   if (request.method === 'OPTIONS') return json(response, 204, {}, request);
   if (!user) return json(response, 401, { error: 'unauthorized' }, request);
-  const roomMatch = url.pathname.match(/^\/room-evaluations\/rooms\/(\d+)$/);
-  const taskMatch = url.pathname.match(/^\/room-evaluations\/tasks\/(\d+)\/(start|reschedule|complete)$/);
+  try {
+    const roomMatch = url.pathname.match(/^\/room-evaluations\/rooms\/(\d+)$/);
+    const taskMatch = url.pathname.match(/^\/room-evaluations\/tasks\/(\d+)\/(start|reschedule)$/);
+    const reportMatch = url.pathname.match(/^\/room-evaluations\/lab-reports\/(\d+)$/);
 
-  if (request.method === 'GET' && url.pathname === '/room-evaluations/establishments') {
-    if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-    const result = await pool.query('SELECT id, code, name FROM establishments WHERE company_id=$1 AND active=true ORDER BY code', [user.companyId]);
-    return json(response, 200, { establishments: result.rows }, request);
+    if (request.method === 'GET' && url.pathname === '/room-evaluations/establishments') {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const result = await pool.query("SELECT id, code, name FROM establishments WHERE company_id=$1 AND active=true ORDER BY code", [user.companyId]);
+      return json(response, 200, { establishments: result.rows.map((row) => ({ ...row, displayCode: row.code === 'HE' ? 'AEHU' : row.code })) }, request);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/room-evaluations/laboratory') {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const result = await pool.query("SELECT COALESCE(NULLIF(lab_trade_name,''), NULLIF(lab_legal_name,'')) AS name FROM companies WHERE id=$1", [user.companyId]);
+      return json(response, 200, { name: result.rows[0]?.name || null }, request);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/room-evaluations/rooms') {
+      const params = [user.companyId];
+      const filters = ['r.company_id=$1'];
+      if (url.searchParams.get('includeInactive') !== 'true') filters.push('r.active=true');
+      if (url.searchParams.get('establishmentId')) { params.push(Number(url.searchParams.get('establishmentId'))); filters.push(`r.establishment_id=$${params.length}`); }
+      const result = await pool.query(`SELECT r.*, e.code AS establishment_code, e.name AS establishment_name FROM room_evaluation_rooms r JOIN establishments e ON e.id=r.establishment_id WHERE ${filters.join(' AND ')} ORDER BY e.code, r.sector, r.name`, params);
+      return json(response, 200, { rooms: result.rows.map((room) => ({ ...room, establishment_code: room.establishment_code === 'HE' ? 'AEHU' : room.establishment_code })) }, request);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/room-evaluations/tasks') {
+      const params = [user.companyId];
+      const filters = ['t.company_id=$1'];
+      const type = url.searchParams.get('type');
+      if (['pressure', 'air_quality'].includes(type)) { params.push(type); filters.push(`t.evaluation_type=$${params.length}`); }
+      for (const [key, clause] of [['status', 't.status='], ['from', 't.scheduled_for>='], ['to', 't.scheduled_for<=']]) {
+        const value = url.searchParams.get(key);
+        if (value) { params.push(value); filters.push(`${clause}$${params.length}${key === 'from' || key === 'to' ? '::date' : ''}`); }
+      }
+      const result = await pool.query(`SELECT t.*,r.code AS room_code,r.name AS room_name,r.sector,r.classification,c.planned_for,c.status AS campaign_status,tm.name AS team_name
+        FROM room_evaluation_tasks t JOIN room_evaluation_rooms r ON r.id=t.room_id JOIN room_evaluation_campaigns c ON c.id=t.campaign_id
+        LEFT JOIN teams tm ON tm.id=t.team_id WHERE ${filters.join(' AND ')} ORDER BY t.scheduled_for,r.sector,r.name`, params);
+      return json(response, 200, { tasks: result.rows }, request);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/room-evaluations/rooms') {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const item = await body(request);
+      const beds = item.bedsCount === '' || item.bedsCount == null ? null : Number(item.bedsCount);
+      if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification) || !Number.isInteger(beds) && beds !== null || beds < 0) return json(response, 400, { error: 'room_fields_required' }, request);
+      const establishment = await pool.query('SELECT id FROM establishments WHERE id=$1 AND company_id=$2 AND active=true', [Number(item.establishmentId), user.companyId]);
+      if (!establishment.rows[0]) return json(response, 400, { error: 'establishment_not_found' }, request);
+      const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id,establishment_id,code,name,sector,classification,beds_count,pressure_enabled,air_quality_enabled,air_quality_frequency,frequency_justification)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,false,true,$8,$9) RETURNING *`, [user.companyId, Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, beds, nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
+      return json(response, 201, { room: result.rows[0] }, request);
+    }
+
+    if (request.method === 'PUT' && roomMatch) {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const item = await body(request);
+      const beds = item.bedsCount === '' || item.bedsCount == null ? null : Number(item.bedsCount);
+      if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification) || !Number.isInteger(beds) && beds !== null || beds < 0) return json(response, 400, { error: 'room_fields_required' }, request);
+      const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1,code=$2,name=$3,sector=$4,classification=$5,beds_count=$6,air_quality_frequency=$7,frequency_justification=$8,updated_at=now()
+        WHERE id=$9 AND company_id=$10 RETURNING *`, [Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, beds, nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
+      return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
+    }
+
+    if (request.method === 'PATCH' && roomMatch) {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const result = await pool.query('UPDATE room_evaluation_rooms SET active=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id,active', [Boolean((await body(request)).active), Number(roomMatch[1]), user.companyId]);
+      return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/room-evaluations/campaigns') {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const result = await pool.query(`SELECT c.id,c.establishment_id,c.planned_for,c.status,c.notes,c.technician_name,c.technician_login,c.laboratory_name,c.created_at,
+          e.code AS establishment_code,e.name AS establishment_name,
+          COUNT(DISTINCT t.id)::int AS task_count,
+          COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed')::int AS completed_tasks,
+          COUNT(DISTINCT l.id)::int AS sample_count,
+          COUNT(DISTINCT l.id) FILTER (WHERE l.status='report_received')::int AS received_reports,
+          json_agg(DISTINCT jsonb_build_object('id',r.id,'name',r.name,'code',r.code,'bedsCount',r.beds_count,'taskStatus',t.status,'taskId',t.id)) FILTER (WHERE r.id IS NOT NULL) AS rooms,
+          json_agg(DISTINCT jsonb_build_object('id',l.id,'status',l.status,'sampleId',l.sample_id,'reportName',l.report_original_name,
+            'roomName',(SELECT rr.name FROM room_evaluation_tasks lt JOIN room_evaluation_rooms rr ON rr.id=lt.room_id WHERE lt.id=l.source_id AND l.source_type='room_evaluation'))) FILTER (WHERE l.id IS NOT NULL) AS reports
+        FROM room_evaluation_campaigns c JOIN establishments e ON e.id=c.establishment_id
+        LEFT JOIN room_evaluation_tasks t ON t.campaign_id=c.id LEFT JOIN room_evaluation_rooms r ON r.id=t.room_id
+        LEFT JOIN air_quality_lab_links l ON l.room_campaign_id=c.id
+        WHERE c.company_id=$1 AND c.evaluation_type='air_quality'
+        GROUP BY c.id,e.code,e.name ORDER BY c.created_at DESC`, [user.companyId]);
+      return json(response, 200, { campaigns: result.rows.map((row) => ({ ...row, establishment_code: row.establishment_code === 'HE' ? 'AEHU' : row.establishment_code })) }, request);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/room-evaluations/campaigns') {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const item = await body(request);
+      const roomIds = [...new Set((Array.isArray(item.roomIds) ? item.roomIds : []).map(Number).filter(Number.isInteger))];
+      const technicianName = nullable(item.technicianName);
+      const password = String(item.password || '');
+      if (!validDate(item.plannedFor) || !roomIds.length || !technicianName || password.length < 8) return json(response, 400, { error: 'campaign_fields_required' }, request);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [user.companyId]);
+        const active = await client.query("SELECT id FROM room_evaluation_campaigns WHERE company_id=$1 AND team_id IN (SELECT id FROM teams WHERE company_id=$1 AND role='qai_temporary') AND status IN ('planned','sent','in_progress','awaiting_lab') FOR UPDATE", [user.companyId]);
+        if (active.rows.length) { await client.query('ROLLBACK'); return json(response, 409, { error: 'active_campaign_exists' }, request); }
+        const rooms = (await client.query('SELECT id,establishment_id FROM room_evaluation_rooms WHERE company_id=$1 AND active=true AND air_quality_enabled=true AND id=ANY($2::bigint[]) FOR UPDATE', [user.companyId, roomIds])).rows;
+        if (rooms.length !== roomIds.length) { await client.query('ROLLBACK'); return json(response, 400, { error: 'invalid_campaign_rooms' }, request); }
+        const establishmentId = rooms[0].establishment_id;
+        if (rooms.some((room) => room.establishment_id !== establishmentId)) { await client.query('ROLLBACK'); return json(response, 400, { error: 'campaign_single_establishment_only' }, request); }
+        const profile = (await client.query("SELECT COALESCE(NULLIF(lab_trade_name,''),NULLIF(lab_legal_name,'')) AS laboratory_name FROM companies WHERE id=$1", [user.companyId])).rows[0];
+        if (!profile?.laboratory_name) { await client.query('ROLLBACK'); return json(response, 400, { error: 'laboratory_not_configured' }, request); }
+
+        let team = (await client.query("SELECT id FROM teams WHERE company_id=$1 AND role='qai_temporary' FOR UPDATE", [user.companyId])).rows[0];
+        if (!team) {
+          team = (await client.query("INSERT INTO teams (company_id,establishment_id,name,capacity_minutes,active,sort,role,nr_required,is_fixed) VALUES ($1,$2,'Equipe 5',480,true,5,'qai_temporary',false,true) RETURNING id", [user.companyId, establishmentId])).rows[0];
+        } else {
+          await client.query("UPDATE teams SET establishment_id=$2,name='Equipe 5',active=true,nr_required=false WHERE id=$1", [team.id, establishmentId]);
+        }
+        const campaignResult = await client.query(`INSERT INTO room_evaluation_campaigns (company_id,evaluation_type,team_id,establishment_id,planned_for,status,notes,created_by,laboratory_name)
+          VALUES ($1,'air_quality',$2,$3,$4,'planned',$5,$6,$7) RETURNING id,planned_for,status,team_id`, [user.companyId, team.id, establishmentId, item.plannedFor, nullable(item.notes), user.userId, profile.laboratory_name]);
+        const campaign = campaignResult.rows[0];
+        const login = `qai5_${campaign.id}_${require('node:crypto').randomBytes(3).toString('hex')}`;
+        const tech = (await client.query('INSERT INTO technicians (company_id,full_name,login,password_hash,active) VALUES ($1,$2,$3,$4,true) RETURNING id,full_name,login', [user.companyId, technicianName, login, hashPassword(password)])).rows[0];
+        await client.query('DELETE FROM team_compositions WHERE team_id=$1', [team.id]);
+        await client.query('INSERT INTO team_compositions (team_id,technician_id,assistant_id) VALUES ($1,$2,NULL)', [team.id, tech.id]);
+        await client.query('UPDATE room_evaluation_campaigns SET technician_id=$2,technician_name=$3,technician_login=$4 WHERE id=$1', [campaign.id, tech.id, tech.full_name, tech.login]);
+        for (const room of rooms) await client.query(`INSERT INTO room_evaluation_tasks (company_id,campaign_id,room_id,team_id,evaluation_type,scheduled_for,status) VALUES ($1,$2,$3,$4,'air_quality',$5,'scheduled')`, [user.companyId, campaign.id, room.id, team.id, item.plannedFor]);
+        await client.query('COMMIT');
+        return json(response, 201, { campaign, technician: { name: tech.full_name, login: tech.login, password }, laboratoryName: profile.laboratory_name, taskCount: rooms.length }, request);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.code === '23505') return json(response, 409, { error: 'campaign_or_login_conflict' }, request);
+        throw error;
+      } finally { client.release(); }
+    }
+
+    if (request.method === 'POST' && taskMatch) {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const item = await body(request);
+      if (taskMatch[2] === 'reschedule' && (!validDate(item.scheduledFor) || !nullable(item.reason))) return json(response, 400, { error: 'reschedule_fields_required' }, request);
+      const action = taskMatch[2];
+      const result = action === 'start'
+        ? await pool.query("UPDATE room_evaluation_tasks SET status='in_progress',started_at=COALESCE(started_at,now()) WHERE id=$1 AND company_id=$2 RETURNING *", [Number(taskMatch[1]), user.companyId])
+        : await pool.query("UPDATE room_evaluation_tasks SET status='scheduled',reschedule_reason=$1,scheduled_for=$2 WHERE id=$3 AND company_id=$4 RETURNING *", [nullable(item.reason), item.scheduledFor, Number(taskMatch[1]), user.companyId]);
+      return result.rows[0] ? json(response, 200, { task: result.rows[0] }, request) : json(response, 404, { error: 'task_not_found' }, request);
+    }
+
+    if (request.method === 'GET' && reportMatch) {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const file = (await pool.query('SELECT report_path,report_original_name FROM air_quality_lab_links WHERE id=$1 AND company_id=$2 AND report_path IS NOT NULL', [Number(reportMatch[1]), user.companyId])).rows[0];
+      if (!file || !fs.existsSync(file.report_path)) return json(response, 404, { error: 'lab_report_not_found' }, request);
+      const origin = request?.headers?.origin || '';
+      const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
+      response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${String(file.report_original_name || 'laudo.pdf').replace(/["\r\n]/g, '_')}"`, 'x-content-type-options': 'nosniff', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) });
+      return fs.createReadStream(file.report_path).pipe(response);
+    }
+
+    return false;
+  } catch (error) {
+    console.error('ROOM_EVALUATIONS_ERROR', error);
+    return json(response, 500, { error: 'room_evaluation_operation_failed' }, request);
   }
-
-  if (request.method === 'GET' && url.pathname === '/room-evaluations/rooms') {
-    const params = [user.companyId];
-    const filters = ['r.company_id = $1', 'r.active = true'];
-    if (url.searchParams.get('establishmentId')) { params.push(Number(url.searchParams.get('establishmentId'))); filters.push(`r.establishment_id = $${params.length}`); }
-    const result = await pool.query(`SELECT r.*, e.code AS establishment_code, e.name AS establishment_name FROM room_evaluation_rooms r JOIN establishments e ON e.id = r.establishment_id WHERE ${filters.join(' AND ')} ORDER BY e.code, r.sector, r.name`, params);
-    const rooms = result.rows.map((room) => ({
-      ...room,
-      pressure_periodicity: room.pressure_enabled ? periodicityFor('pressure', room.classification) : null,
-      air_quality_periodicity: room.air_quality_enabled ? periodicityFor('air_quality', room.classification) : null,
-    }));
-    return json(response, 200, { rooms }, request);
-  }
-
-  if (request.method === 'POST' && url.pathname === '/room-evaluations/rooms') {
-    if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-    const item = await body(request);
-    if (!isValidRoom(item)) return json(response, 400, { error: 'room_fields_required' }, request);
-    if (item.airQualityFrequency) validateOverride({ frequency: item.airQualityFrequency, justification: item.frequencyJustification });
-    const sector = nullable(item.sector);
-    const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id, establishment_id, unit_id, code, name, sector, classification, pressure_enabled, air_quality_enabled, pressure_frequency, air_quality_frequency, frequency_justification) VALUES ($1,$2,$3,$4,$5,$6,$7,false,$8,NULL,$9,$10) RETURNING *`, [user.companyId, Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.airQualityEnabled), nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
-    return json(response, 201, { room: result.rows[0] }, request);
-  }
-
-  if (request.method === 'PUT' && roomMatch) {
-    if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-    const item = await body(request);
-    if (!isValidRoom(item)) return json(response, 400, { error: 'room_fields_required' }, request);
-    if (item.airQualityFrequency) validateOverride({ frequency: item.airQualityFrequency, justification: item.frequencyJustification });
-    const sector = nullable(item.sector);
-    const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1, unit_id=$2, code=$3, name=$4, sector=$5, classification=$6, pressure_enabled=false, air_quality_enabled=$7, pressure_frequency=NULL, air_quality_frequency=$8, frequency_justification=$9, updated_at=now() WHERE id=$10 AND company_id=$11 RETURNING *`, [Number(item.establishmentId), item.unitId ? Number(item.unitId) : null, nullable(item.code), nullable(item.name) || sector, sector, item.classification, Boolean(item.airQualityEnabled), nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
-    return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
-  }
-
-  if (request.method === 'GET' && url.pathname === '/room-evaluations/tasks') {
-    const params = [user.companyId];
-    const filters = ['t.company_id = $1'];
-    if (url.searchParams.get('type') && isReadableType(url.searchParams.get('type'))) { params.push(url.searchParams.get('type')); filters.push(`t.evaluation_type = $${params.length}`); }
-    if (url.searchParams.get('status')) { params.push(url.searchParams.get('status')); filters.push(`t.status = $${params.length}`); }
-    if (url.searchParams.get('from')) { params.push(url.searchParams.get('from')); filters.push(`t.scheduled_for >= $${params.length}`); }
-    if (url.searchParams.get('to')) { params.push(url.searchParams.get('to')); filters.push(`t.scheduled_for <= $${params.length}`); }
-    const result = await pool.query(`SELECT t.*, r.code AS room_code, r.name AS room_name, r.sector, r.classification, c.planned_for, tm.name AS team_name FROM room_evaluation_tasks t JOIN room_evaluation_rooms r ON r.id=t.room_id JOIN room_evaluation_campaigns c ON c.id=t.campaign_id LEFT JOIN teams tm ON tm.id=t.team_id WHERE ${filters.join(' AND ')} ORDER BY t.scheduled_for, r.sector, r.name`, params);
-    return json(response, 200, { tasks: result.rows }, request);
-  }
-
-  if (request.method === 'POST' && url.pathname === '/room-evaluations/campaigns') {
-    if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-    const item = await body(request);
-    if (!isType(item.evaluationType) || !item.plannedFor || !Array.isArray(item.roomIds) || !item.roomIds.length) return json(response, 400, { error: 'campaign_fields_required' }, request);
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const campaign = (await client.query(`INSERT INTO room_evaluation_campaigns (company_id, evaluation_type, team_id, planned_for, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [user.companyId, item.evaluationType, item.teamId ? Number(item.teamId) : null, item.plannedFor, nullable(item.notes), user.userId])).rows[0];
-      const rooms = (await client.query(`SELECT id FROM room_evaluation_rooms WHERE company_id=$1 AND active=true AND id=ANY($2::bigint[]) AND ${item.evaluationType === 'pressure' ? 'pressure_enabled' : 'air_quality_enabled'}`, [user.companyId, item.roomIds.map(Number)])).rows;
-      for (const room of rooms) await client.query(`INSERT INTO room_evaluation_tasks (company_id,campaign_id,room_id,team_id,evaluation_type,scheduled_for,status) VALUES ($1,$2,$3,$4,$5,$6,'scheduled')`, [user.companyId, campaign.id, room.id, item.teamId ? Number(item.teamId) : null, item.evaluationType, item.plannedFor]);
-      await client.query('COMMIT');
-      return json(response, 201, { campaign, taskCount: rooms.length }, request);
-    } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
-  }
-
-  if (request.method === 'POST' && taskMatch) {
-    const id = Number(taskMatch[1]);
-    const action = taskMatch[2];
-    const item = await body(request);
-    if (action === 'reschedule' && !String(item.reason || '').trim()) return json(response, 400, { error: 'reschedule_reason_required' }, request);
-    const values = action === 'start' ? ['in_progress', null, null] : action === 'reschedule' ? ['rescheduled', String(item.reason).trim(), item.scheduledFor || null] : ['completed', null, null];
-    const result = await pool.query(`UPDATE room_evaluation_tasks SET status=$1, reschedule_reason=COALESCE($2,reschedule_reason), scheduled_for=COALESCE($3::date,scheduled_for), started_at=CASE WHEN $1='in_progress' THEN COALESCE(started_at,now()) ELSE started_at END, completed_at=CASE WHEN $1='completed' THEN now() ELSE completed_at END, result=CASE WHEN $1='completed' THEN $4::jsonb ELSE result END WHERE id=$5 AND company_id=$6 RETURNING *`, [values[0], values[1], values[2], JSON.stringify(item.result || {}), id, user.companyId]);
-    return result.rows[0] ? json(response, 200, { task: result.rows[0] }, request) : json(response, 404, { error: 'task_not_found' }, request);
-  }
-
-  return false;
 }
 
-module.exports = { handleRoomEvaluations, evaluationTypes, roomClassifications, periodicityFor, isValidRoom, validateOverride, nextEvaluationDate };
+module.exports = { handleRoomEvaluations, closeCampaignIfReady };

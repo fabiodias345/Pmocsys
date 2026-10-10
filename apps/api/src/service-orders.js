@@ -58,6 +58,7 @@ async function handleServiceOrders(request, response, user, url) {
     if (!accessible.rows[0]) return json(response, 404, { error: 'service_order_not_found' }, request);
     const team = item.teamId ? (await pool.query('SELECT id, name, role FROM teams WHERE id=$1 AND company_id=$2 AND establishment_id=$3 AND active=true', [item.teamId, user.companyId, accessible.rows[0].establishment_id])).rows[0] : null;
     if (item.teamId && !team) return json(response, 404, { error: 'team_not_found' }, request);
+    if (team?.role === 'qai_temporary') return json(response, 400, { error: 'qai_team_air_quality_only' }, request);
     const params = [item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || null, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id, team?.id || null, team ? 'manual' : 'automatic', orderId];
     const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
     const additionalTeamIds = !team && HU_CORRECTIVE_TYPES.includes(item.serviceType)
@@ -126,6 +127,7 @@ async function handleServiceOrders(request, response, user, url) {
     if (item.teamId) {
       team = (await pool.query('SELECT id, name, role FROM teams WHERE id = $1 AND company_id = $2 AND establishment_id = $3 AND active = true', [item.teamId, user.companyId, establishmentId])).rows[0];
       if (!team) return json(response, 404, { error: 'team_not_found' }, request);
+      if (team.role === 'qai_temporary') return json(response, 400, { error: 'qai_team_air_quality_only' }, request);
     }
     const values = [item.unitId, establishmentId, equipment.rows[0].id, team?.id || null, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || null, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id, team ? 'manual' : 'automatic', item.checklistType];
     const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;

@@ -8,6 +8,7 @@ const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
 const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason, robotEvidenceValidationReason } = require('./robot-evidence');
 const { routeUnassignedOperationalOrders } = require('./service-order-routing');
+const { closeCampaignIfReady } = require('./room-evaluations');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
@@ -37,7 +38,7 @@ function sha256(data) {
 }
 
 function airQualityLabUrl(token) {
-  const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || 'http://localhost:4173';
+  const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || process.env.WEB_BASE_URL || 'http://localhost:4173';
   return `${baseUrl.replace(/\/$/, '')}/qualidade-ar-laboratorio.html?token=${encodeURIComponent(token)}`;
 }
 
@@ -63,13 +64,13 @@ async function getRoute(request, response, user, date) {
   // 1. Busca o técnico e a equipe dele
   const tech = (await pool.query(
     `SELECT t.id, t.full_name, t.company_id,
-            tc.team_id, tm.name AS team_name, tm.establishment_id,
+            tc.team_id, tm.name AS team_name, tm.role AS team_role, tm.establishment_id,
             e.code AS establishment_code
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
      JOIN teams tm ON tm.id = tc.team_id
      JOIN establishments e ON e.id = tm.establishment_id
-     WHERE t.id = $1 AND t.active = true AND tc.team_id = $2`,
+     WHERE t.id = $1 AND t.active = true AND tc.team_id = $2 AND tm.active = true`,
     [user.technicianId, user.teamId],
   )).rows[0];
 
@@ -77,10 +78,10 @@ async function getRoute(request, response, user, date) {
     return json(response, 404, { error: 'technician_not_found' }, request);
   }
   const routeDate = await operationalDate(tech.company_id, date);
-  await routeUnassignedOperationalOrders(tech.company_id, routeDate);
+  if (tech.team_role !== 'qai_temporary') await routeUnassignedOperationalOrders(tech.company_id, routeDate);
 
   // 2. Ordens da agenda e corretivas atribuídas à equipe
-  const orders = (await pool.query(
+  const orders = tech.team_role === 'qai_temporary' ? [] : (await pool.query(
     `SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
             ag.status, ag.preventive_cycle_id AS "preventiveCycleId", ag.preventive_stage AS "preventiveStage",
             CASE WHEN ag.preventive_cycle_id IS NULL OR pc.condenser_due = false
@@ -125,7 +126,7 @@ async function getRoute(request, response, user, date) {
      FROM room_evaluation_tasks t
      JOIN room_evaluation_rooms r ON r.id = t.room_id
      JOIN room_evaluation_campaigns c ON c.id = t.campaign_id
-     WHERE t.team_id = $1 AND t.scheduled_for = $2
+     WHERE t.team_id = $1 AND t.scheduled_for <= $2
        AND t.status IN ('scheduled', 'sent', 'in_progress', 'incomplete')
      ORDER BY r.sector, r.name`,
     [tech.team_id, routeDate],
@@ -190,7 +191,7 @@ async function getRoute(request, response, user, date) {
 
   return json(response, 200, {
     date: routeDate,
-    team: { id: tech.team_id, name: tech.team_name, establishmentCode: tech.establishment_code },
+    team: { id: tech.team_id, name: tech.team_name, role: tech.team_role, establishmentCode: tech.establishment_code },
     technician: { id: tech.id, name: tech.full_name },
     orders,
     checklists,
@@ -204,8 +205,27 @@ async function getRoute(request, response, user, date) {
 async function createAirQualityLabLink(request, response, user, body) {
   const orderId = Number(body.orderId);
   const equipmentId = Number(body.equipmentId);
+  const roomEvaluationId = Number(body.roomEvaluationId);
   const sampleId = String(body.sampleId || '').trim() || null;
   const sampleKey = String(body.sampleKey || '').trim() || 'legacy';
+  if (Number.isInteger(roomEvaluationId) && roomEvaluationId > 0) {
+    const task = (await pool.query(`SELECT t.id,t.campaign_id
+      FROM room_evaluation_tasks t JOIN room_evaluation_campaigns c ON c.id=t.campaign_id
+      WHERE t.id=$1 AND t.company_id=$2 AND t.team_id=$3 AND t.evaluation_type='air_quality'
+        AND t.status IN ('scheduled','sent','in_progress','incomplete','completed')
+        AND c.status NOT IN ('completed','cancelled')`, [roomEvaluationId, user.companyId, user.teamId])).rows[0];
+    if (!task) return json(response, 404, { error: 'room_evaluation_not_found_or_not_yours' }, request);
+    const existing = (await pool.query(`SELECT token,status,sample_id AS "sampleId",sample_key AS "sampleKey",created_at AS "createdAt"
+      FROM air_quality_lab_links WHERE source_type='room_evaluation' AND source_id=$1 AND sample_key=$2`, [roomEvaluationId, sampleKey])).rows[0];
+    if (existing) return json(response, 200, { ...existing, labUrl: airQualityLabUrl(existing.token) }, request);
+    const token = crypto.randomBytes(32).toString('base64url');
+    const link = (await pool.query(`INSERT INTO air_quality_lab_links
+      (company_id,source_id,source_type,technician_id,team_id,sample_id,sample_key,token,room_campaign_id)
+      VALUES ($1,$2,'room_evaluation',$3,$4,$5,$6,$7,$8)
+      RETURNING token,status,sample_id AS "sampleId",sample_key AS "sampleKey",created_at AS "createdAt"`,
+    [user.companyId, roomEvaluationId, user.technicianId, user.teamId, sampleId, sampleKey, token, task.campaign_id])).rows[0];
+    return json(response, 201, { ...link, labUrl: airQualityLabUrl(link.token) }, request);
+  }
   if (!Number.isInteger(orderId) || !Number.isInteger(equipmentId)) {
     return json(response, 400, { error: 'invalid_air_quality_context' }, request);
   }
@@ -237,7 +257,7 @@ async function createAirQualityLabLink(request, response, user, body) {
     return json(response, 200, { ...existing, labUrl: airQualityLabUrl(existing.token) }, request);
   }
 
-  const token = crypto.randomBytes(24).toString('base64url');
+  const token = crypto.randomBytes(32).toString('base64url');
   const result = await pool.query(
     `INSERT INTO air_quality_lab_links
       (company_id, source_id, source_type, equipment_id, technician_id, team_id, sample_id, sample_key, token)
@@ -319,11 +339,11 @@ async function syncServices(request, response, user, body) {
   }
 
   const tech = (await pool.query(
-    `SELECT t.id, t.company_id, t.full_name, tc.team_id, tm.name AS team_name
+    `SELECT t.id, t.company_id, t.full_name, tc.team_id, tm.name AS team_name, tm.role AS team_role
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
      JOIN teams tm ON tm.id = tc.team_id
-     WHERE t.id = $1 AND t.active = true`,
+     WHERE t.id = $1 AND t.active = true AND tm.active = true`,
     [user.technicianId],
   )).rows[0];
 
@@ -361,22 +381,26 @@ async function syncServices(request, response, user, body) {
       const roomTaskId = Number(roomEvaluationId || 0);
       if (Number.isInteger(roomTaskId) && roomTaskId > 0 && ['pressure', 'air_quality'].includes(serviceType)) {
         const roomTask = (await client.query(
-          `SELECT t.id, t.evaluation_type, t.status
+          `SELECT t.id, t.evaluation_type, t.status, t.campaign_id
            FROM room_evaluation_tasks t
            WHERE t.id=$1 AND t.company_id=$2 AND t.team_id=$3
              AND t.evaluation_type=$4 AND t.status IN ('scheduled','sent','in_progress','incomplete')`,
           [roomTaskId, tech.company_id, tech.team_id, serviceType],
         )).rows[0];
         if (!roomTask) { results.push({ orderId: roomTaskId, status: 'rejected', reason: 'room_evaluation_not_found_or_not_yours' }); continue; }
+        if (tech.team_role === 'qai_temporary' && serviceType !== 'air_quality') { results.push({ orderId: roomTaskId, status: 'rejected', reason: 'qai_team_air_quality_only' }); continue; }
         const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature, responsible });
         if (evidenceReason) { results.push({ orderId: roomTaskId, status: 'rejected', reason: evidenceReason }); continue; }
         const details = { team_id: String(tech.team_id), team_name: tech.team_name, technician_id: String(tech.id), checklistAnswers: checklistAnswers || [], samples: Array.isArray(record.samples) ? record.samples : [], photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })), gps, ppe: ppe || null, responsible: responsible || null, signature, notes: record.notes || null, startedAt, completedAt, syncTime: new Date().toISOString() };
         await client.query(`UPDATE room_evaluation_tasks SET status='completed', started_at=COALESCE($2::timestamptz, started_at), completed_at=COALESCE($3::timestamptz, now()), result=$4::jsonb WHERE id=$1`, [roomTaskId, startedAt, completedAt, JSON.stringify(details)]);
+        await closeCampaignIfReady(client, roomTask.campaign_id);
         const result = { orderId: roomTaskId, status: 'synced' };
         await saveIdempotency(result);
         results.push(result);
         continue;
       }
+
+      if (tech.team_role === 'qai_temporary') { results.push({ orderId, status: 'rejected', reason: 'qai_team_air_quality_only' }); continue; }
 
       // Validação: a ordem pertence à equipe do técnico?
       const order = (await client.query(
@@ -608,11 +632,11 @@ async function appLogin(request, response, body) {
 
   const tech = (await pool.query(
     `SELECT t.id, t.company_id, t.full_name, t.password_hash, t.active,
-            tc.team_id, tm.name AS team_name
+            tc.team_id, tm.name AS team_name, tm.role AS team_role
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
      JOIN teams tm ON tm.id = tc.team_id
-     WHERE lower(t.login) = lower($1) AND t.active = true`,
+     WHERE lower(t.login) = lower($1) AND t.active = true AND tm.active = true`,
     [login],
   )).rows[0];
 
@@ -652,12 +676,13 @@ async function appLogin(request, response, body) {
     role: 'technician',
     technicianId: tech.id,
     teamId: tech.team_id,
+    teamRole: tech.team_role,
   });
 
   return json(response, 200, {
     token,
     technician: { id: tech.id, name: tech.full_name },
-    team: { id: tech.team_id, name: tech.team_name },
+    team: { id: tech.team_id, name: tech.team_name, role: tech.team_role },
   }, request);
 }
 

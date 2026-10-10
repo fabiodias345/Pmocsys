@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
 import '../ordens_servico/services_page.dart';
+import '../avaliacoes/room_evaluations_page.dart';
 import 'checklist_page.dart';
 import 'preventive_stages_page.dart';
 
@@ -110,6 +111,11 @@ class ChecklistTypesPage extends StatelessWidget {
   final ApiClient api;
   final ApiSession session;
 
+  List<ChecklistType> get _visibleTypes =>
+      session.team['role'] == 'qai_temporary'
+          ? [checklistTypes[6]]
+          : checklistTypesInDisplayOrder;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -129,59 +135,59 @@ class ChecklistTypesPage extends StatelessWidget {
               Expanded(
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                  itemCount: checklistTypesInDisplayOrder.length,
+                  itemCount: _visibleTypes.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (_, index) => _ChecklistTypeCard(
-                    type: checklistTypesInDisplayOrder[index],
+                    type: _visibleTypes[index],
                     onTap:
                         checklistRouteFilter(
-                              checklistTypesInDisplayOrder[index].label,
+                              _visibleTypes[index].label,
                             ) ==
                             'filter_cleaning'
                         ? () => _openFilterRoute(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'corrective'
                         ? () => _openCorrectiveRoute(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'duct'
                         ? () => _openDuctRoute(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'preventive'
                         ? () => _openPreventiveStages(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'movement'
                         ? () => _openMovementRoute(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'pressure'
                         ? () => _openPressureRoute(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'air_quality'
                         ? () => _openAirQualityRoute(context)
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'exhaust'
                         ? () => _openSpecializedRoute(context, 'exhaust')
                         : checklistRouteFilter(
-                                checklistTypesInDisplayOrder[index].label,
+                                _visibleTypes[index].label,
                               ) ==
                               'air_curtain'
                         ? () => _openSpecializedRoute(context, 'air_curtain')
                         : () => _showPreviewMessage(
                             context,
-                            checklistTypesInDisplayOrder[index],
+                            _visibleTypes[index],
                           ),
                   ),
                 ),
@@ -298,6 +304,14 @@ class ChecklistTypesPage extends StatelessWidget {
   }
 
   void _openAirQualityRoute(BuildContext context) {
+    if (session.team['role'] == 'qai_temporary') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => RoomEvaluationsPage(api: api, session: session),
+        ),
+      );
+      return;
+    }
     _openSpecializedRoute(context, 'air_quality');
   }
 
