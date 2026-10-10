@@ -29,9 +29,12 @@ let editingRoomId = null;
 function renderRooms() {
   const selected = document.querySelector('#location-filter').value;
   const visible = rooms.filter((room) => !selected || String(room.establishment_id) === selected);
-  document.querySelector('#rooms').innerHTML = visible.length ? visible.map((room) => `<tr>
+  document.querySelector('#rooms').innerHTML = visible.length ? visible.map((room) => {
+    const deleteAction = room.hasHistory ? '' : `<button class="link-button danger" data-delete-room="${room.id}">Apagar</button>`;
+    return `<tr>
     <td>${esc(room.establishment_code)}</td><td><strong>${esc(room.code)}</strong></td><td>${esc(room.name)}</td><td>${room.beds_count ?? '—'}</td>
-    <td>${esc(classificationLabels[room.classification] || room.classification)}${room.active ? '' : ' · Inativo'}</td><td><div class="row-actions"><button class="link-button" data-edit-room="${room.id}">Editar</button><button class="link-button ${room.active ? 'danger' : ''}" data-toggle-room="${room.id}">${room.active ? 'Desativar' : 'Reativar'}</button></div></td></tr>`).join('') : '<tr><td colspan="6">Nenhum local cadastrado nesta unidade.</td></tr>';
+    <td>${esc(classificationLabels[room.classification] || room.classification)}${room.active ? '' : ' · Inativo'}</td><td><div class="row-actions"><button class="link-button" data-edit-room="${room.id}">Editar</button><button class="link-button ${room.active ? 'danger' : ''}" data-toggle-room="${room.id}">${room.active ? 'Desativar' : 'Reativar'}</button>${deleteAction}</div></td></tr>`;
+  }).join('') : '<tr><td colspan="6">Nenhum local cadastrado nesta unidade.</td></tr>';
 }
 
 function roomOptions(establishmentId) {
@@ -51,7 +54,8 @@ function campaignCard(campaign, historical = false) {
   const status = statusLabels[campaign.status] || campaign.status;
   const progress = campaign.sample_count ? `${campaign.received_reports || 0}/${campaign.sample_count} laudos` : `${campaign.completed_tasks || 0}/${campaign.task_count || 0} coletas`;
   return `<article class="campaign-card"><header><div><p>${esc(campaign.establishment_code)} · início ${dateLabel(campaign.planned_for)}</p><h3>${esc(status)}</h3></div><strong class="campaign-progress">${progress}</strong></header>
-    <div class="campaign-meta"><span>Técnico: ${esc(campaign.technician_name || '—')}</span><span>Laboratório: ${esc(campaign.laboratory_name || '—')}</span><span>Equipe 5</span></div>
+    <div class="campaign-meta"><span>Técnico: ${esc(campaign.technician_name || '—')}</span><span>Laboratório: ${esc(campaign.laboratory_name || '—')}</span></div>
+    <div class="campaign-team"><strong>${esc(campaign.team_name || 'Equipe 5')}</strong><span class="room-status ${campaign.team_active ? 'active' : 'inactive'}">${campaign.team_active ? 'Acesso ativo' : 'Acesso encerrado'}</span><span>Login APK: <code>${esc(campaign.technician_login || '—')}</code></span></div>
     <details><summary>${historical ? 'Locais e laudos' : 'Locais e coletas'}</summary><ul class="campaign-rooms">${roomsMarkup || '<li>Sem locais vinculados.</li>'}</ul>${reportMarkup ? `<h4>Laudos por amostra</h4><ul class="campaign-reports">${reportMarkup}</ul>` : ''}</details></article>`;
 }
 
@@ -83,40 +87,55 @@ async function load() {
   document.querySelector('#new-campaign').title = !laboratoryName ? 'Cadastre o laboratório em Documentos para criar uma campanha.' : 'Uma campanha pode ficar ativa por vez.';
 }
 
-document.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => {
-  document.querySelectorAll('[data-tab]').forEach((item) => item.classList.toggle('active', item === button));
-  for (const panel of ['locations', 'campaigns', 'history']) document.querySelector(`#${panel}-panel`).hidden = panel !== button.dataset.tab;
-}));
+function activateTab(name) {
+  document.querySelectorAll('[data-tab]').forEach((item) => {
+    const active = item.dataset.tab === name;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-selected', String(active));
+    document.querySelector(`#${item.dataset.tab}-panel`).hidden = !active;
+  });
+}
+function showView(name) {
+  document.querySelector('#main-view').hidden = name !== 'main';
+  document.querySelector('#locations-view').hidden = name !== 'locations';
+  document.querySelector('#room-form-view').hidden = name !== 'room-form';
+}
+document.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => activateTab(button.dataset.tab)));
 document.querySelector('#location-filter').addEventListener('change', renderRooms);
 document.querySelector('#campaign-establishment').addEventListener('change', (event) => roomOptions(event.target.value));
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', closeAll));
 
-document.querySelector('#new-room').addEventListener('click', () => {
-  editingRoomId = null;
-  document.querySelector('#room-modal-title').textContent = 'Cadastrar local';
+document.querySelector('#manage-locations').addEventListener('click', () => { showView('locations'); message(''); });
+document.querySelectorAll('[data-back-campaigns]').forEach((button) => button.addEventListener('click', () => { showView('main'); activateTab('campaigns'); message(''); }));
+document.querySelectorAll('[data-back-locations]').forEach((button) => button.addEventListener('click', () => { showView('locations'); message(''); }));
+
+function beginRoomForm(room = null) {
+  editingRoomId = room?.id || null;
   const form = document.querySelector('#room-form');
   form.reset();
-  form.establishmentId.value = establishments[0]?.id || '';
-  open('#room-modal');
+  form.roomId.value = room?.id || '';
+  form.establishmentId.value = room?.establishment_id || establishments[0]?.id || '';
+  form.code.value = room?.code || '';
+  form.name.value = room?.name || '';
+  form.bedsCount.value = room?.beds_count ?? '';
+  form.classification.value = room?.classification || 'critical';
+  form.frequencyJustification.value = room?.frequency_justification || '';
+  document.querySelector('#room-form-title').textContent = room ? 'Editar local' : 'Cadastrar local';
+  showView('room-form');
+  document.querySelector('#room-form-title').focus?.();
+}
+document.querySelector('#new-room').addEventListener('click', () => {
+  beginRoomForm();
 });
 
 document.querySelector('#rooms').addEventListener('click', async (event) => {
   const editButton = event.target.closest('[data-edit-room]');
   const toggleButton = event.target.closest('[data-toggle-room]');
+  const deleteButton = event.target.closest('[data-delete-room]');
   if (editButton) {
     const room = rooms.find((item) => Number(item.id) === Number(editButton.dataset.editRoom));
     if (!room) return;
-    editingRoomId = room.id;
-    document.querySelector('#room-modal-title').textContent = 'Editar local';
-    const form = document.querySelector('#room-form');
-    form.roomId.value = room.id;
-    form.establishmentId.value = room.establishment_id;
-    form.code.value = room.code;
-    form.name.value = room.name;
-    form.bedsCount.value = room.beds_count ?? '';
-    form.classification.value = room.classification;
-    form.frequencyJustification.value = room.frequency_justification || '';
-    open('#room-modal');
+    beginRoomForm(room);
   }
   if (toggleButton) {
     const room = rooms.find((item) => Number(item.id) === Number(toggleButton.dataset.toggleRoom));
@@ -124,6 +143,17 @@ document.querySelector('#rooms').addEventListener('click', async (event) => {
     if (!room || !confirm(`${action} este local?`)) return;
     try { await api(`/room-evaluations/rooms/${room.id}`, { method: 'PATCH', body: JSON.stringify({ active: !room.active }) }); await load(); }
     catch (error) { message(error.message, true); }
+  }
+  if (deleteButton) {
+    const room = rooms.find((item) => Number(item.id) === Number(deleteButton.dataset.deleteRoom));
+    if (!room || !confirm(`Apagar o local ${room.code}? Esta ação não poderá ser desfeita.`)) return;
+    try {
+      await api(`/room-evaluations/rooms/${room.id}`, { method: 'DELETE' });
+      await load();
+      message('Local apagado.');
+    } catch (error) {
+      message(error.message === 'room_has_history' ? 'Este local tem coletas vinculadas e não pode ser apagado. Desative-o para removê-lo de novas campanhas.' : error.message, true);
+    }
   }
 });
 
@@ -134,7 +164,8 @@ document.querySelector('#room-form').addEventListener('submit', async (event) =>
   data.bedsCount = data.bedsCount === '' ? null : Number(data.bedsCount);
   try {
     await api(editingRoomId ? `/room-evaluations/rooms/${editingRoomId}` : '/room-evaluations/rooms', { method: editingRoomId ? 'PUT' : 'POST', body: JSON.stringify(data) });
-    closeAll(); await load(); message(editingRoomId ? 'Local atualizado.' : 'Local cadastrado.');
+    const savedMessage = editingRoomId ? 'Local atualizado.' : 'Local cadastrado.';
+    showView('locations'); await load(); message(savedMessage);
   } catch (error) { message(error.message, true); }
 });
 
@@ -160,6 +191,7 @@ document.querySelector('#campaign-form').addEventListener('submit', async (event
   try {
     const result = await api('/room-evaluations/campaigns', { method: 'POST', body: JSON.stringify(data) });
     closeAll();
+    activateTab('campaigns');
     document.querySelector('#credentials').innerHTML = `<p><strong>Técnico:</strong> ${esc(result.technician.name)}</p><p><strong>Login do APK:</strong> <code>${esc(result.technician.login)}</code></p><p><strong>Senha:</strong> <code>${esc(result.technician.password)}</code></p><p><strong>Laboratório:</strong> ${esc(result.laboratoryName)}</p>`;
     open('#credentials-modal');
     await load();

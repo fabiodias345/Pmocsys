@@ -8,7 +8,7 @@ const roomClassifications = ['critical', 'semicritical', 'non_critical'];
 const json = (response, status, value, request) => {
   const origin = request?.headers?.origin || '';
   const allowed = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173', ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])];
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS' });
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...(allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' });
   response.end(JSON.stringify(value));
 };
 const nullable = (value) => String(value ?? '').trim() || null;
@@ -63,7 +63,10 @@ async function handleRoomEvaluations(request, response, user, url) {
       const filters = ['r.company_id=$1'];
       if (url.searchParams.get('includeInactive') !== 'true') filters.push('r.active=true');
       if (url.searchParams.get('establishmentId')) { params.push(Number(url.searchParams.get('establishmentId'))); filters.push(`r.establishment_id=$${params.length}`); }
-      const result = await pool.query(`SELECT r.*, e.code AS establishment_code, e.name AS establishment_name FROM room_evaluation_rooms r JOIN establishments e ON e.id=r.establishment_id WHERE ${filters.join(' AND ')} ORDER BY e.code, r.sector, r.name`, params);
+      const result = await pool.query(`SELECT r.*, e.code AS establishment_code, e.name AS establishment_name,
+          EXISTS(SELECT 1 FROM room_evaluation_tasks t WHERE t.room_id=r.id) AS "hasHistory"
+        FROM room_evaluation_rooms r JOIN establishments e ON e.id=r.establishment_id
+        WHERE ${filters.join(' AND ')} ORDER BY e.code, r.sector, r.name`, params);
       return json(response, 200, { rooms: result.rows.map((room) => ({ ...room, establishment_code: room.establishment_code === 'HE' ? 'AEHU' : room.establishment_code })) }, request);
     }
 
@@ -110,9 +113,31 @@ async function handleRoomEvaluations(request, response, user, url) {
       return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
     }
 
+    if (request.method === 'DELETE' && roomMatch) {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const room = await client.query('SELECT id FROM room_evaluation_rooms WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(roomMatch[1]), user.companyId]);
+        if (!room.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'room_not_found' }, request); }
+        const deleted = await client.query(`DELETE FROM room_evaluation_rooms r
+          WHERE r.id=$1 AND r.company_id=$2
+            AND NOT EXISTS (SELECT 1 FROM room_evaluation_tasks t WHERE t.room_id=r.id)
+          RETURNING r.id`, [Number(roomMatch[1]), user.companyId]);
+        if (!deleted.rows[0]) { await client.query('ROLLBACK'); return json(response, 409, { error: 'room_has_history' }, request); }
+        await client.query('COMMIT');
+        return json(response, 200, { deleted: true }, request);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.code === '23503') return json(response, 409, { error: 'room_has_history' }, request);
+        throw error;
+      } finally { client.release(); }
+    }
+
     if (request.method === 'GET' && url.pathname === '/room-evaluations/campaigns') {
       if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
       const result = await pool.query(`SELECT c.id,c.establishment_id,c.planned_for,c.status,c.notes,c.technician_name,c.technician_login,c.laboratory_name,c.created_at,
+          tm.name AS team_name,tm.active AS team_active,
           e.code AS establishment_code,e.name AS establishment_name,
           COUNT(DISTINCT t.id)::int AS task_count,
           COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed')::int AS completed_tasks,
@@ -121,11 +146,11 @@ async function handleRoomEvaluations(request, response, user, url) {
           json_agg(DISTINCT jsonb_build_object('id',r.id,'name',r.name,'code',r.code,'bedsCount',r.beds_count,'taskStatus',t.status,'taskId',t.id)) FILTER (WHERE r.id IS NOT NULL) AS rooms,
           json_agg(DISTINCT jsonb_build_object('id',l.id,'status',l.status,'sampleId',l.sample_id,'reportName',l.report_original_name,
             'roomName',(SELECT rr.name FROM room_evaluation_tasks lt JOIN room_evaluation_rooms rr ON rr.id=lt.room_id WHERE lt.id=l.source_id AND l.source_type='room_evaluation'))) FILTER (WHERE l.id IS NOT NULL) AS reports
-        FROM room_evaluation_campaigns c JOIN establishments e ON e.id=c.establishment_id
+        FROM room_evaluation_campaigns c JOIN establishments e ON e.id=c.establishment_id LEFT JOIN teams tm ON tm.id=c.team_id
         LEFT JOIN room_evaluation_tasks t ON t.campaign_id=c.id LEFT JOIN room_evaluation_rooms r ON r.id=t.room_id
         LEFT JOIN air_quality_lab_links l ON l.room_campaign_id=c.id
         WHERE c.company_id=$1 AND c.evaluation_type='air_quality'
-        GROUP BY c.id,e.code,e.name ORDER BY c.created_at DESC`, [user.companyId]);
+        GROUP BY c.id,e.code,e.name,tm.name,tm.active ORDER BY c.created_at DESC`, [user.companyId]);
       return json(response, 200, { campaigns: result.rows.map((row) => ({ ...row, establishment_code: row.establishment_code === 'HE' ? 'AEHU' : row.establishment_code })) }, request);
     }
 
