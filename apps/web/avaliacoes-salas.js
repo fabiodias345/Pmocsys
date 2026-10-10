@@ -32,14 +32,26 @@ function renderRooms() {
   document.querySelector('#rooms').innerHTML = visible.length ? visible.map((room) => {
     const deleteAction = room.hasHistory ? '' : `<button class="link-button danger" data-delete-room="${room.id}">Apagar</button>`;
     return `<tr>
-    <td>${esc(room.establishment_code)}</td><td><strong>${esc(room.code)}</strong></td><td>${esc(room.name)}</td><td>${room.beds_count ?? '—'}</td>
+    <td>${esc(room.establishment_code)}</td><td><strong>${esc(room.code)}</strong></td><td>${esc(room.name)}</td>
     <td>${esc(classificationLabels[room.classification] || room.classification)}${room.active ? '' : ' · Inativo'}</td><td><div class="row-actions"><button class="link-button" data-edit-room="${room.id}">Editar</button><button class="link-button ${room.active ? 'danger' : ''}" data-toggle-room="${room.id}">${room.active ? 'Desativar' : 'Reativar'}</button>${deleteAction}</div></td></tr>`;
-  }).join('') : '<tr><td colspan="6">Nenhum local cadastrado nesta unidade.</td></tr>';
+  }).join('') : '<tr><td colspan="5">Nenhum local cadastrado nesta unidade.</td></tr>';
 }
 
 function roomOptions(establishmentId) {
   const options = rooms.filter((room) => room.active && String(room.establishment_id) === String(establishmentId));
-  document.querySelector('#campaign-rooms').innerHTML = options.map((room) => `<option value="${room.id}">${esc(room.code)} · ${esc(room.name)} · ${room.beds_count ?? 0} leitos</option>`).join('');
+  document.querySelector('#campaign-rooms').innerHTML = options.map((room) => `<option value="${room.id}">${esc(room.code)} · ${esc(room.name)}</option>`).join('');
+  updateCampaignRoomScope();
+}
+
+function updateCampaignRoomScope() {
+  const select = document.querySelector('#campaign-room-scope');
+  if (!select) return;
+  const allRooms = [...document.querySelector('#campaign-rooms').options];
+  const allMode = select.value === 'all';
+  document.querySelector('#campaign-room-picker').hidden = allMode;
+  document.querySelector('#campaign-room-summary').textContent = allMode
+    ? `${allRooms.length} setor(es) ativo(s) serão incluídos nesta unidade.`
+    : 'Selecione um ou mais setores específicos para esta campanha.';
 }
 
 function reportRows(campaign) {
@@ -103,6 +115,10 @@ function showView(name) {
 document.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => activateTab(button.dataset.tab)));
 document.querySelector('#location-filter').addEventListener('change', renderRooms);
 document.querySelector('#campaign-establishment').addEventListener('change', (event) => roomOptions(event.target.value));
+document.querySelector('#campaign-room-scope').addEventListener('change', (event) => {
+  if (event.target.value === 'selected') document.querySelector('#campaign-rooms').selectedIndex = -1;
+  updateCampaignRoomScope();
+});
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', closeAll));
 
 document.querySelector('#manage-locations').addEventListener('click', () => { showView('locations'); message(''); });
@@ -117,7 +133,6 @@ function beginRoomForm(room = null) {
   form.establishmentId.value = room?.establishment_id || establishments[0]?.id || '';
   form.code.value = room?.code || '';
   form.name.value = room?.name || '';
-  form.bedsCount.value = room?.beds_count ?? '';
   form.classification.value = room?.classification || 'critical';
   form.frequencyJustification.value = room?.frequency_justification || '';
   document.querySelector('#room-form-title').textContent = room ? 'Editar local' : 'Cadastrar local';
@@ -161,7 +176,6 @@ document.querySelector('#room-form').addEventListener('submit', async (event) =>
   event.preventDefault();
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
-  data.bedsCount = data.bedsCount === '' ? null : Number(data.bedsCount);
   try {
     await api(editingRoomId ? `/room-evaluations/rooms/${editingRoomId}` : '/room-evaluations/rooms', { method: editingRoomId ? 'PUT' : 'POST', body: JSON.stringify(data) });
     const savedMessage = editingRoomId ? 'Local atualizado.' : 'Local cadastrado.';
@@ -178,6 +192,7 @@ document.querySelector('#new-campaign').addEventListener('click', () => {
   form.plannedFor.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const unitId = establishments[0]?.id || '';
   document.querySelector('#campaign-establishment').value = unitId;
+  document.querySelector('#campaign-room-scope').value = 'all';
   roomOptions(unitId);
   open('#campaign-modal');
 });
@@ -186,7 +201,10 @@ document.querySelector('#campaign-form').addEventListener('submit', async (event
   event.preventDefault();
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
-  data.roomIds = [...form.roomIds.selectedOptions].map((option) => Number(option.value));
+  const roomSelect = document.querySelector('#campaign-rooms');
+  const scope = document.querySelector('#campaign-room-scope').value;
+  data.roomIds = (scope === 'all' ? [...roomSelect.options] : [...roomSelect.selectedOptions]).map((option) => Number(option.value));
+  if (!data.roomIds.length) { message(scope === 'all' ? 'Esta unidade não tem setores ativos para a campanha.' : 'Selecione ao menos um setor.', true); return; }
   data.establishmentId = Number(document.querySelector('#campaign-establishment').value);
   try {
     const result = await api('/room-evaluations/campaigns', { method: 'POST', body: JSON.stringify(data) });

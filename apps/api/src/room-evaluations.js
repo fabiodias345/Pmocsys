@@ -88,22 +88,20 @@ async function handleRoomEvaluations(request, response, user, url) {
     if (request.method === 'POST' && url.pathname === '/room-evaluations/rooms') {
       if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
       const item = await body(request);
-      const beds = item.bedsCount === '' || item.bedsCount == null ? null : Number(item.bedsCount);
-      if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification) || !Number.isInteger(beds) && beds !== null || beds < 0) return json(response, 400, { error: 'room_fields_required' }, request);
+      if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification)) return json(response, 400, { error: 'room_fields_required' }, request);
       const establishment = await pool.query('SELECT id FROM establishments WHERE id=$1 AND company_id=$2 AND active=true', [Number(item.establishmentId), user.companyId]);
       if (!establishment.rows[0]) return json(response, 400, { error: 'establishment_not_found' }, request);
-      const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id,establishment_id,code,name,sector,classification,beds_count,pressure_enabled,air_quality_enabled,air_quality_frequency,frequency_justification)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,false,true,$8,$9) RETURNING *`, [user.companyId, Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, beds, nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
+      const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id,establishment_id,code,name,sector,classification,pressure_enabled,air_quality_enabled,air_quality_frequency,frequency_justification)
+        VALUES ($1,$2,$3,$4,$5,$6,false,true,$7,$8) RETURNING *`, [user.companyId, Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
       return json(response, 201, { room: result.rows[0] }, request);
     }
 
     if (request.method === 'PUT' && roomMatch) {
       if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
       const item = await body(request);
-      const beds = item.bedsCount === '' || item.bedsCount == null ? null : Number(item.bedsCount);
-      if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification) || !Number.isInteger(beds) && beds !== null || beds < 0) return json(response, 400, { error: 'room_fields_required' }, request);
-      const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1,code=$2,name=$3,sector=$4,classification=$5,beds_count=$6,air_quality_frequency=$7,frequency_justification=$8,updated_at=now()
-        WHERE id=$9 AND company_id=$10 RETURNING *`, [Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, beds, nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
+      if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification)) return json(response, 400, { error: 'room_fields_required' }, request);
+      const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1,code=$2,name=$3,sector=$4,classification=$5,air_quality_frequency=$6,frequency_justification=$7,updated_at=now()
+        WHERE id=$8 AND company_id=$9 RETURNING *`, [Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
       return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
     }
 
@@ -143,7 +141,7 @@ async function handleRoomEvaluations(request, response, user, url) {
           COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed')::int AS completed_tasks,
           COUNT(DISTINCT l.id)::int AS sample_count,
           COUNT(DISTINCT l.id) FILTER (WHERE l.status='report_received')::int AS received_reports,
-          json_agg(DISTINCT jsonb_build_object('id',r.id,'name',r.name,'code',r.code,'bedsCount',r.beds_count,'taskStatus',t.status,'taskId',t.id)) FILTER (WHERE r.id IS NOT NULL) AS rooms,
+          json_agg(DISTINCT jsonb_build_object('id',r.id,'name',r.name,'code',r.code,'taskStatus',t.status,'taskId',t.id)) FILTER (WHERE r.id IS NOT NULL) AS rooms,
           json_agg(DISTINCT jsonb_build_object('id',l.id,'status',l.status,'sampleId',l.sample_id,'reportName',l.report_original_name,
             'roomName',(SELECT rr.name FROM room_evaluation_tasks lt JOIN room_evaluation_rooms rr ON rr.id=lt.room_id WHERE lt.id=l.source_id AND l.source_type='room_evaluation'))) FILTER (WHERE l.id IS NOT NULL) AS reports
         FROM room_evaluation_campaigns c JOIN establishments e ON e.id=c.establishment_id LEFT JOIN teams tm ON tm.id=c.team_id
