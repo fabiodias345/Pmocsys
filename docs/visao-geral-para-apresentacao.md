@@ -78,9 +78,9 @@ O sistema está em desenvolvimento. Este material descreve recursos identificado
 
 ### 7. Leitura assistida e integrações
 
-- A plataforma integra IA como apoio operacional e de auditoria. Além da leitura assistida de imagens/solicitações para sugerir o preenchimento de campos, a capacidade inteligente deve acompanhar alertas de vencimento das NRs cadastradas e analisar o histórico dos equipamentos para identificar reincidência de falhas, destacar casos que merecem atenção e sugerir avaliação de substituição ao gestor.
-- A IA transforma dados e histórico em alertas e recomendações úteis para a gestão: não substitui a inspeção técnica, não declara uma máquina condenada e não decide a substituição, que cabe ao responsável humano.
-- Requer configuração de chave e modelo compatível; integração externa ainda não foi homologada. A IA não aprova serviços nem substitui a decisão administrativa.
+- A capacidade de IA identificada no código é a leitura de imagens de solicitações para sugerir o preenchimento de campos, sempre para revisão humana. Depende de chave e modelo compatível; a integração externa ainda precisa de homologação.
+- Após a coleta de dados reais de campo suficientes, poderão ser avaliados apoio à triagem, identificação de reincidências no histórico dos equipamentos e resumo de pendências de auditoria. Essas possibilidades ainda não são recursos disponíveis.
+- Toda sugestão deve ser revisada por uma pessoa. A IA não aprova evidências, não libera faturamento e não decide substituições de equipamentos.
 - A consulta meteorológica usa serviço externo e pode ficar indisponível; a falha não deve impedir o planejamento dos serviços internos.
 - E-mail institucional e link para laboratório também dependem das respectivas configurações e validação ponta a ponta.
 

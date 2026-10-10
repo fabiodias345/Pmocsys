@@ -178,11 +178,17 @@ ainda não é calculada automaticamente pelo motor da agenda.
 
 ### RF-08 — IA e clima
 
-- Leitura assistida deve preencher a solicitação para revisão humana, sem inventar campos.
+- A leitura assistida de imagens de solicitações preenche campos para revisão humana e não
+  deve inventar valores.
 - Integração atual usa configuração `DEEPSEEK_API_KEY` e `DEEPSEEK_VISION_MODEL`;
   compatibilidade do modelo e processamento externo ainda precisam de homologação.
+- Apoio à triagem, identificação de reincidências no histórico dos equipamentos e resumo
+  de pendências de auditoria são possibilidades futuras, a avaliar somente após a coleta
+  de dados reais de campo suficientes.
+- Essas aplicações devem apresentar sugestões para revisão humana; não aprovam evidências,
+  não liberam faturamento e não decidem substituições. Regras determinísticas continuam
+  responsáveis pelas decisões operacionais.
 - Clima é informativo e pode retornar sem dados quando indisponível.
-- IA não aprova evidências, não libera faturamento e não substitui o motor determinístico.
 
 ### RF-09 — Execução comprovada
 
