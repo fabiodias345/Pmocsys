@@ -187,7 +187,7 @@ document.querySelector('#campaign-form').addEventListener('submit', async (event
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
   data.roomIds = [...form.roomIds.selectedOptions].map((option) => Number(option.value));
-  data.establishmentId = Number(form.establishmentId.value);
+  data.establishmentId = Number(document.querySelector('#campaign-establishment').value);
   try {
     const result = await api('/room-evaluations/campaigns', { method: 'POST', body: JSON.stringify(data) });
     closeAll();
