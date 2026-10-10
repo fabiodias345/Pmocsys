@@ -30,14 +30,20 @@ String serviceTypeLabel(String type) {
   };
 }
 
-bool _matchesServiceFilter(RouteOrder order, String? filter) =>
-    filter == null ||
-    order.serviceType == filter ||
-    (filter == 'corrective' && order.serviceType == 'pressure');
+bool _matchesServiceFilter(RouteOrder order, String? filter) {
+  if (filter == null) return true;
+  if (filter == 'pressure') {
+    return order.checklistType == 'pressure' || order.serviceType == 'pressure';
+  }
+  if (filter == 'corrective') {
+    return order.serviceType == 'corrective' && order.checklistType != 'pressure';
+  }
+  return order.serviceType == filter;
+}
 
 String _orderServiceLabel(RouteOrder order) =>
     order.checklistType == 'pressure' || order.serviceType == 'pressure'
-        ? 'Corretiva · aferição de pressão'
+        ? 'Aferição de pressão'
         : serviceTypeLabel(order.serviceType);
 
 class ServiceRecord {

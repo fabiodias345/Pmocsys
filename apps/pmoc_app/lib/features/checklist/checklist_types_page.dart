@@ -86,6 +86,7 @@ final checklistTypesInDisplayOrder = <ChecklistType>[
   checklistTypes[4],
   checklistTypes[7],
   checklistTypes[8],
+  checklistTypes[5],
 ];
 
 String? checklistRouteFilter(String label) => switch (label) {
