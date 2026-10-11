@@ -7,6 +7,7 @@ const migrations = [
   '069_pressao_como_checklist_corretivo',
   '071_qai_campaign_team5_and_lab_reports',
   '072_room_evaluation_room_qr_code',
+  '073_pmoc_partial_signing',
 ];
 
 async function main() {

@@ -33,6 +33,22 @@
       <iframe id="pmoc-pdf" title="Prévia do relatório mensal do PMOC"></iframe>
     </div>
   </section>
+  <section class="pmoc-panel" aria-labelledby="partial-heading">
+    <div class="panel-heading"><div><h2 id="partial-heading">PMOC parcial para assinatura</h2><p>Prepare o documento oficial, confira o PDF e envie ao responsável técnico para assinar.</p></div></div>
+    <form id="partial-form" class="pmoc-controls">
+      <label for="partial-establishment">Estabelecimento<select id="partial-establishment" name="establishment"><option value="HU">HU</option><option value="AEHU">AEHU</option></select></label>
+      <label for="partial-period">Competência<input id="partial-period" name="period" type="month" required></label>
+      <label for="partial-sector">Setor<select id="partial-sector" name="sector"><option value="">Todos os setores</option></select></label>
+      <button class="primary" id="prepare-partial" type="submit">Preparar documento</button>
+    </form>
+    <p id="partial-message" class="pmoc-message" role="status" aria-live="polite"></p>
+    <div id="partial-preview" class="pmoc-preview" hidden>
+      <div class="partial-actions"><a id="download-partial" class="secondary download-link" download>Baixar PDF</a><button class="primary" id="send-partial" type="button">Enviar para assinatura</button></div>
+      <iframe id="partial-pdf" title="PMOC parcial para revisão"></iframe>
+    </div>
+    <h3>Documentos parciais</h3>
+    <div id="partial-dossiers" class="signed-deliveries"></div>
+  </section>
   <section class="pmoc-panel" aria-labelledby="signed-recipients-heading">
     <div class="panel-heading"><div><h2 id="signed-recipients-heading">Destinatários do PMOC assinado</h2><p>Cadastre os setores que receberão o PDF depois da assinatura do responsável técnico.</p></div></div>
     <div class="pmoc-controls"><label for="recipient-establishment">Estabelecimento<select id="recipient-establishment"><option value="HU">HU</option><option value="AEHU">AEHU</option></select></label><button class="secondary" id="add-recipient" type="button">Adicionar setor</button><button class="primary" id="save-recipients" type="button">Salvar destinatários</button></div>
@@ -44,6 +60,6 @@
     <div id="signed-deliveries" class="signed-deliveries"></div>
   </section>
 </main>
-<script src="./access.js?v=9"></script><script src="./pmoc.js?v=2"></script>
+<script src="./access.js?v=9"></script><script src="./pmoc.js?v=3"></script>
 <script src="./shell.js?v=3"></script></body>
 </html>

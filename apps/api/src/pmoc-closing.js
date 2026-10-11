@@ -22,10 +22,14 @@ const storageRoot = () => process.env.PMOC_STORAGE_DIR || path.join(process.cwd(
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 async function deliverSignedPdf(dossierId, recipientId, { force = false } = {}) {
-  const recipient = (await pool.query(`SELECT r.id, r.company_id, r.establishment_id, r.label, r.email, d.signed_pdf_path, d.period
+  const recipient = (await pool.query(`SELECT r.id, r.company_id, r.establishment_id, r.label, r.email, d.signed_pdf_path, d.period,
+      d.kind, d.recipient_ids, d.recipient_emails
     FROM pmoc_signed_recipients r JOIN pmoc_dossiers d ON d.establishment_id=r.establishment_id
     WHERE r.id=$1 AND d.id=$2 AND r.company_id=d.company_id`, [recipientId, dossierId])).rows[0];
   if (!recipient?.signed_pdf_path || !fs.existsSync(recipient.signed_pdf_path)) throw new Error('signed_pdf_unavailable');
+  const snapshotIndex = recipient.kind === 'partial' ? recipient.recipient_ids.map(String).indexOf(String(recipientId)) : -1;
+  if (recipient.kind === 'partial' && snapshotIndex < 0) throw new Error('recipient_not_in_partial_dossier');
+  const deliveryEmail = snapshotIndex < 0 ? recipient.email : recipient.recipient_emails[snapshotIndex];
   const inserted = await pool.query(`INSERT INTO pmoc_signed_deliveries (dossier_id, recipient_id, status, attempts)
     VALUES ($1,$2,'sending',1) ON CONFLICT (dossier_id, recipient_id) DO NOTHING RETURNING id`, [dossierId, recipientId]);
   const claimed = inserted.rowCount ? inserted : force ? await pool.query(`UPDATE pmoc_signed_deliveries SET status='sending', attempts=attempts+1, last_error=NULL, updated_at=now()
@@ -33,7 +37,7 @@ async function deliverSignedPdf(dossierId, recipientId, { force = false } = {}) 
   if (!claimed.rowCount) return { skipped: true };
   try {
     const content = fs.readFileSync(recipient.signed_pdf_path);
-    await sendGmailEmail(recipient.company_id, { to: recipient.email, subject: `PMOC assinado - ${recipient.label} - ${recipient.period}`, html: `<p>Segue em anexo o PMOC assinado da competência ${recipient.period}.</p>`, attachment: { filename: path.basename(recipient.signed_pdf_path), contentType: 'application/pdf', content } });
+    await sendGmailEmail(recipient.company_id, { to: deliveryEmail, subject: `PMOC assinado - ${recipient.label} - ${recipient.period}`, html: `<p>Segue em anexo o PMOC assinado da competência ${recipient.period}.</p>`, attachment: { filename: path.basename(recipient.signed_pdf_path), contentType: 'application/pdf', content } });
     await pool.query("UPDATE pmoc_signed_deliveries SET status='sent', sent_at=now(), last_error=NULL, updated_at=now() WHERE dossier_id=$1 AND recipient_id=$2", [dossierId, recipientId]);
     return { sent: true };
   } catch (error) {
@@ -44,9 +48,10 @@ async function deliverSignedPdf(dossierId, recipientId, { force = false } = {}) 
 }
 
 async function deliverSignedPdfToActiveRecipients(dossierId) {
-  const recipients = (await pool.query(`SELECT r.id FROM pmoc_signed_recipients r JOIN pmoc_dossiers d ON d.establishment_id=r.establishment_id
-    WHERE d.id=$1 AND r.company_id=d.company_id AND r.active=true ORDER BY r.id`, [dossierId])).rows;
-  for (const recipient of recipients) await deliverSignedPdf(dossierId, recipient.id);
+  const dossier = (await pool.query('SELECT kind,recipient_ids FROM pmoc_dossiers WHERE id=$1', [dossierId])).rows[0];
+  const ids = dossier.kind === 'partial' ? dossier.recipient_ids : (await pool.query(`SELECT r.id FROM pmoc_signed_recipients r JOIN pmoc_dossiers d ON d.establishment_id=r.establishment_id
+    WHERE d.id=$1 AND r.company_id=d.company_id AND r.active=true ORDER BY r.id`, [dossierId])).rows.map((row) => row.id);
+  for (const id of ids) await deliverSignedPdf(dossierId, id);
 }
 
 function registerPdfFonts(doc) {
@@ -116,7 +121,7 @@ function equipmentSections(expected, records) {
   return [...groups.values()];
 }
 
-function completePdf(establishmentCode, period, expected, records, summary, fieldMap = new Map(), { demo = false } = {}) {
+function completePdf(establishmentCode, period, expected, records, summary, fieldMap = new Map(), { demo = false, partialLabel = '' } = {}) {
   return new Promise((resolve) => {
     const doc = new PDFDocument({ margin: 34, size: 'A4', bufferPages: true }); const chunks = [];
     registerPdfFonts(doc);
@@ -124,13 +129,17 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     const groups = equipmentSections(expected, records);
     doc.rect(0, 0, 595, 12).fill('#0b4c52');
     doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(20).text('PMOCSYS', 40, 34);
-    doc.fillColor('#183a42').fontSize(17).text('Relatório mensal de manutenção', 40, 63);
+    doc.fillColor('#183a42').fontSize(17).text(partialLabel ? 'PMOC parcial de manutenção' : 'Relatório mensal de manutenção', 40, 63);
     doc.fillColor('#49666b').font('PmocSans').fontSize(10).text(`Estabelecimento ${establishmentCode}  |  Competência ${period}`, 40, 91);
     if (demo) doc.fillColor('#a45c00').font('PmocSans-Bold').fontSize(9).text('DEMONSTRAÇÃO - NÃO OFICIAL', 360, 40, { width: 195, align: 'right' });
+    if (partialLabel) doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(9).text(`PARCIAL - ${partialLabel}`, 350, 40, { width: 205, align: 'right' });
     doc.moveTo(40, 116).lineTo(555, 116).lineWidth(1).strokeColor('#c9ddda').stroke();
     doc.roundedRect(40, 134, 515, 82, 8).fill('#eff7f4');
     doc.fillColor('#49666b').font('PmocSans-Bold').fontSize(9).text('RESUMO DA COMPETÊNCIA', 54, 146);
-    [['PREVISTAS', summary.totals.expected], ['EXECUTADAS', summary.totals.executed], ['PENDENTES', summary.totals.pending], ['INCOMPLETAS', summary.totals.incomplete]].forEach(([label, value], index) => {
+    const totals = partialLabel
+      ? [['MÁQUINAS', summary.totals.expected], ['EXECUTADAS', summary.totals.executed], ['REGISTROS', records.length], ['INCOMPLETAS', summary.totals.incomplete]]
+      : [['PREVISTAS', summary.totals.expected], ['EXECUTADAS', summary.totals.executed], ['PENDENTES', summary.totals.pending], ['INCOMPLETAS', summary.totals.incomplete]];
+    totals.forEach(([label, value], index) => {
       const x = 54 + index * 122;
       doc.fillColor('#49666b').font('PmocSans-Bold').fontSize(8).text(label, x, 166, { width: 112 });
       doc.fillColor('#0b4c52').fontSize(15).text(String(value), x, 181, { width: 112 });
@@ -145,17 +154,24 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     for (const group of groups) {
       for (const machine of group.machines) {
         doc.addPage({ margin: 0 });
-        drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels);
+        drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels, partialLabel);
       }
     }
-    doc.addPage().font('PmocSans-Bold').fillColor('#145f4b').fontSize(16).text('Conformidades e pendências');
+    doc.addPage().font('PmocSans-Bold').fillColor('#145f4b').fontSize(16).text(partialLabel ? 'Escopo do PMOC parcial' : 'Conformidades e pendências');
     doc.font('PmocSans').fillColor('#222').fontSize(9).moveDown();
-    doc.text(`Máquinas previstas: ${summary.totals.expected}`);
-    doc.text(`Máquinas com execução registrada: ${summary.totals.executed}`);
-    doc.text(`Máquinas pendentes: ${summary.totals.pending}`);
-    doc.text(`Execuções com evidência incompleta: ${summary.totals.incomplete}`);
-    doc.moveDown();
-    doc.text(summary.pendingEquipmentIds.length ? `Equipamentos pendentes: ${summary.pendingEquipmentIds.join(', ')}` : 'Não há máquinas pendentes na competência.');
+    if (partialLabel) {
+      doc.text(`Seleção: ${partialLabel}`);
+      doc.text(`Máquinas incluídas: ${summary.totals.expected}`);
+      doc.text(`Execuções concluídas incluídas: ${records.length}`);
+      doc.text('Este documento parcial não representa o fechamento integral da competência.');
+    } else {
+      doc.text(`Máquinas previstas: ${summary.totals.expected}`);
+      doc.text(`Máquinas com execução registrada: ${summary.totals.executed}`);
+      doc.text(`Máquinas pendentes: ${summary.totals.pending}`);
+      doc.text(`Execuções com evidência incompleta: ${summary.totals.incomplete}`);
+      doc.moveDown();
+      doc.text(summary.pendingEquipmentIds.length ? `Equipamentos pendentes: ${summary.pendingEquipmentIds.join(', ')}` : 'Não há máquinas pendentes na competência.');
+    }
     doc.moveDown();
     doc.text('Este relatório reúne os registros disponíveis no sistema na data da geração e deve ser revisado pelo responsável técnico antes da assinatura.');
     const range = doc.bufferedPageRange();
@@ -229,10 +245,11 @@ async function downloadSignedDocument(documentId, targetPath) {
   fs.writeFileSync(targetPath, Buffer.from(await response.arrayBuffer()));
 }
 
-async function sendToAssinafy({ pdf, filename, signer, recipients, period, establishment }) {
+async function sendToAssinafy({ pdf, filename, signer, recipients, period, establishment, onUploaded }) {
   const form = new FormData(); form.append('file', new Blob([pdf], { type: 'application/pdf' }), filename); form.append('name', filename); form.append('metadata[period]', period);
   const upload = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/documents`, form);
   const document = upload.data || upload;
+  if (onUploaded) await onUploaded(document.id);
   const signerResponse = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/signers`, JSON.stringify({ full_name: signer.name, email: signer.email }), { 'content-type': 'application/json' });
   const signerData = signerResponse.data || signerResponse;
   const copies = [];
@@ -245,7 +262,7 @@ async function sendToAssinafy({ pdf, filename, signer, recipients, period, estab
 }
 
 async function createMonthlyDossier(companyId, period, { force = false } = {}) {
-  const context = await huContext(companyId); const existing = (await pool.query('SELECT * FROM pmoc_dossiers WHERE establishment_id=$1 AND period=$2 ORDER BY revision DESC LIMIT 1', [context.id, period])).rows[0];
+  const context = await huContext(companyId); const existing = (await pool.query("SELECT * FROM pmoc_dossiers WHERE establishment_id=$1 AND period=$2 AND kind='monthly' ORDER BY revision DESC LIMIT 1", [context.id, period])).rows[0];
   if (!force && !shouldCreateDossier(existing)) return existing;
   const { records, expected } = await periodRows(companyId, context.id, period); const eligibleRecords = completedPmocRecords(records); const conformance = buildConformanceSummary({ expected, records });
   const fields = await pool.query('SELECT f.id, f.label FROM service_checklist_fields f JOIN service_checklist_defs d ON d.id=f.checklist_id WHERE d.company_id=$1', [companyId]);
@@ -258,6 +275,87 @@ async function createMonthlyDossier(companyId, period, { force = false } = {}) {
   const dossier = inserted.rows[0]; await pool.query('UPDATE pmoc_records SET dossier_id=COALESCE(dossier_id,$1) WHERE id=ANY($2::bigint[])', [dossier.id, eligibleRecords.map((row) => row.id)]);
   try { const result = await sendToAssinafy({ pdf: complete, filename: path.basename(completePath), signer: { name: context.signer_name, email: context.signer_email }, recipients: context.recipients, period, establishment: context.code }); await pool.query("UPDATE pmoc_dossiers SET status='sent', assinafy_id=$1, assinafy_status='pending_signature' WHERE id=$2", [result.documentId, dossier.id]); await pool.query("INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,'sent',$2)", [dossier.id, JSON.stringify(result)]); return { ...dossier, status: 'sent', assinafy_id: result.documentId }; }
   catch (error) { await pool.query("UPDATE pmoc_dossiers SET status='failed', assinafy_status=$1 WHERE id=$2", [error.message, dossier.id]); await pool.query("INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,'failed',$2)", [dossier.id, JSON.stringify({ error: error.message })]); throw error; }
+}
+
+async function partialSectors(companyId, period, code) {
+  const context = await establishmentContext(companyId, code, { requireContacts: false });
+  const { records } = await periodRows(companyId, context.id, period);
+  return [...new Set(completedPmocRecords(records).map((row) => row.sector?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+async function createPartialDossier(companyId, period, code, sector) {
+  const context = await establishmentContext(companyId, code, { requireContacts: false });
+  if (!context.signer_name || !context.signer_email) throw new Error('pmoc_signer_required');
+  const { records, expected: scheduled } = await periodRows(companyId, context.id, period);
+  const eligible = completedPmocRecords(records).filter((row) => !sector || row.sector?.trim() === sector);
+  if (!eligible.length) throw new Error('no_completed_records_for_scope');
+  const recipients = (await pool.query(`SELECT id,email FROM pmoc_signed_recipients
+    WHERE company_id=$1 AND establishment_id=$2 AND active=true AND ($3::text IS NULL OR lower(trim(label))=lower($3)) ORDER BY id`,
+  [companyId, context.id, sector])).rows;
+  if (!recipients.length) throw new Error(sector ? 'sector_recipient_required' : 'active_recipients_required');
+  const completedIds = new Set(eligible.map((record) => String(record.equipment_id)));
+  const included = new Map(scheduled.filter((item) => completedIds.has(String(item.equipment_id)) && (!sector || item.sector?.trim() === sector))
+    .map((item) => [String(item.equipment_id), item]));
+  for (const record of eligible) if (!included.has(String(record.equipment_id))) included.set(String(record.equipment_id), record);
+  const expected = [...included.values()];
+  const summary = buildConformanceSummary({ expected, records: eligible });
+  const fields = await pool.query('SELECT f.id, f.label FROM service_checklist_fields f JOIN service_checklist_defs d ON d.id=f.checklist_id WHERE d.company_id=$1', [companyId]);
+  const fieldMap = new Map(fields.rows.map((field) => [Number(field.id), field.label]));
+  const pdf = await completePdf(code, period, expected, eligible, summary, fieldMap, { partialLabel: sector || 'TODOS OS SETORES' });
+  const client = await pool.connect();
+  let dossier;
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pmoc-partial:${context.id}:${period}:${sector || ''}`]);
+    const previous = (await client.query(`SELECT id,revision FROM pmoc_dossiers
+      WHERE establishment_id=$1 AND period=$2 AND kind='partial' AND sector IS NOT DISTINCT FROM $3::text
+      ORDER BY revision DESC LIMIT 1`, [context.id, period, sector])).rows[0];
+    dossier = (await client.query(`INSERT INTO pmoc_dossiers
+      (company_id,establishment_id,period,kind,sector,revision,parent_dossier_id,status,record_ids,record_count,pdf_hash,signer_name,signer_email,signer_registry,recipient_ids,recipient_emails)
+      VALUES ($1,$2,$3,'partial',$4,$5,$6,'draft',$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,status,period,sector,record_count,revision,created_at`,
+    [companyId, context.id, period, sector, previous ? Number(previous.revision) + 1 : 0, previous?.id || null,
+      eligible.map((row) => row.id), eligible.length, sha256(pdf), context.signer_name, context.signer_email, context.signer_registry,
+      recipients.map((row) => row.id), recipients.map((row) => row.email.toLowerCase())])).rows[0];
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+  const dir = path.join(storageRoot(), 'partial', String(companyId), period);
+  const pdfPath = path.join(dir, `PMOC_${code}_${period}_parcial_${dossier.id}.pdf`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(pdfPath, pdf, { flag: 'wx' });
+    await pool.query('UPDATE pmoc_dossiers SET pdf_path=$1 WHERE id=$2', [pdfPath, dossier.id]);
+  } catch (error) {
+    await pool.query("UPDATE pmoc_dossiers SET status='failed',assinafy_status=$1 WHERE id=$2", [String(error.message).slice(0, 500), dossier.id]);
+    throw error;
+  }
+  return dossier;
+}
+
+async function sendPartialDossier(companyId, dossierId) {
+  const dossier = (await pool.query(`SELECT d.*, e.code AS establishment_code
+    FROM pmoc_dossiers d JOIN establishments e ON e.id=d.establishment_id
+    WHERE d.id=$1 AND d.company_id=$2 AND d.kind='partial'`, [dossierId, companyId])).rows[0];
+  if (!dossier) throw new Error('partial_dossier_not_found');
+  if (dossier.status !== 'draft') throw new Error('partial_dossier_already_sent');
+  if (!dossier.pdf_path || !fs.existsSync(dossier.pdf_path)) throw new Error('partial_pdf_unavailable');
+  const pdf = fs.readFileSync(dossier.pdf_path);
+  if (sha256(pdf) !== dossier.pdf_hash) throw new Error('partial_pdf_changed');
+  const claimed = await pool.query("UPDATE pmoc_dossiers SET status='sending' WHERE id=$1 AND company_id=$2 AND status='draft' RETURNING id", [dossierId, companyId]);
+  if (!claimed.rowCount) throw new Error('partial_dossier_already_sent');
+  try {
+    const result = await sendToAssinafy({ pdf, filename: path.basename(dossier.pdf_path),
+      signer: { name: dossier.signer_name, email: dossier.signer_email }, recipients: dossier.recipient_emails,
+      period: dossier.period, establishment: `${dossier.establishment_code}${dossier.sector ? ` - ${dossier.sector}` : ''}`,
+      onUploaded: (documentId) => pool.query('UPDATE pmoc_dossiers SET assinafy_id=$1 WHERE id=$2', [documentId, dossierId]) });
+    await pool.query("UPDATE pmoc_dossiers SET status='sent',assinafy_status='pending_signature' WHERE id=$1 AND status='sending'", [dossierId]);
+    await pool.query("INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,'sent',$2)", [dossierId, JSON.stringify(result)]);
+    return { id: dossierId, status: 'sent' };
+  } catch (error) {
+    await pool.query("UPDATE pmoc_dossiers SET status='failed',assinafy_status=$1 WHERE id=$2 AND status='sending'", [String(error.message).slice(0, 500), dossierId]);
+    await pool.query("INSERT INTO pmoc_signing_events (dossier_id,event_type,payload) VALUES ($1,'failed',$2)", [dossierId, JSON.stringify({ error: error.message })]);
+    throw error;
+  }
 }
 
 async function generatePreview(companyId, period) {
@@ -353,7 +451,8 @@ async function handlePmocClosing(request, response, user, url) {
   if (url.pathname === '/pmoc/signed-deliveries' && request.method === 'GET') {
     const code = url.searchParams.get('establishment') || 'HU';
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
-    const result = await pool.query(`SELECT x.id,x.status,x.attempts,x.sent_at,x.last_error,d.id AS dossier_id,d.period,e.code AS establishment,r.label,r.email
+    const result = await pool.query(`SELECT x.id,x.status,x.attempts,x.sent_at,x.last_error,d.id AS dossier_id,d.period,d.kind,d.sector,e.code AS establishment,r.label,
+      CASE WHEN d.kind='partial' THEN d.recipient_emails[array_position(d.recipient_ids,x.recipient_id)] ELSE r.email END AS email
       FROM pmoc_signed_deliveries x JOIN pmoc_dossiers d ON d.id=x.dossier_id
       JOIN establishments e ON e.id=d.establishment_id JOIN pmoc_signed_recipients r ON r.id=x.recipient_id
       WHERE d.company_id=$1 AND e.code=$2 ORDER BY d.period DESC,x.updated_at DESC LIMIT 100`, [user.companyId, code]);
@@ -366,6 +465,59 @@ async function handlePmocClosing(request, response, user, url) {
     if (!delivery) return json(404, { error: 'delivery_not_found' });
     try { const result = await deliverSignedPdf(delivery.dossier_id, delivery.recipient_id, { force: true }); return json(200, { result }); }
     catch (error) { return json(409, { error: error.message }); }
+  }
+  if (url.pathname === '/pmoc/partial-sectors' && request.method === 'GET') {
+    const code = url.searchParams.get('establishment') || 'HU';
+    const period = url.searchParams.get('period') || previousPeriod();
+    if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return json(400, { error: 'invalid_period' });
+    try { return json(200, { sectors: await partialSectors(user.companyId, period, code) }); }
+    catch (error) { return json(500, { error: error.message }); }
+  }
+  if (url.pathname === '/pmoc/partial-dossiers' && request.method === 'POST') {
+    const body = await readBody();
+    const code = String(body.establishment || 'HU');
+    const period = String(body.period || '');
+    const sector = body.sector == null || body.sector === '' ? null : String(body.sector).trim();
+    if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return json(400, { error: 'invalid_period' });
+    if (sector !== null && (!sector || sector.length > 100)) return json(400, { error: 'invalid_sector' });
+    try { return json(201, { dossier: await createPartialDossier(user.companyId, period, code, sector) }); }
+    catch (error) {
+      const expected = ['no_completed_records_for_scope', 'sector_recipient_required', 'active_recipients_required', 'pmoc_signer_required'];
+      return json(expected.includes(error.message) ? 409 : error.message.endsWith('_establishment_not_found') ? 404 : 500, { error: error.message });
+    }
+  }
+  if (url.pathname === '/pmoc/partial-dossiers' && request.method === 'GET') {
+    const code = url.searchParams.get('establishment') || 'HU';
+    if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
+    const dossiers = (await pool.query(`SELECT d.id,d.period,d.sector,d.status,d.record_count,d.revision,d.assinafy_status,d.signed_at,d.created_at,
+      d.signed_pdf_path IS NOT NULL AS has_signed_pdf
+      FROM pmoc_dossiers d JOIN establishments e ON e.id=d.establishment_id
+      WHERE d.company_id=$1 AND d.kind='partial' AND e.code=$2 ORDER BY d.created_at DESC,d.id DESC LIMIT 100`, [user.companyId, code])).rows;
+    return json(200, { dossiers });
+  }
+  const partialPdfMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)\/pdf$/);
+  if (partialPdfMatch && request.method === 'GET') {
+    const dossier = (await pool.query("SELECT pdf_path,pdf_hash,signed_pdf_path,status FROM pmoc_dossiers WHERE id=$1 AND company_id=$2 AND kind='partial'", [partialPdfMatch[1], user.companyId])).rows[0];
+    if (!dossier) return json(404, { error: 'partial_dossier_not_found' });
+    const signed = url.searchParams.get('signed') === 'true';
+    const file = signed ? dossier.signed_pdf_path : dossier.pdf_path;
+    if (signed && dossier.status !== 'signed') return json(409, { error: 'partial_pdf_not_signed' });
+    if (!file || !fs.existsSync(file)) return json(404, { error: 'partial_pdf_unavailable' });
+    const pdf = fs.readFileSync(file);
+    if (!signed && sha256(pdf) !== dossier.pdf_hash) return json(409, { error: 'partial_pdf_changed' });
+    response.writeHead(200, { ...corsHeaders, 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${path.basename(file)}"`, 'cache-control': 'private, no-store' });
+    response.end(pdf);
+    return true;
+  }
+  const partialSendMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)\/send$/);
+  if (partialSendMatch && request.method === 'POST') {
+    try { return json(200, { dossier: await sendPartialDossier(user.companyId, partialSendMatch[1]) }); }
+    catch (error) {
+      const conflict = ['partial_dossier_already_sent', 'partial_pdf_changed', 'partial_pdf_unavailable'];
+      return json(error.message === 'partial_dossier_not_found' ? 404 : conflict.includes(error.message) ? 409 : 502, { error: error.message });
+    }
   }
   if (request.method === 'GET' && url.pathname === '/pmoc/preview') {
     const code = url.searchParams.get('establishment') || 'HU';

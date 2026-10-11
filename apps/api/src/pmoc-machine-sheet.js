@@ -19,7 +19,7 @@ function dateTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('pt-BR');
 }
 
-function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels) {
+function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels, partialLabel = '') {
   const width = 515;
   const measure = (value, size, textWidth) => {
     doc.font('PmocSans').fontSize(size);
@@ -83,6 +83,7 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
   text(title, 0, 15, width, 28, 17, '#163f33', true);
   doc.moveTo(X(0), Y(44)).lineTo(X(width), Y(44)).lineWidth(S(1.5)).strokeColor('#145f4b').stroke();
   if (demo) text('DEMONSTRAÇÃO - NÃO OFICIAL', 0, 49, width, 11, 8, '#9a4d00', true);
+  if (partialLabel) text(`PMOC PARCIAL - ${partialLabel}`, 0, 49, width, 11, 8, '#145f4b', true);
   let y = 59;
   cell('Estabelecimento', establishmentCode, 0, y, 254);
   cell('Setor / local', `${group.sector} · ${group.location}`, 261, y, 254);
