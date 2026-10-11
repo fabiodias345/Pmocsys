@@ -156,10 +156,18 @@ async function loadPartialDossiers() {
     const { dossiers } = await pmocApi(`/pmoc/partial-dossiers?establishment=${code}`);
     const statusNames = { draft: 'Aguardando revisão', sending: 'Enviando', sent: 'Aguardando assinatura', signed: 'Assinado', rejected: 'Recusado', failed: 'Falhou' };
     partialDossiers.innerHTML = dossiers.length ? `<table><thead><tr><th>Competência</th><th>Setor</th><th>Registros</th><th>Status</th><th></th></tr></thead><tbody>${dossiers.map((item) =>
-      `<tr><td>${escapeHtml(item.period)}</td><td>${escapeHtml(item.sector || 'Todos')}</td><td>${Number(item.record_count)}</td><td>${escapeHtml(statusNames[item.status] || item.status)}</td><td><button class="secondary" type="button" data-partial-id="${Number(item.id)}">Ver PDF</button>${item.has_signed_pdf ? ` <button class="secondary" type="button" data-partial-id="${Number(item.id)}" data-signed="true">Ver assinado</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p>Nenhum documento parcial preparado.</p>';
+      `<tr><td>${escapeHtml(item.period)}</td><td>${escapeHtml(item.sector || 'Todos')}</td><td>${Number(item.record_count)}</td><td>${escapeHtml(statusNames[item.status] || item.status)}</td><td><button class="secondary" type="button" data-partial-id="${Number(item.id)}">Ver PDF</button>${item.has_signed_pdf ? ` <button class="secondary" type="button" data-partial-id="${Number(item.id)}" data-signed="true">Ver assinado</button>` : ''}${item.status === 'failed' ? ` <button class="secondary" type="button" data-partial-delete="${Number(item.id)}">Apagar falha</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p>Nenhum documento parcial preparado.</p>';
     partialDossiers.querySelectorAll('[data-partial-id]').forEach((button) => button.addEventListener('click', async () => {
       try { await openPartialDocument(button.dataset.partialId, button.dataset.signed === 'true', dossiers.find((item) => String(item.id) === button.dataset.partialId)?.status); }
       catch (error) { setPartialMessage(error.message, true); }
+    }));
+    partialDossiers.querySelectorAll('[data-partial-delete]').forEach((button) => button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await pmocApi(`/pmoc/partial-dossiers/${button.dataset.partialDelete}`, { method: 'DELETE' });
+        setPartialMessage('Falha apagada.');
+        await loadPartialDossiers();
+      } catch (error) { setPartialMessage(error.message, true); button.disabled = false; }
     }));
   } catch (error) { partialDossiers.textContent = error.message; }
 }

@@ -259,6 +259,7 @@ async function assinafyRequest(method, endpoint, body, headers = {}) {
   if (!process.env.ASSINAFY_API_KEY || !process.env.ASSINAFY_ACCOUNT_ID) throw new Error('assinafy_not_configured');
   const response = await fetch(`${base}${endpoint}`, { method, headers: { 'x-api-key': process.env.ASSINAFY_API_KEY, ...headers }, body });
   if (!response.ok) throw new Error(`assinafy_http_${response.status}`);
+  if (response.status === 204) return {};
   return response.json();
 }
 
@@ -282,7 +283,7 @@ async function sendToAssinafy({ pdf, filename, signer, recipients, period, estab
     const copy = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/signers`, JSON.stringify({ full_name: email, email }), { 'content-type': 'application/json' });
     copies.push((copy.data || copy).id);
   }
-  const assignment = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/documents/${document.id}/assignments`, JSON.stringify({ method: 'virtual', signers: [{ id: signerData.id }], copy_receivers: copies, message: `PMOC ${establishment} - competência ${period}` }), { 'content-type': 'application/json' });
+  const assignment = await assinafyRequest('POST', `/documents/${document.id}/assignments`, JSON.stringify({ method: 'virtual', signers: [{ id: signerData.id }], copy_receivers: copies, message: `PMOC ${establishment} - competência ${period}` }), { 'content-type': 'application/json' });
   return { documentId: document.id, assignmentId: (assignment.data || assignment).id };
 }
 
@@ -519,6 +520,20 @@ async function handlePmocClosing(request, response, user, url) {
       FROM pmoc_dossiers d JOIN establishments e ON e.id=d.establishment_id
       WHERE d.company_id=$1 AND d.kind='partial' AND e.code=$2 ORDER BY d.created_at DESC,d.id DESC LIMIT 100`, [user.companyId, code])).rows;
     return json(200, { dossiers });
+  }
+  const partialDeleteMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)$/);
+  if (partialDeleteMatch && request.method === 'DELETE') {
+    const dossier = (await pool.query(`SELECT id,status,assinafy_id,pdf_path,signed_pdf_path FROM pmoc_dossiers
+      WHERE id=$1 AND company_id=$2 AND kind='partial'`, [partialDeleteMatch[1], user.companyId])).rows[0];
+    if (!dossier) return json(404, { error: 'partial_dossier_not_found' });
+    if (dossier.status !== 'failed') return json(409, { error: 'partial_dossier_not_failed' });
+    if (dossier.assinafy_id) {
+      try { await assinafyRequest('DELETE', `/documents/${encodeURIComponent(dossier.assinafy_id)}`); }
+      catch (error) { if (error.message !== 'assinafy_http_404') return json(502, { error: error.message }); }
+    }
+    await pool.query("DELETE FROM pmoc_dossiers WHERE id=$1 AND company_id=$2 AND kind='partial' AND status='failed'", [dossier.id, user.companyId]);
+    for (const file of [dossier.pdf_path, dossier.signed_pdf_path]) if (file) fs.rmSync(file, { force: true });
+    return json(200, { deleted: true });
   }
   const partialPdfMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)\/pdf$/);
   if (partialPdfMatch && request.method === 'GET') {
