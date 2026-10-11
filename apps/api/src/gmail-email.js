@@ -128,4 +128,4 @@ async function handleGmailEmail(request, response, user, url) {
   return false;
 }
 
-module.exports = { handleGmailEmail, sendVerificationEmail, sendRobotEvidenceEmail };
+module.exports = { handleGmailEmail, sendGmailEmail, sendVerificationEmail, sendRobotEvidenceEmail };
