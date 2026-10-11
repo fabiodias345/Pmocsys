@@ -16,6 +16,7 @@ else {
   document.querySelector('#user-initial').textContent = name.trim().charAt(0).toUpperCase();
   if (['admin', 'admin_technical', 'admin_financial'].includes(user.role)) {
     document.querySelector('#clear-day').hidden = false;
+    document.querySelector('#clear-all-days').hidden = false;
     document.querySelector('#manage-blocked').hidden = false;
   } else {
     document.querySelector('#classification-panel').hidden = true;
@@ -583,6 +584,15 @@ async function clearAgendaDay() {
   } catch (error) { alert(error.message); }
 }
 
+async function clearAgendaAllDays() {
+  if (!confirm('Limpar TODOS os serviços abertos de todas as datas? Serviços em andamento e parcialmente concluídos também serão removidos. Os serviços concluídos serão preservados. Esta ação não pode ser desfeita.')) return;
+  try {
+    const result = await request('/agenda', { method: 'DELETE' });
+    alert(`${result.removed} serviço(s) aberto(s) removido(s) de todas as datas.`);
+    await loadAgenda();
+  } catch (error) { alert(error.message); }
+}
+
 async function approveAlert(alertId) {
   const select = document.querySelector('#alert-team-select');
   if (!select?.value) { alert('Selecione a equipe do HU que irá apoiar.'); return; }
@@ -694,6 +704,7 @@ document.querySelector('#agenda-standards-list')?.addEventListener('click', asyn
 });
 document.querySelector('#generate-agenda').addEventListener('click', generateAgenda);
 document.querySelector('#clear-day').addEventListener('click', clearAgendaDay);
+document.querySelector('#clear-all-days').addEventListener('click', clearAgendaAllDays);
 document.querySelector('#manage-blocked').addEventListener('click', async () => {
   const panel = document.querySelector('#non-working-panel');
   panel.hidden = !panel.hidden;
