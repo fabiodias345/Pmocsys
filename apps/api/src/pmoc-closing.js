@@ -271,19 +271,34 @@ async function downloadSignedDocument(documentId, targetPath) {
   fs.writeFileSync(targetPath, Buffer.from(await response.arrayBuffer()));
 }
 
-async function sendToAssinafy({ pdf, filename, signer, recipients, period, establishment, onUploaded }) {
+async function findAssinafySigner(email) {
+  for (let page = 1; page <= 100; page += 1) {
+    const result = await assinafyRequest('GET', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/signers?page=${page}&per-page=100`);
+    const signers = result.data || [];
+    const found = signers.find((item) => item.email?.toLowerCase() === email.toLowerCase());
+    if (found) return found;
+    if (signers.length < 100) break;
+  }
+  return null;
+}
+
+async function sendToAssinafy({ pdf, filename, signer, period, establishment, onUploaded }) {
+  let signerData = await findAssinafySigner(signer.email);
+  if (!signerData) {
+    try {
+      const created = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/signers`, JSON.stringify({ full_name: signer.name, email: signer.email }), { 'content-type': 'application/json' });
+      signerData = created.data || created;
+    } catch (error) {
+      if (error.message !== 'assinafy_http_400') throw error;
+      signerData = await findAssinafySigner(signer.email);
+      if (!signerData) throw error;
+    }
+  }
   const form = new FormData(); form.append('file', new Blob([pdf], { type: 'application/pdf' }), filename); form.append('name', filename); form.append('metadata[period]', period);
   const upload = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/documents`, form);
   const document = upload.data || upload;
   if (onUploaded) await onUploaded(document.id);
-  const signerResponse = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/signers`, JSON.stringify({ full_name: signer.name, email: signer.email }), { 'content-type': 'application/json' });
-  const signerData = signerResponse.data || signerResponse;
-  const copies = [];
-  for (const email of recipients) {
-    const copy = await assinafyRequest('POST', `/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/signers`, JSON.stringify({ full_name: email, email }), { 'content-type': 'application/json' });
-    copies.push((copy.data || copy).id);
-  }
-  const assignment = await assinafyRequest('POST', `/documents/${document.id}/assignments`, JSON.stringify({ method: 'virtual', signers: [{ id: signerData.id }], copy_receivers: copies, message: `PMOC ${establishment} - competência ${period}` }), { 'content-type': 'application/json' });
+  const assignment = await assinafyRequest('POST', `/documents/${document.id}/assignments`, JSON.stringify({ method: 'virtual', signers: [{ id: signerData.id }], message: `PMOC ${establishment} - competência ${period}` }), { 'content-type': 'application/json' });
   return { documentId: document.id, assignmentId: (assignment.data || assignment).id };
 }
 
