@@ -21,6 +21,31 @@ const pdfFontCandidates = [
 const storageRoot = () => process.env.PMOC_STORAGE_DIR || path.join(process.cwd(), 'output', 'pmoc');
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
+function verifyAssinafyWebhook(rawBody, headers, secret) {
+  if (Buffer.byteLength(secret) < 32) return false;
+  const webhookId = String(headers['webhook-id'] || '');
+  const timestamp = String(headers['webhook-timestamp'] || '');
+  const standardSignature = String(headers['webhook-signature'] || '');
+  if (webhookId && timestamp && standardSignature) {
+    const timestampSeconds = Number(timestamp);
+    if (!Number.isFinite(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 300) return false;
+    const key = secret.startsWith('whsec_') ? Buffer.from(secret.slice(6), 'base64') : Buffer.from(secret);
+    const signedContent = Buffer.concat([Buffer.from(`${webhookId}.${timestamp}.`), rawBody]);
+    const expected = crypto.createHmac('sha256', key).update(signedContent).digest();
+    return standardSignature.split(/\s+/).some((versioned) => {
+      const [version, value] = versioned.split(',', 2);
+      if (version !== 'v1' || !value) return false;
+      const actual = Buffer.from(value, 'base64');
+      return actual.length === expected.length && crypto.timingSafeEqual(expected, actual);
+    });
+  }
+  const header = String(process.env.ASSINAFY_SIGNATURE_HEADER || 'x-assinafy-signature').toLowerCase();
+  const legacySignature = String(headers[header] || '').replace(/^sha256=/i, '');
+  if (!/^[a-f0-9]{64}$/i.test(legacySignature)) return false;
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest();
+  return crypto.timingSafeEqual(expected, Buffer.from(legacySignature, 'hex'));
+}
+
 async function deliverSignedPdf(dossierId, recipientId, { force = false } = {}) {
   const recipient = (await pool.query(`SELECT r.id, r.company_id, r.establishment_id, r.label, r.email, d.signed_pdf_path, d.period,
       d.kind, d.recipient_ids, d.recipient_emails
@@ -388,20 +413,18 @@ async function handlePmocClosing(request, response, user, url) {
   const readBody = async () => { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; };
   if (url.pathname === '/webhooks/assinafy' && request.method === 'POST') {
     const secret = process.env.ASSINAFY_WEBHOOK_SECRET || '';
-    const header = String(process.env.ASSINAFY_SIGNATURE_HEADER || 'x-assinafy-signature').toLowerCase();
-    const signature = String(request.headers[header] || '').replace(/^sha256=/i, '');
-    if (Buffer.byteLength(secret) < 32 || !/^[a-f0-9]{64}$/i.test(signature)) { request.resume(); return json(401, { error: 'invalid_webhook_signature' }); }
-    let raw = '';
-    for await (const chunk of request) { raw += chunk; if (Buffer.byteLength(raw) > 1024 * 1024) return json(413, { error: 'payload_too_large' }); }
-    const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
-    if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'))) return json(401, { error: 'invalid_webhook_signature' });
-    let body; try { body = JSON.parse(raw || '{}'); } catch { return json(400, { error: 'invalid_json' }); }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) { size += chunk.length; if (size > 1024 * 1024) return json(413, { error: 'payload_too_large' }); chunks.push(chunk); }
+    const raw = Buffer.concat(chunks);
+    if (!verifyAssinafyWebhook(raw, request.headers, secret)) return json(401, { error: 'invalid_webhook_signature' });
+    let body; try { body = JSON.parse(raw.toString('utf8') || '{}'); } catch { return json(400, { error: 'invalid_json' }); }
     const data = body.data || body.object || body.payload || body;
     const documentId = data.document_id || data.id || body.document_id || body.id;
     const dossier = (await pool.query('SELECT id, assinafy_id, signed_pdf_path FROM pmoc_dossiers WHERE assinafy_id=$1', [documentId])).rows[0];
     if (dossier) {
       const event = String(body.event || body.type || data.status || 'webhook_received');
-      const signed = ['signed', 'document_signed', 'signer_signed_document'].includes(event.toLowerCase());
+      const signed = ['signed', 'document_signed', 'document_ready', 'signer_signed_document'].includes(event.toLowerCase());
       const rejected = ['rejected', 'document_rejected', 'signer_rejected_document'].includes(event.toLowerCase());
       await pool.query("UPDATE pmoc_dossiers SET status=$1, assinafy_status=$2, signed_at=CASE WHEN $1='signed' THEN COALESCE(signed_at,now()) ELSE signed_at END WHERE id=$3", [signed ? 'signed' : (rejected ? 'rejected' : 'sent'), event, dossier.id]);
       if (signed && process.env.ASSINAFY_API_KEY && process.env.ASSINAFY_ACCOUNT_ID) {
