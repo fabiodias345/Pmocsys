@@ -265,7 +265,7 @@ async function assinafyRequest(method, endpoint, body, headers = {}) {
 
 async function downloadSignedDocument(documentId, targetPath) {
   const base = (process.env.ASSINAFY_API_URL || 'https://api.assinafy.com.br/v1').replace(/\/$/, '');
-  const response = await fetch(`${base}/accounts/${process.env.ASSINAFY_ACCOUNT_ID}/documents/${documentId}/download/certificated`, { headers: { 'x-api-key': process.env.ASSINAFY_API_KEY } });
+  const response = await fetch(`${base}/documents/${documentId}/download/certificated`, { headers: { 'x-api-key': process.env.ASSINAFY_API_KEY } });
   if (!response.ok) throw new Error(`assinafy_download_http_${response.status}`);
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   fs.writeFileSync(targetPath, Buffer.from(await response.arrayBuffer()));
