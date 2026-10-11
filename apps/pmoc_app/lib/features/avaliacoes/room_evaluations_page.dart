@@ -119,15 +119,39 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
     }
   }
 
-  void _open(RoomEvaluationTask task) {
-    final checklist = _route?.checklistFor(task.evaluationType);
+  Future<void> _open(RoomEvaluationTask task) async {
+    var selectedTask = task;
+    String? confirmedQr = task.roomQrCode?.trim();
+    if (confirmedQr != null && confirmedQr.isNotEmpty) {
+      final scannedQr = await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
+      );
+      if (!mounted || scannedQr == null) return;
+      RoomEvaluationTask? matchingTask;
+      for (final item in _route?.roomEvaluations ?? const <RoomEvaluationTask>[]) {
+        final code = item.roomQrCode?.trim();
+        if (code != null && code.isNotEmpty && _normalizeQr(code) == _normalizeQr(scannedQr)) {
+          matchingTask = item;
+          break;
+        }
+      }
+      if (matchingTask == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Esta sala não está atribuída à equipe na rota de hoje.')),
+        );
+        return;
+      }
+      selectedTask = matchingTask;
+      confirmedQr = matchingTask.roomQrCode!.trim();
+    }
+    final checklist = _route?.checklistFor(selectedTask.evaluationType);
     final service = ServiceRecord(
-      id: task.roomCode,
-      equipment: task.evaluationType == 'pressure'
+      id: selectedTask.roomCode,
+      equipment: selectedTask.evaluationType == 'pressure'
           ? 'Controle de pressão'
           : 'Qualidade do ar',
-      location: '${task.sector ?? '-'} · ${task.roomName}',
-      scheduledFor: task.scheduledFor,
+      location: '${selectedTask.sector ?? '-'} · ${selectedTask.roomName}',
+      scheduledFor: selectedTask.scheduledFor,
       status: ServiceStatus.pending,
     );
     Navigator.of(context).push(
@@ -138,10 +162,11 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
           submission: ChecklistSubmission(
             api: widget.api,
             session: widget.session,
-            orderId: task.id,
-            roomEvaluationId: task.id,
+            orderId: selectedTask.id,
+            roomEvaluationId: selectedTask.id,
             equipmentId: null,
-            serviceType: task.evaluationType,
+            serviceType: selectedTask.evaluationType,
+            roomQrCode: confirmedQr,
           ),
           onComplete: _load,
         ),
@@ -186,6 +211,9 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
     );
   }
 }
+
+String _normalizeQr(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
 
 class _TaskCard extends StatelessWidget {
   const _TaskCard({required this.task, required this.onTap});

@@ -623,7 +623,7 @@ class _ServicesPageState extends State<ServicesPage>
 
   Future<void> _scanAndOpenChecklist(BuildContext context) async {
     final scannedQr = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const _QrScannerPage()),
+      MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
     );
     if (!context.mounted || scannedQr == null) return;
     final order = findRouteOrderByQr(
@@ -810,7 +810,7 @@ class RealServiceDetailPage extends StatelessWidget {
       return;
     }
     final scannedQr = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const _QrScannerPage()),
+      MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
     );
     if (!context.mounted || scannedQr == null) return;
     if (normalizeQr(scannedQr) != normalizeQr(expectedQr)) {
@@ -843,14 +843,14 @@ class RealServiceDetailPage extends StatelessWidget {
   }
 }
 
-class _QrScannerPage extends StatefulWidget {
-  const _QrScannerPage();
+class QrScannerPage extends StatefulWidget {
+  const QrScannerPage({super.key});
 
   @override
-  State<_QrScannerPage> createState() => _QrScannerPageState();
+  State<QrScannerPage> createState() => _QrScannerPageState();
 }
 
-class _QrScannerPageState extends State<_QrScannerPage> {
+class _QrScannerPageState extends State<QrScannerPage> {
   final MobileScannerController _controller = MobileScannerController();
   bool _handled = false;
 

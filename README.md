@@ -13,7 +13,7 @@ Sistema de gestão de climatização/PMOC hospitalar, independente do legado App
 - [Regras da agenda](docs/regras-agenda-operacional.md): planejamento e equipes.
 - [Estado atual](docs/estado-atual.md): entregas, pendências e verificações.
 
-## Estado atual (29/09/2026)
+## Estado atual (10/10/2026)
 
 Interface web e API para autenticação, frota HU/AEHU, contratada, agenda preventiva,
 equipes, usuários administrativos, ordens e preços de serviços. A agenda possui
@@ -30,11 +30,18 @@ em uma única faixa e apresenta a execução das equipes sem repetir o painel de
 O VPS está em [pmoc.vps11788.panel.icontainer.site](https://pmoc.vps11788.panel.icontainer.site/dashboard.html);
 em 29/09/2026, ele ainda exibe o layout anterior. A atualização visual do VPS está pendente.
 
-O APK já executa checklists dinâmicos, fotos, GPS, assinatura quando aplicável,
-leitura e conferência de QR Code e sincronização idempotente; emissão de PMOC e
-faturamento completo permanecem pendentes. Qualidade do ar já possui geração de link seguro para
-laboratório, mas o retorno laboratorial e a homologação ponta a ponta ainda não estão
-concluídos. O PRD registra os limites de implementação e homologação.
+O APK executa checklists dinâmicos, fotos, GPS, assinatura quando aplicável,
+leitura e digitação de QR Code e sincronização idempotente. As campanhas de qualidade
+do ar usam locais cadastrados por unidade e uma Equipe 5 temporária; o QR da sala é
+opcional, único por empresa e acompanha a rota offline. Ao confirmar o código, o APK
+abre a coleta correspondente e preenche o campo QRCODE/Sala. Locais antigos sem QR
+continuam acessíveis pela lista. A migração `072_room_evaluation_room_qr_code.sql`
+cria a coluna e o índice de unicidade. Emissão de PMOC e faturamento completo
+permanecem pendentes; a homologação do QR em aparelho real ainda é necessária.
+
+Para fixar a placa em vidro fumê, valide um protótipo no local: reflexos e contraste
+podem afetar a leitura; mantenha uma margem clara livre ao redor do QR. O código
+identifica a sala e não concede acesso público a laudos.
 
 ## Estrutura
 
@@ -79,6 +86,8 @@ O Compose expõe PostgreSQL em 5434 por padrão. A API aceita `DATABASE_URL`;
 sem essa variável usa a configuração local padrão de `apps/api/src/db.js`.
 Migrações precisam ser aplicadas separadamente: Compose não cria o domínio automaticamente.
 Há duas migrações com prefixo `016`; identificar arquivos pelo nome completo.
+No fluxo de deploy do Compose, `scripts/apply-qai-campaign-migration.js` aplica as
+migrações específicas `069`, `071` e `072` antes de iniciar a API.
 
 ## Verificação e contribuição
 

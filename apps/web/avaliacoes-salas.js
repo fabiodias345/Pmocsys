@@ -32,9 +32,9 @@ function renderRooms() {
   document.querySelector('#rooms').innerHTML = visible.length ? visible.map((room) => {
     const deleteAction = room.hasHistory ? '' : `<button class="link-button danger" data-delete-room="${room.id}">Apagar</button>`;
     return `<tr>
-    <td>${esc(room.establishment_code)}</td><td><strong>${esc(room.code)}</strong></td><td>${esc(room.name)}</td>
+    <td>${esc(room.establishment_code)}</td><td><strong>${esc(room.code)}</strong></td><td>${esc(room.name)}</td><td>${room.qr_code ? `<code>${esc(room.qr_code)}</code>` : '—'}</td>
     <td>${esc(classificationLabels[room.classification] || room.classification)}${room.active ? '' : ' · Inativo'}</td><td><div class="row-actions"><button class="link-button" data-edit-room="${room.id}">Editar</button><button class="link-button ${room.active ? 'danger' : ''}" data-toggle-room="${room.id}">${room.active ? 'Desativar' : 'Reativar'}</button>${deleteAction}</div></td></tr>`;
-  }).join('') : '<tr><td colspan="5">Nenhum local cadastrado nesta unidade.</td></tr>';
+  }).join('') : '<tr><td colspan="6">Nenhum local cadastrado nesta unidade.</td></tr>';
 }
 
 function roomOptions(establishmentId) {
@@ -133,6 +133,7 @@ function beginRoomForm(room = null) {
   form.establishmentId.value = room?.establishment_id || establishments[0]?.id || '';
   form.code.value = room?.code || '';
   form.name.value = room?.name || '';
+  form.qrCode.value = room?.qr_code || '';
   form.classification.value = room?.classification || 'critical';
   form.frequencyJustification.value = room?.frequency_justification || '';
   document.querySelector('#room-form-title').textContent = room ? 'Editar local' : 'Cadastrar local';
@@ -180,7 +181,7 @@ document.querySelector('#room-form').addEventListener('submit', async (event) =>
     await api(editingRoomId ? `/room-evaluations/rooms/${editingRoomId}` : '/room-evaluations/rooms', { method: editingRoomId ? 'PUT' : 'POST', body: JSON.stringify(data) });
     const savedMessage = editingRoomId ? 'Local atualizado.' : 'Local cadastrado.';
     showView('locations'); await load(); message(savedMessage);
-  } catch (error) { message(error.message, true); }
+  } catch (error) { message(error.message === 'room_qr_code_duplicate' ? 'Este QR Code já está vinculado a outro local.' : error.message, true); }
 });
 
 document.querySelector('#new-campaign').addEventListener('click', () => {

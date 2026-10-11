@@ -126,6 +126,7 @@ class RoomEvaluationTask {
     required this.status,
     required this.scheduledFor,
     required this.roomCode,
+    this.roomQrCode,
     required this.roomName,
     required this.sector,
     required this.classification,
@@ -137,6 +138,7 @@ class RoomEvaluationTask {
   final String status;
   final String scheduledFor;
   final String roomCode;
+  final String? roomQrCode;
   final String roomName;
   final String? sector;
   final String? classification;
@@ -148,6 +150,7 @@ class RoomEvaluationTask {
     'status': status,
     'scheduledFor': scheduledFor,
     'roomCode': roomCode,
+    'roomQrCode': roomQrCode,
     'roomName': roomName,
     'sector': sector,
     'classification': classification,
@@ -161,6 +164,7 @@ class RoomEvaluationTask {
         status: json['status'] as String? ?? 'scheduled',
         scheduledFor: json['scheduledFor'] as String? ?? '',
         roomCode: json['roomCode'] as String? ?? '',
+        roomQrCode: json['roomQrCode'] as String?,
         roomName: json['roomName'] as String? ?? '',
         sector: json['sector'] as String?,
         classification: json['classification'] as String?,

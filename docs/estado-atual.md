@@ -1,6 +1,6 @@
 # Estado atual da documentação e do produto
 
-Atualizado em 08/10/2026. Este documento é o ponto rápido de conferência do
+Atualizado em 10/10/2026. Este documento é o ponto rápido de conferência do
 estado observado no código local; implementação presente não significa
 homologação em produção.
 
@@ -18,6 +18,10 @@ homologação em produção.
 - Aplicativo Flutter com login, rota do dia, checklists dinâmicos, fotos, GPS,
   assinatura quando aplicável e sincronização idempotente com o ledger.
 - Link seguro de coleta laboratorial para ordens de qualidade do ar.
+- Campanhas de qualidade do ar com salas por unidade, Equipe 5 temporária e QR
+  permanente opcional por sala. O QR é único dentro da empresa, segue na rota
+  offline do APK e preenche o campo QRCODE/Sala após confirmação. Migração `072`
+  incluída no inicializador de migrações do Compose.
 - Interface web local com barra lateral compartilhada e responsiva. A Visão geral conserva
   o banner hospitalar e exibe os quatro estados das O.S. em uma única faixa de indicadores.
 - Regra documental de QAI: quadrimestral em áreas críticas, semestral em áreas
@@ -30,7 +34,8 @@ homologação em produção.
 
 ## Ainda não homologado ou incompleto
 
-- Homologação da leitura de QR Code no aplicativo em aparelho real.
+- Homologação em aparelho real da leitura e digitação de QR para salas, incluindo
+  uso offline e legibilidade das placas no ambiente.
 - Recebimento e validação do laudo laboratorial de qualidade do ar.
 - Emissão do PMOC final assinado, faturamento completo e bloqueio financeiro
   condicionado a todas as evidências.

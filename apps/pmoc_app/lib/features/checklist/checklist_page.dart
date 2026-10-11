@@ -27,6 +27,7 @@ class ChecklistSubmission {
     required this.equipmentId,
     required this.serviceType,
     this.roomEvaluationId,
+    this.roomQrCode,
     this.preventiveFinal = true,
   });
 
@@ -36,6 +37,7 @@ class ChecklistSubmission {
   final int? equipmentId;
   final String serviceType;
   final int? roomEvaluationId;
+  final String? roomQrCode;
   final bool preventiveFinal;
 }
 
@@ -119,6 +121,7 @@ class _ChecklistPageState extends State<ChecklistPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.submission != null) {
+      _prefillRoomQr();
       unawaited(_restoreDraft().catchError((_) => _restoringDraft = false));
       _draftTimer = Timer.periodic(
         const Duration(seconds: 2),
@@ -398,6 +401,19 @@ class _ChecklistPageState extends State<ChecklistPage>
       }
     });
     _restoringDraft = false;
+    _prefillRoomQr();
+  }
+
+  void _prefillRoomQr() {
+    final code = widget.submission?.roomQrCode?.trim();
+    if (code == null || code.isEmpty) return;
+    for (final field in _fields) {
+      final label = field.label.toLowerCase();
+      if (label.contains('qrcode') && label.contains('sala')) {
+        _textAnswers[field.id] = code;
+        return;
+      }
+    }
   }
 
   Future<Map<String, dynamic>> _draftFromQueuedRecord(

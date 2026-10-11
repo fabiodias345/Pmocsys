@@ -89,10 +89,12 @@ async function handleRoomEvaluations(request, response, user, url) {
       if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
       const item = await body(request);
       if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification)) return json(response, 400, { error: 'room_fields_required' }, request);
+      const qrCode = nullable(item.qrCode);
+      if (qrCode?.length > 256) return json(response, 400, { error: 'room_qr_code_invalid' }, request);
       const establishment = await pool.query('SELECT id FROM establishments WHERE id=$1 AND company_id=$2 AND active=true', [Number(item.establishmentId), user.companyId]);
       if (!establishment.rows[0]) return json(response, 400, { error: 'establishment_not_found' }, request);
-      const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id,establishment_id,code,name,sector,classification,pressure_enabled,air_quality_enabled,air_quality_frequency,frequency_justification)
-        VALUES ($1,$2,$3,$4,$5,$6,false,true,$7,$8) RETURNING *`, [user.companyId, Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, nullable(item.airQualityFrequency), nullable(item.frequencyJustification)]);
+      const result = await pool.query(`INSERT INTO room_evaluation_rooms (company_id,establishment_id,code,name,sector,classification,pressure_enabled,air_quality_enabled,air_quality_frequency,frequency_justification,qr_code)
+        VALUES ($1,$2,$3,$4,$5,$6,false,true,$7,$8,$9) RETURNING *`, [user.companyId, Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, nullable(item.airQualityFrequency), nullable(item.frequencyJustification), qrCode]);
       return json(response, 201, { room: result.rows[0] }, request);
     }
 
@@ -100,8 +102,10 @@ async function handleRoomEvaluations(request, response, user, url) {
       if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
       const item = await body(request);
       if (!item.establishmentId || !nullable(item.code) || !nullable(item.name || item.sector) || !roomClassifications.includes(item.classification)) return json(response, 400, { error: 'room_fields_required' }, request);
-      const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1,code=$2,name=$3,sector=$4,classification=$5,air_quality_frequency=$6,frequency_justification=$7,updated_at=now()
-        WHERE id=$8 AND company_id=$9 RETURNING *`, [Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, nullable(item.airQualityFrequency), nullable(item.frequencyJustification), Number(roomMatch[1]), user.companyId]);
+      const qrCode = nullable(item.qrCode);
+      if (qrCode?.length > 256) return json(response, 400, { error: 'room_qr_code_invalid' }, request);
+      const result = await pool.query(`UPDATE room_evaluation_rooms SET establishment_id=$1,code=$2,name=$3,sector=$4,classification=$5,air_quality_frequency=$6,frequency_justification=$7,qr_code=$8,updated_at=now()
+        WHERE id=$9 AND company_id=$10 RETURNING *`, [Number(item.establishmentId), nullable(item.code), nullable(item.name || item.sector), nullable(item.sector || item.name), item.classification, nullable(item.airQualityFrequency), nullable(item.frequencyJustification), qrCode, Number(roomMatch[1]), user.companyId]);
       return result.rows[0] ? json(response, 200, { room: result.rows[0] }, request) : json(response, 404, { error: 'room_not_found' }, request);
     }
 
@@ -219,6 +223,7 @@ async function handleRoomEvaluations(request, response, user, url) {
 
     return false;
   } catch (error) {
+    if (error.code === '23505' && error.constraint === 'room_evaluation_rooms_qr_company_unique') return json(response, 409, { error: 'room_qr_code_duplicate' }, request);
     console.error('ROOM_EVALUATIONS_ERROR', error);
     return json(response, 500, { error: 'room_evaluation_operation_failed' }, request);
   }

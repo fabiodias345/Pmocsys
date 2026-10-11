@@ -121,7 +121,7 @@ async function getRoute(request, response, user, date) {
   const roomEvaluations = (await pool.query(
     `SELECT t.id, t.room_id AS "roomId", t.evaluation_type AS "evaluationType", t.status,
             to_char(t.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
-            r.code AS "roomCode", r.name AS "roomName", r.sector, r.classification,
+            r.code AS "roomCode", r.name AS "roomName", r.qr_code AS "roomQrCode", r.sector, r.classification,
             c.id AS "campaignId"
      FROM room_evaluation_tasks t
      JOIN room_evaluation_rooms r ON r.id = t.room_id

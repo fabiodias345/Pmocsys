@@ -24,6 +24,13 @@ Ordens de pressão, qualidade do ar, exaustão, cortina de ar e movimentação t
 entram na rota do técnico. A qualidade do ar possui ação para gerar um link seguro
 de coleta laboratorial; o aplicativo não recebe nem valida o laudo nesta fase.
 
+Nas avaliações de qualidade do ar, locais com QR cadastrado exigem a leitura ou
+digitação do código antes de abrir o checklist. O código precisa corresponder a uma
+sala atribuída à equipe na rota do dia; o campo QRCODE/Sala é preenchido com o código
+confirmado. Salas sem placa permanecem disponíveis pela lista. O QR da sala também é
+incluído na rota armazenada no aparelho, permitindo conferir a sala offline. Uma
+versão nova do APK precisa ser compilada e instalada para receber este fluxo.
+
 ## Execução offline
 
 O app salva a rota, rascunhos, respostas e mídias no armazenamento local privado. Execuções finalizadas sem rede entram em uma fila particionada por técnico; o sincronizador reenvia ao recuperar conexão, e a API aceita uma chave de execução idempotente para evitar duplicatas. Pendências só saem da fila após confirmação do servidor. O fluxo precisa de homologação offline em aparelho real.
