@@ -9,7 +9,8 @@ function answerText(value) {
   if (value === false) return 'Não';
   if (value == null || value === '') return '-';
   if (typeof value !== 'string') return JSON.stringify(value).includes('base64') ? 'Foto/evidência anexada' : JSON.stringify(value);
-  return value.startsWith('data:image/') ? 'Foto/evidência anexada' : value;
+  const imageData = value.startsWith('data:image/') || /^(?:\/9j\/|iVBORw0KGgo|R0lGOD|UklGR)[A-Za-z0-9+/=]+$/.test(value);
+  return imageData ? 'Foto/evid\u00eancia anexada' : value;
 }
 
 function dateTime(value) {
