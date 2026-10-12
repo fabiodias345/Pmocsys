@@ -203,6 +203,19 @@ async function handleTeamManagement(request, response, user, url) {
       return json(response, 201, { assistant: result.rows[0] }, request);
     }
     const assistant = url.pathname.match(/^\/assistants\/(\d+)$/);
+    if (request.method === 'PATCH' && assistant) {
+      const item = await body(request); const fullName = text(item.fullName); const photo = photoInput(item);
+      if (!fullName) return json(response, 400, { error: 'assistant_name_required' }, request);
+      const result = await pool.query(`UPDATE assistants SET full_name=$2,phone=$3,
+          photo_data=COALESCE($4,photo_data),photo_mime_type=COALESCE($5,photo_mime_type),
+          photo_sha256=COALESCE($6,photo_sha256),photo_captured_at=CASE WHEN $4::text IS NULL THEN photo_captured_at ELSE now() END,
+          photo_source=COALESCE($7,photo_source),photo_service_id=COALESCE($8,photo_service_id)
+        WHERE id=$1 AND company_id=$9
+        RETURNING id,full_name,phone,active,photo_data,photo_mime_type,photo_sha256,photo_captured_at`,
+      [Number(assistant[1]), fullName, text(item.phone), photo.data, photo.mime, photo.sha256, photo.source, photo.serviceId, user.companyId]);
+      if (!result.rows[0]) return json(response, 404, { error: 'assistant_not_found' }, request);
+      return json(response, 200, { assistant: result.rows[0] }, request);
+    }
     if (request.method === 'DELETE' && assistant) {
       const client = await pool.connect();
       try {
