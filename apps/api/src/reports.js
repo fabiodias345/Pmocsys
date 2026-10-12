@@ -176,12 +176,14 @@ async function queryReport(user, url, { teamId = null } = {}) {
   const enriched = result.rows.map((row) => {
     const { audit_technician_name, audit_technician_photo_data, audit_technician_photo_mime, audit_assistant_name, audit_assistant_photo_data, audit_assistant_photo_mime, ...reportRow } = row;
     let details = row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details;
-    if (details && !details.executionTeamSnapshot && (audit_technician_photo_data || audit_assistant_photo_data || audit_technician_name || audit_assistant_name)) {
+    const storedTeamSnapshot = details?.executionTeamSnapshot || {};
+    if (details && ((!storedTeamSnapshot.technicianPhoto && audit_technician_photo_data) || (!storedTeamSnapshot.assistantPhoto && audit_assistant_photo_data) || (!storedTeamSnapshot.technicianName && audit_technician_name) || (!storedTeamSnapshot.assistantName && audit_assistant_name))) {
       details.executionTeamSnapshot = {
-        technicianName: audit_technician_name || row.technician_name || row.performed_by || null,
-        technicianPhoto: audit_technician_photo_data ? `data:${audit_technician_photo_mime || 'image/jpeg'};base64,${audit_technician_photo_data}` : null,
-        assistantName: audit_assistant_name || null,
-        assistantPhoto: audit_assistant_photo_data ? `data:${audit_assistant_photo_mime || 'image/jpeg'};base64,${audit_assistant_photo_data}` : null,
+        ...storedTeamSnapshot,
+        technicianName: storedTeamSnapshot.technicianName || audit_technician_name || row.technician_name || row.performed_by || null,
+        technicianPhoto: storedTeamSnapshot.technicianPhoto || (audit_technician_photo_data ? `data:${audit_technician_photo_mime || 'image/jpeg'};base64,${audit_technician_photo_data}` : null),
+        assistantName: storedTeamSnapshot.assistantName || audit_assistant_name || null,
+        assistantPhoto: storedTeamSnapshot.assistantPhoto || (audit_assistant_photo_data ? `data:${audit_assistant_photo_mime || 'image/jpeg'};base64,${audit_assistant_photo_data}` : null),
       };
     }
     if (row.service_type === 'air_quality') {
