@@ -149,7 +149,8 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
       if (index % 2 === 1 || index === photos.length - 1) y += 96;
     });
 
-    ensure(88);
+    // Reserve the whole signature block so it cannot be orphaned on a second page.
+    ensure(110);
     heading('Assinatura do encarregado');
     image(details.signature, left, y, 140, 28);
     y += 30;

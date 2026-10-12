@@ -8,7 +8,7 @@ const { hasCompleteEvidence, completedPmocRecords } = require('./pmoc-eligibilit
 const { drawMachineSheet } = require('./pmoc-machine-sheet');
 
 const serviceLabels = {
-  filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
+  filter_cleaning: 'Limpeza de filtros', hygienization: 'Preventiva / higienização', condenser_cleaning: 'Preventiva - etapa da condensadora',
   corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustão', air_quality: 'Qualidade do ar', movement: 'Movimentação', pressure: 'Pressão',
 };
 const pdfFontCandidates = [

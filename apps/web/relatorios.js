@@ -23,7 +23,7 @@ const reportApi = window.PMOC_API_BASE_URL || 'http://localhost:3003';
 const reportToken = localStorage.getItem('pmocsys_token');
 setTimeout(() => { const reportOpenAuditWithLab = openAudit; openAudit = (index) => { reportOpenAuditWithLab(index); const row = currentData?.rows?.[index]; const content = document.querySelector('#audit-content'); if (row?.service_type === 'air_quality' && content) content.insertAdjacentHTML('beforeend', renderLabLinks(row.details || {})); }; }, 20);
 const reportNames = { daily: ['Relatorio diario', 'Execucao por data'], monthly: ['Relatorio mensal', 'Medicao e pagamento'], equipment: ['Por maquina', 'Historico completo'], team: ['Por equipe', 'Producao e pendencias'], corrective: ['Corretivas', 'O.S. e diagnosticos'], audit: ['Auditoria', 'Evidencias e inconsistencias'] };
-const labels = { filter_cleaning: 'Filtros', hygienization: 'Higienizacao', condenser_cleaning: 'Condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustao', air_curtain: 'Cortina de ar', pressure: 'Pressao', air_quality: 'Qualidade do ar', movement: 'Movimentacao' };
+const labels = { filter_cleaning: 'Filtros', hygienization: 'Preventiva / higienizacao', condenser_cleaning: 'Preventiva - condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustao', air_curtain: 'Cortina de ar', pressure: 'Pressao', air_quality: 'Qualidade do ar', movement: 'Movimentacao' };
 const serviceTypeFilter = document.querySelector('select[name="serviceType"]');
 if (serviceTypeFilter && !serviceTypeFilter.querySelector('option[value="air_curtain"]')) serviceTypeFilter.append(new Option('Cortina de ar', 'air_curtain'));
 let reportType = new URLSearchParams(location.search).get('reportType') || 'monthly'; let currentData = null;
