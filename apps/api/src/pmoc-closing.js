@@ -226,6 +226,8 @@ async function huContext(companyId, options = {}) { return establishmentContext(
 async function periodRows(companyId, establishmentId, period) {
   const [records, expected] = await Promise.all([
     pool.query(`SELECT r.id, r.equipment_id, r.record_type, r.performed_at, r.performed_by, r.details, eq.tag, eq.qr_code, eq.location, eq.sector,
+      audit_tech.full_name AS audit_technician_name, audit_tech.photo_data AS audit_technician_photo_data, audit_tech.photo_mime_type AS audit_technician_photo_mime,
+      audit_ass.full_name AS audit_assistant_name, audit_ass.photo_data AS audit_assistant_photo_data, audit_ass.photo_mime_type AS audit_assistant_photo_mime,
       eq.model, eq.manufacturer, eq.serial_number, eq.capacity_label, eq.criticality,
       (CASE WHEN jsonb_typeof(r.details->'checklistAnswers')='array' THEN jsonb_array_length(r.details->'checklistAnswers') > 0
         WHEN jsonb_typeof(r.details->'checklist')='array' THEN jsonb_array_length(r.details->'checklist') > 0
@@ -237,6 +239,9 @@ async function periodRows(companyId, establishmentId, period) {
       (CASE WHEN jsonb_typeof(r.details->'gps')='object' THEN r.details->'gps' <> '{}'::jsonb
         WHEN jsonb_typeof(r.details->'gps')='array' THEN jsonb_array_length(r.details->'gps') > 0 ELSE false END) AS has_gps
       FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
+      LEFT JOIN technicians audit_tech ON audit_tech.id=NULLIF(r.details->>'technician_id','')::bigint AND audit_tech.company_id=r.company_id
+      LEFT JOIN team_compositions audit_tc ON audit_tc.technician_id=audit_tech.id AND audit_tc.team_id=NULLIF(r.details->>'team_id','')::bigint
+      LEFT JOIN assistants audit_ass ON audit_ass.id=audit_tc.assistant_id AND audit_ass.company_id=r.company_id
       WHERE r.company_id=$1 AND r.establishment_id=$2 AND to_char(r.performed_at,'YYYY-MM')=$3 ORDER BY eq.tag, r.performed_at`, [companyId, establishmentId, period]),
     pool.query(`SELECT DISTINCT ag.equipment_id, eq.tag, eq.qr_code, eq.location, eq.sector,
         eq.model, eq.manufacturer, eq.serial_number, eq.capacity_label, eq.criticality
@@ -251,7 +256,20 @@ async function periodRows(companyId, establishmentId, period) {
       WHERE COALESCE(o.establishment_id, eq.establishment_id, u.establishment_id)=$1
         AND to_char(COALESCE(o.scheduled_for,o.request_date),'YYYY-MM')=$2 AND o.status <> 'cancelled'`, [establishmentId, period]),
   ]);
-  return { records: records.rows, expected: expected.rows };
+  const enrichedRecords = records.rows.map((record) => {
+    const { audit_technician_name, audit_technician_photo_data, audit_technician_photo_mime, audit_assistant_name, audit_assistant_photo_data, audit_assistant_photo_mime, ...row } = record;
+    const snapshot = row.details?.executionTeamSnapshot || {};
+    const needsFallback = (!snapshot.technicianPhoto && audit_technician_photo_data) || (!snapshot.assistantPhoto && audit_assistant_photo_data) || (!snapshot.technicianName && audit_technician_name) || (!snapshot.assistantName && audit_assistant_name);
+    if (!row.details || !needsFallback) return row;
+    return { ...row, details: { ...row.details, executionTeamSnapshot: {
+      ...snapshot,
+      technicianName: snapshot.technicianName || audit_technician_name || row.performed_by || null,
+      technicianPhoto: snapshot.technicianPhoto || (audit_technician_photo_data ? `data:${audit_technician_photo_mime || 'image/jpeg'};base64,${audit_technician_photo_data}` : null),
+      assistantName: snapshot.assistantName || audit_assistant_name || null,
+      assistantPhoto: snapshot.assistantPhoto || (audit_assistant_photo_data ? `data:${audit_assistant_photo_mime || 'image/jpeg'};base64,${audit_assistant_photo_data}` : null),
+    } } };
+  });
+  return { records: enrichedRecords, expected: expected.rows };
 }
 
 async function assinafyRequest(method, endpoint, body, headers = {}) {
