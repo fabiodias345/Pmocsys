@@ -12,6 +12,7 @@ const migrations = [
   '074_task_push_notifications',
   '075_unit_location_codes',
   '076_unit_optional_address',
+  '077_app_sync_idempotency',
 ];
 
 async function main() {
