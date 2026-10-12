@@ -34,7 +34,7 @@ function createServer() {
     response.setHeader('x-content-type-options', 'nosniff');
     response.setHeader('x-frame-options', 'DENY');
     response.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
-    if (Number(request.headers['content-length'] || 0) > 10 * 1024 * 1024) { request.resume(); response.writeHead(413, { 'content-type': 'application/json' }); return response.end('{"error":"payload_too_large"}'); }
+    if (Number(request.headers['content-length'] || 0) > 32 * 1024 * 1024) { request.resume(); response.writeHead(413, { 'content-type': 'application/json' }); return response.end('{"error":"payload_too_large"}'); }
     if (request.method === 'POST' && (['/auth/login', '/auth/web-login', '/app/login'].includes(url.pathname) || url.pathname.startsWith('/evidence-upload/'))) {
       const key = request.socket.remoteAddress || 'unknown'; const now = Date.now(); const state = loginAttempts.get(key);
       if (!state || now - state.startedAt >= 60_000) loginAttempts.set(key, { startedAt: now, count: 1 });
