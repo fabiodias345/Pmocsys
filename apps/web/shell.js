@@ -12,12 +12,14 @@
     ['Gest\u00e3o', './pagamentos.html', 'Financeiro'],
     ['Configura\u00e7\u00e3o', './empresas.html', 'Documentos'],
     ['Configura\u00e7\u00e3o', './equipamentos.html', 'Equipamentos'],
+    ['Configura\u00e7\u00e3o', './unidades.html', 'Unidades'],
     ['Configura\u00e7\u00e3o', './equipes.html', 'Equipes'],
     ['Configura\u00e7\u00e3o', './usuarios.html', 'Administrativo', true]
   ];
   const icons = {
     'dashboard.html': '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
     'equipamentos.html': '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h6"/>',
+    'unidades.html': '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 9v2m6-2v2m-6 4v2m6-2v2"/>',
     'ordens-servico-mockup.html': '<path d="M8 4H6a2 2 0 0 0-2 2v14h16V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 11h8M8 15h5"/>',
     'agenda.html': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
     'equipes.html': '<circle cx="9" cy="8" r="3"/><path d="M3 20c.4-3.2 2.4-5 6-5s5.6 1.8 6 5M16 5a3 3 0 0 1 0 6M17 15c2.4.5 3.7 2.1 4 5"/>',

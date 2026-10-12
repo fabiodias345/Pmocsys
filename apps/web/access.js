@@ -3,9 +3,9 @@ try { sessionUser = JSON.parse(localStorage.getItem('pmocsys_user') || 'null'); 
 const role = sessionUser?.role;
 const isGeneralAdmin = role === 'admin' && !sessionUser?.establishment_id && !sessionUser?.establishmentId;
 const allowed = {
-  admin: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'empresas.html', 'equipes.html', 'usuarios.html', 'pagamentos.html', 'relatorios.html', 'pmoc.html'],
-  admin_technical: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html', 'pmoc.html'],
-  admin_financial: ['dashboard.html', 'equipamentos.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html'],
+  admin: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'empresas.html', 'equipes.html', 'usuarios.html', 'pagamentos.html', 'relatorios.html', 'pmoc.html'],
+  admin_technical: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html', 'pmoc.html'],
+  admin_financial: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html'],
 };
 const accessPage = location.pathname.split('/').pop() || 'index.html';
 if (!sessionUser || !allowed[role]?.includes(accessPage)) location.replace('./dashboard.html');

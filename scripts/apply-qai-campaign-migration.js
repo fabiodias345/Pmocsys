@@ -10,6 +10,7 @@ const migrations = [
   '072_room_evaluation_room_qr_code',
   '073_pmoc_partial_signing',
   '074_task_push_notifications',
+  '075_unit_location_codes',
 ];
 
 async function main() {

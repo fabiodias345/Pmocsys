@@ -98,7 +98,7 @@ async function handle(request, response) {
     }
     const user = authUser(request);
     if (!user && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 401, { error: 'unauthorized' }, request);
-    if (user && !technicalAdmin(user) && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 403, { error: 'forbidden' }, request);
+    if (user && !technicalAdmin(user) && (url.pathname === '/clients' || url.pathname === '/units' || url.pathname.startsWith('/units/') || url.pathname === '/establishments' || url.pathname === '/equipment' || url.pathname.startsWith('/equipment/'))) return json(response, 403, { error: 'forbidden' }, request);
     if (url.pathname === '/clients' && ['GET', 'POST'].includes(request.method)) {
       if (request.method === 'GET') {
         const result = await pool.query('SELECT id, name, document, email, phone, active, created_at FROM clients WHERE company_id = $1 ORDER BY id', [user.companyId]);
@@ -118,8 +118,58 @@ async function handle(request, response) {
     if (request.method === 'GET' && url.pathname === '/units') {
       const scope = isGeneralAdmin(user) ? '' : ' AND u.establishment_id = $2';
       const params = isGeneralAdmin(user) ? [user.companyId] : [user.companyId, user.establishmentId];
-      const result = await pool.query(`SELECT u.id, u.name, c.name AS client_name, e.id AS establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM units u JOIN clients c ON c.id = u.client_id LEFT JOIN establishments e ON e.id = u.establishment_id WHERE c.company_id = $1 AND u.active = true${scope} ORDER BY e.code, c.name, u.name`, params);
+      const result = await pool.query(`SELECT u.id, u.name, u.client_id, u.address_line, u.city, u.state, u.location_code, c.name AS client_name, e.id AS establishment_id, e.code AS establishment_code, e.name AS establishment_name FROM units u JOIN clients c ON c.id = u.client_id LEFT JOIN establishments e ON e.id = u.establishment_id WHERE c.company_id = $1 AND u.active = true${scope} ORDER BY e.code, c.name, u.name`, params);
       return json(response, 200, { units: result.rows }, request);
+    }
+    if (request.method === 'POST' && url.pathname === '/units') {
+      const body = await readBody(request);
+      const name = nullable(body.name);
+      const addressLine = nullable(body.addressLine);
+      const city = nullable(body.city);
+      const state = String(body.state || '').trim().toUpperCase();
+      const locationCode = String(body.locationCode || '').trim().toUpperCase();
+      const clientId = Number(body.clientId);
+      if (!name || !addressLine || !city || !/^[A-Z]{2}$/.test(state) || !Number.isInteger(clientId) || !['HU', 'AEHU', 'UCC'].includes(locationCode)) return json(response, 400, { error: 'invalid_unit_data' }, request);
+      const establishmentCode = locationCode === 'UCC' ? 'HU' : locationCode;
+      const [client, establishment] = await Promise.all([
+        pool.query('SELECT id FROM clients WHERE id=$1 AND company_id=$2 AND active=true', [clientId, user.companyId]),
+        pool.query("SELECT id FROM establishments WHERE company_id=$1 AND code=ANY($2::text[]) AND active=true LIMIT 1", [user.companyId, establishmentCode === 'AEHU' ? ['AEHU', 'HE'] : ['HU']]),
+      ]);
+      if (!client.rows[0] || !establishment.rows[0]) return json(response, 404, { error: 'client_or_establishment_not_found' }, request);
+      if (!isGeneralAdmin(user) && establishment.rows[0].id !== user.establishmentId) return json(response, 403, { error: 'forbidden' }, request);
+      const result = await pool.query(`INSERT INTO units(client_id,name,address_line,city,state,establishment_id,location_code)
+        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [clientId, name, addressLine, city, state, establishment.rows[0].id, locationCode]);
+      return json(response, 201, { unit: { id: result.rows[0].id } }, request);
+    }
+    const unitMatch = url.pathname.match(/^\/units\/(\d+)$/);
+    if (request.method === 'PUT' && unitMatch) {
+      const id = Number(unitMatch[1]);
+      const body = await readBody(request);
+      const name = nullable(body.name);
+      const addressLine = nullable(body.addressLine);
+      const city = nullable(body.city);
+      const state = String(body.state || '').trim().toUpperCase();
+      const locationCode = String(body.locationCode || '').trim().toUpperCase();
+      const clientId = Number(body.clientId);
+      if (!name || !addressLine || !city || !/^[A-Z]{2}$/.test(state) || !Number.isInteger(clientId) || !['HU', 'AEHU', 'UCC'].includes(locationCode)) return json(response, 400, { error: 'invalid_unit_data' }, request);
+      const establishmentCode = locationCode === 'UCC' ? 'HU' : locationCode;
+      const [ownedUnit, client, establishment] = await Promise.all([
+        pool.query('SELECT u.id FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=$1 AND c.company_id=$4 AND ($2 OR u.establishment_id=$3)', [id, isGeneralAdmin(user), user.establishmentId, user.companyId]),
+        pool.query('SELECT id FROM clients WHERE id=$1 AND company_id=$2 AND active=true', [clientId, user.companyId]),
+        pool.query("SELECT id FROM establishments WHERE company_id=$1 AND code=ANY($2::text[]) AND active=true LIMIT 1", [user.companyId, establishmentCode === 'AEHU' ? ['AEHU', 'HE'] : ['HU']]),
+      ]);
+      if (!ownedUnit.rows[0] || !client.rows[0] || !establishment.rows[0]) return json(response, 404, { error: 'unit_client_or_establishment_not_found' }, request);
+      if (!isGeneralAdmin(user) && establishment.rows[0].id !== user.establishmentId) return json(response, 403, { error: 'forbidden' }, request);
+      const db = await pool.connect();
+      try {
+        await db.query('BEGIN');
+        await db.query(`UPDATE units SET client_id=$1,name=$2,address_line=$3,city=$4,state=$5,establishment_id=$6,location_code=$7 WHERE id=$8`,
+          [clientId, name, addressLine, city, state, establishment.rows[0].id, locationCode, id]);
+        await db.query('UPDATE equipment SET establishment_id=$1 WHERE unit_id=$2', [establishment.rows[0].id, id]);
+        await db.query('COMMIT');
+      } catch (error) { await db.query('ROLLBACK'); throw error; }
+      finally { db.release(); }
+      return json(response, 200, { updated: true }, request);
     }
     if (request.method === 'GET' && url.pathname === '/equipment') {
       const filters = ['c.company_id = $1'];
@@ -129,7 +179,7 @@ async function handle(request, response) {
       if (!isGeneralAdmin(user)) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(user.establishmentId); }
       if (isGeneralAdmin(user) && establishmentId) { filters.push(`COALESCE(e.establishment_id, u.establishment_id) = $${params.length + 1}`); params.push(Number(establishmentId)); }
       if (sector) { filters.push(`e.sector = $${params.length + 1}`); params.push(sector); }
-      const result = await pool.query(`SELECT e.id, e.unit_id, e.tag AS fuel, e.qr_code, e.location, e.model, e.manufacturer, e.serial_number, e.capacity_label, e.criticality, e.sector, u.name AS unit_name, COALESCE(e.establishment_id, u.establishment_id) AS establishment_id, est.code AS establishment_code, est.name AS establishment_name FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(e.establishment_id, u.establishment_id) WHERE ${filters.join(' AND ')} ORDER BY CASE WHEN e.tag IS NULL THEN 1 ELSE 0 END, lower(e.tag), e.tag, e.serial_number`, params);
+      const result = await pool.query(`SELECT e.id, e.unit_id, e.tag AS fuel, e.qr_code, e.location, e.model, e.manufacturer, e.serial_number, e.capacity_label, e.criticality, e.sector, u.name AS unit_name, u.location_code AS unit_location_code, COALESCE(e.establishment_id, u.establishment_id) AS establishment_id, est.code AS establishment_code, est.name AS establishment_name FROM equipment e JOIN units u ON u.id = e.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(e.establishment_id, u.establishment_id) WHERE ${filters.join(' AND ')} ORDER BY CASE WHEN e.tag IS NULL THEN 1 ELSE 0 END, lower(e.tag), e.tag, e.serial_number`, params);
       return json(response, 200, { equipment: result.rows }, request);
     }
     if (request.method === 'POST' && url.pathname === '/equipment') {

@@ -16,6 +16,7 @@ const form = document.querySelector('#equipment-form');
 const modalTitle = document.querySelector('#equipment-modal-title');
 const formMessage = document.querySelector('#equipment-form-message');
 const saveButton = document.querySelector('#save-equipment');
+let modalSnapshot = '';
 
 if (!token || !user) window.location.replace('./');
 else {
@@ -91,17 +92,18 @@ function renderPagination(totalPages) {
 }
 
 function renderRow(item) {
-  const establishment = item.establishment_code ? establishmentLabel(item.establishment_code) : 'N\u00e3o informado';
+  const establishment = item.unit_location_code || (item.establishment_code ? establishmentLabel(item.establishment_code) : 'N\u00e3o informado');
   return `<tr><td data-label="FUEL"><strong>${escapeHtml(item.fuel || '')}</strong></td><td data-label="QR Code">${escapeHtml(item.qr_code || '')}</td><td data-label="Equipamento">${escapeHtml(item.model || 'N\u00e3o informado')}</td><td data-label="Marca / modelo"><b>${escapeHtml(item.manufacturer || 'Marca n\u00e3o informada')}</b></td><td data-label="N\u00ba de s\u00e9rie">${escapeHtml(item.serial_number || '')}</td><td data-label="Capacidade">${escapeHtml(item.capacity_label || '')}</td><td data-label="Estabelecimento">${escapeHtml(establishment)}</td><td data-label="Local">${escapeHtml(item.location || 'Local n\u00e3o informado')}</td><td data-label="Setor">${escapeHtml(item.sector || 'Setor n\u00e3o informado')}</td><td data-label="Criticidade"><span class="badge ${criticalityClass(item.criticality)}">${escapeHtml(item.criticality || 'N\u00e3o informada')}</span></td><td data-label="A\u00e7\u00f5es"><button class="row-action" type="button" data-action="view" data-id="${item.id}">Ver</button><button class="row-action" type="button" data-action="edit" data-id="${item.id}">Editar</button></td></tr>`;
 }
 
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]); }
 function establishmentLabel(code) { return String(code || '').toUpperCase() === 'HE' ? 'AEHU' : String(code || '').toUpperCase() === 'HU' ? 'HU' : code; }
 function criticalityClass(value) { const level = String(value || '').toLocaleLowerCase('pt-BR'); return level === 'alta' ? 'high' : level === 'media' || level === 'média' ? 'medium' : 'low'; }
-function fillUnits(selectedId) { const select = form.elements.unitId; select.innerHTML = units.map((unit) => `<option value="${unit.id}">${escapeHtml(establishmentLabel(unit.establishment_code))} — ${escapeHtml(unit.client_name)} - ${escapeHtml(unit.name)}</option>`).join(''); if (selectedId) select.value = String(selectedId); }
+function fillUnits(selectedId) { const select = form.elements.unitId; select.innerHTML = units.map((unit) => `<option value="${unit.id}">${escapeHtml(unit.location_code || establishmentLabel(unit.establishment_code))} - ${escapeHtml(unit.name)}</option>`).join(''); if (selectedId) select.value = String(selectedId); }
 function setViewMode(viewMode) { [...form.querySelectorAll('input, select')].forEach((field) => { if (field.name !== 'id') { field.readOnly = viewMode; field.disabled = viewMode && field.tagName === 'SELECT'; } }); saveButton.hidden = viewMode; }
-function openModal(mode, item = null) { form.reset(); formMessage.textContent = ''; fillUnits(item?.unit_id || units[0]?.id); form.elements.id.value = item?.id || ''; form.elements.fuel.value = item?.fuel || ''; form.elements.qrCode.value = item?.qr_code || ''; form.elements.model.value = item?.model || ''; form.elements.manufacturer.value = item?.manufacturer || ''; form.elements.serialNumber.value = item?.serial_number || ''; form.elements.capacityLabel.value = item?.capacity_label || ''; form.elements.location.value = item?.location || ''; form.elements.criticality.value = item?.criticality || ''; form.elements.sector.value = item?.sector || ''; const viewMode = mode === 'view'; modalTitle.textContent = viewMode ? 'Dados do equipamento' : item ? 'Editar equipamento' : 'Novo equipamento'; setViewMode(viewMode); modal.hidden = false; }
-function closeModal() { modal.hidden = true; }
+function formState() { return JSON.stringify([...new FormData(form).entries()]); }
+function openModal(mode, item = null) { form.reset(); formMessage.textContent = ''; fillUnits(item?.unit_id || units[0]?.id); form.elements.id.value = item?.id || ''; form.elements.fuel.value = item?.fuel || ''; form.elements.qrCode.value = item?.qr_code || ''; form.elements.model.value = item?.model || ''; form.elements.manufacturer.value = item?.manufacturer || ''; form.elements.serialNumber.value = item?.serial_number || ''; form.elements.capacityLabel.value = item?.capacity_label || ''; form.elements.location.value = item?.location || ''; form.elements.criticality.value = item?.criticality || ''; form.elements.sector.value = item?.sector || ''; const viewMode = mode === 'view'; modalTitle.textContent = viewMode ? 'Dados do equipamento' : item ? 'Editar equipamento' : 'Novo equipamento'; setViewMode(viewMode); modal.dataset.viewMode = String(viewMode); modalSnapshot = formState(); modal.hidden = false; }
+function closeModal(force = false) { if (!force && modal.dataset.viewMode !== 'true' && formState() !== modalSnapshot && !window.confirm('Descartar as alterações deste equipamento?')) return; modal.hidden = true; }
 
 search.addEventListener('input', () => { page = 1; render(); });
 establishmentFilter.addEventListener('change', () => { page = 1; sectorFilter.value = ''; loadEquipment(); });
@@ -113,6 +115,6 @@ document.querySelector('#page-buttons').addEventListener('click', (event) => { c
 document.querySelector('#new-equipment').addEventListener('click', () => { if (!units.length) return; openModal('new'); });
 document.querySelector('#close-equipment-modal').addEventListener('click', closeModal);
 document.querySelector('#cancel-equipment').addEventListener('click', closeModal);
-modal.addEventListener('click', (event) => { if (event.target === modal) closeModal(); });
+modal.addEventListener('click', (event) => { if (event.target === modal) event.preventDefault(); });
 list.addEventListener('click', (event) => { const button = event.target.closest('[data-action]'); if (!button) return; const item = equipment.find((entry) => String(entry.id) === String(button.dataset.id)); if (item) openModal(button.dataset.action, item); });
-form.addEventListener('submit', async (event) => { event.preventDefault(); const id = form.elements.id.value; const payload = Object.fromEntries(new FormData(form).entries()); try { saveButton.disabled = true; formMessage.textContent = ''; await request(id ? `/equipment/${id}` : '/equipment', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) }); closeModal(); await loadEquipment(); } catch (error) { formMessage.textContent = error.message === 'duplicate_equipment_identifier' ? 'FUEL ou QR Code já está em uso.' : error.message; } finally { saveButton.disabled = false; } });
+form.addEventListener('submit', async (event) => { event.preventDefault(); const id = form.elements.id.value; const payload = Object.fromEntries(new FormData(form).entries()); try { saveButton.disabled = true; formMessage.textContent = ''; await request(id ? `/equipment/${id}` : '/equipment', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) }); modalSnapshot = formState(); closeModal(true); await loadEquipment(); } catch (error) { formMessage.textContent = error.message === 'duplicate_equipment_identifier' ? 'FUEL ou QR Code já está em uso.' : error.message; } finally { saveButton.disabled = false; } });
