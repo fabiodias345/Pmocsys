@@ -128,6 +128,8 @@ async function queryReport(user, url, { teamId = null } = {}) {
       AND NOT EXISTS (SELECT 1 FROM pmoc_records p WHERE p.source_type = 'app' AND p.source_id = ag.id)
   )
   SELECT x.*, e.code AS establishment_code,
+    audit_tech.full_name AS audit_technician_name, audit_tech.photo_data AS audit_technician_photo_data, audit_tech.photo_mime_type AS audit_technician_photo_mime,
+    audit_ass.full_name AS audit_assistant_name, audit_ass.photo_data AS audit_assistant_photo_data, audit_ass.photo_mime_type AS audit_assistant_photo_mime,
     COALESCE(t.name, x.team_name) AS resolved_team_name, u.name AS unit_name,
     (CASE WHEN jsonb_typeof(x.details->'checklistAnswers')='array' THEN jsonb_array_length(x.details->'checklistAnswers') > 0
       WHEN jsonb_typeof(x.details->'checklist')='array' THEN jsonb_array_length(x.details->'checklist') > 0
@@ -141,6 +143,9 @@ async function queryReport(user, url, { teamId = null } = {}) {
     COALESCE(x.details->>'notes', '') AS notes
   FROM x LEFT JOIN establishments e ON e.id=x.establishment_id LEFT JOIN teams t ON t.id=x.team_id
     LEFT JOIN equipment eq ON eq.id=x.equipment_id LEFT JOIN units u ON u.id=eq.unit_id
+  LEFT JOIN technicians audit_tech ON audit_tech.id=x.technician_id AND audit_tech.company_id=x.company_id
+  LEFT JOIN team_compositions audit_tc ON audit_tc.technician_id=audit_tech.id AND audit_tc.team_id=x.team_id
+  LEFT JOIN assistants audit_ass ON audit_ass.id=audit_tc.assistant_id AND audit_ass.company_id=x.company_id
   WHERE ${f.where} ORDER BY x.performed_at DESC, x.equipment_id NULLS LAST`, f.params);
   const serviceTypes = [...new Set(result.rows.map((row) => row.service_type).filter(Boolean))];
   const fields = serviceTypes.length
@@ -169,12 +174,21 @@ async function queryReport(user, url, { teamId = null } = {}) {
   const filesBySession = new Map();
   evidenceFiles.rows.forEach((file) => filesBySession.set(file.session_id, [...(filesBySession.get(file.session_id) || []), file]));
   const enriched = result.rows.map((row) => {
+    const { audit_technician_name, audit_technician_photo_data, audit_technician_photo_mime, audit_assistant_name, audit_assistant_photo_data, audit_assistant_photo_mime, ...reportRow } = row;
     let details = row.details ? { ...row.details, checklistAnswers: enrichChecklistAnswers(row.details.checklistAnswers, fieldMap) } : row.details;
+    if (details && !details.executionTeamSnapshot && (audit_technician_photo_data || audit_assistant_photo_data || audit_technician_name || audit_assistant_name)) {
+      details.executionTeamSnapshot = {
+        technicianName: audit_technician_name || row.technician_name || row.performed_by || null,
+        technicianPhoto: audit_technician_photo_data ? `data:${audit_technician_photo_mime || 'image/jpeg'};base64,${audit_technician_photo_data}` : null,
+        assistantName: audit_assistant_name || null,
+        assistantPhoto: audit_assistant_photo_data ? `data:${audit_assistant_photo_mime || 'image/jpeg'};base64,${audit_assistant_photo_data}` : null,
+      };
+    }
     if (row.service_type === 'air_quality') {
       details = mergeAirQualityLabLinks(details, linksByRecord.get(`${row.source_id}:${row.equipment_id}`) || []);
     }
     const robotEvidence = row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null;
-    return { ...row, details, robotEvidence, temperature_summary: temperatureSummary(details) };
+    return { ...reportRow, details, robotEvidence, temperature_summary: temperatureSummary(details) };
   });
   return { filters: f, rows: consolidatePreventiveRows(enriched) };
 }
