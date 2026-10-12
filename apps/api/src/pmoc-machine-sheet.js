@@ -69,15 +69,15 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
 
     const snapshot = currentEntry?.snapshot || null;
     const drawPerson = (label, name, photo, x) => {
-      doc.roundedRect(x, 174, 254, 55, 4).fill('#f5f8f6');
-      image(photo, x + 6, 180, 42, 42);
-      text(label, x + 54, 181, 194, 10, 7, '#60766b', true);
-      text(name || 'N\u00e3o informado', x + 54, 194, 194, 30, 9, '#19382d', true);
-      if (!photo) text('Foto n\u00e3o cadastrada', x + 54, 214, 194, 10, 7, '#60766b');
+      doc.roundedRect(x, 174, 254, 46, 4).fill('#f5f8f6');
+      image(photo, x + 6, 180, 34, 34);
+      text(label, x + 45, 181, 201, 10, 7, '#60766b', true);
+      text(name || 'N\u00e3o informado', x + 45, 194, 201, 22, 8, '#19382d', true);
+      if (!photo) text('Foto n\u00e3o cadastrada', x + 45, 209, 201, 9, 7, '#60766b');
     };
     drawPerson('T\u00c9CNICO', snapshot?.technicianName || currentEntry?.details.technician_name || currentEntry?.record.performed_by, snapshot?.technicianPhoto, left);
     drawPerson('AUXILIAR', snapshot?.assistantName, snapshot?.assistantPhoto, left + 261);
-    y = 239;
+    y = 229;
   };
   const pageBreak = () => {
     doc.addPage({ margin: 0 });
@@ -85,10 +85,10 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
   };
   const ensure = (height) => { if (y + height > bottom) pageBreak(); };
   const heading = (value) => {
-    ensure(19);
-    text(value, left, y, width, 13, 10, '#145f4b', true);
-    doc.moveTo(left, y + 15).lineTo(left + width, y + 15).lineWidth(0.6).strokeColor('#d7e5de').stroke();
-    y += 19;
+    ensure(15);
+    text(value, left, y, width, 11, 9, '#145f4b', true);
+    doc.moveTo(left, y + 12).lineTo(left + width, y + 12).lineWidth(0.6).strokeColor('#d7e5de').stroke();
+    y += 15;
   };
 
   currentEntry = records[0] || null;
@@ -96,7 +96,7 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
   if (!records.length) text('Nenhum servi\u00e7o registrado para esta m\u00e1quina na compet\u00eancia.', left, y, width, 30, 9);
   for (const entry of records) {
     currentEntry = entry;
-    if (y < 239) y = 239;
+    if (y < 229) y = 229;
     const { record, details, responsible, gps, answers, photos, ppe } = entry;
     ensure(92);
     cell('Data e hora de in\u00edcio', dateTime(details.startedAt || record.performed_at), left, y, 254);
@@ -121,7 +121,7 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
     for (let index = 0; index < answers.length; index += 1) {
       const answer = answers[index];
       doc.font('PmocSans').fontSize(8);
-      const height = Math.max(14, doc.heightOfString(answer.item, { width: 305 }) + 4, doc.heightOfString(answer.response, { width: 180 }) + 4);
+      const height = Math.max(13, doc.heightOfString(answer.item, { width: 305 }) + 3, doc.heightOfString(answer.response, { width: 180 }) + 3);
       ensure(height);
       doc.rect(left, y, width, height).lineWidth(0.4).fillAndStroke(index % 2 ? '#f5f8f6' : '#fff', '#d7e5de');
       text(answer.item, left + 4, y + 2, 305, height - 3, 8);
@@ -140,22 +140,21 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
     heading('Fotos');
     if (!photos.length) { ensure(16); text('Nenhuma foto gravada.', left, y, width, 16, 8); y += 16; }
     photos.forEach((photo, index) => {
-      ensure(130);
+      ensure(96);
       const x = left + (index % 2) * 261;
       if (index % 2 === 0) y += 1;
-      doc.roundedRect(x, y, 254, 112, 4).lineWidth(0.6).strokeColor('#d7e5de').stroke();
-      image(photo, x + 4, y + 4, 246, 104);
-      text(`Foto ${index + 1}${photo?.kind ? ` \u00b7 ${photo.kind}` : ''}`, x, y + 114, 254, 13, 8, '#60766b');
-      if (index % 2 === 1 || index === photos.length - 1) y += 130;
+      doc.roundedRect(x, y, 254, 80, 4).lineWidth(0.6).strokeColor('#d7e5de').stroke();
+      image(photo, x + 4, y + 4, 246, 72);
+      text(`Foto ${index + 1}${photo?.kind ? ` \u00b7 ${photo.kind}` : ''}`, x, y + 81, 254, 11, 7, '#60766b');
+      if (index % 2 === 1 || index === photos.length - 1) y += 96;
     });
 
+    ensure(88);
     heading('Assinatura do encarregado');
-    ensure(78);
-    image(details.signature, left, y, 220, 42);
-    y += 46;
-    text('Encarregado respons\u00e1vel', left, y, width, 12, 9, '#145f4b', true); y += 14;
-    text(`Nome: ${responsible.name || '-'}   Chapa: ${responsible.badge || '-'}`, left, y, width, 14, 8);
-    y += 20;
+    image(details.signature, left, y, 140, 28);
+    y += 30;
+    text(`Encarregado respons\u00e1vel: ${responsible.name || '-'}   Chapa: ${responsible.badge || '-'}`, left, y, width, 12, 8, '#145f4b');
+    y += 15;
   }
 }
 
