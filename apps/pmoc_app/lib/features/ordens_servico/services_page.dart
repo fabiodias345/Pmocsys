@@ -568,7 +568,7 @@ class _ServicesPageState extends State<ServicesPage>
     if (orders.isEmpty) {
       return [
         Card(
-          child: const Padding(
+          child: Padding(
             padding: EdgeInsets.all(20),
             child: Column(
               children: [
