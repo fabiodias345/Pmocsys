@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason, robotEvidenceValidationReason } = require('./robot-evidence');
 const { routeUnassignedOperationalOrders } = require('./service-order-routing');
 const { closeCampaignIfReady } = require('./room-evaluations');
+const taskPush = require('./task-push');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
@@ -703,6 +704,19 @@ async function handleAppRoutes(request, response, user, url) {
 
     // Todas as outras rotas exigem autenticação
     if (!user) return json(response, 401, { error: 'unauthorized' }, request);
+    if (request.method === 'POST' && url.pathname === '/app/push-installations') {
+      const result = await taskPush.registerInstallation(user, await readBody(request));
+      return json(response, result.status, result.body, request);
+    }
+    if (request.method === 'DELETE' && url.pathname === '/app/push-installations') {
+      const result = await taskPush.removeInstallation(user, await readBody(request));
+      return json(response, result.status, result.body, request);
+    }
+    const taskNotice = url.pathname.match(/^\/app\/task-notifications\/(\d+)$/);
+    if (request.method === 'GET' && taskNotice) {
+      const result = await taskPush.getNotification(user, Number(taskNotice[1]));
+      return json(response, result.status, result.body, request);
+    }
     if (request.method === 'POST' && url.pathname === '/app/robot-evidence/session') {
       const body = await readBody(request);
       return createSession(request, response, user, body);

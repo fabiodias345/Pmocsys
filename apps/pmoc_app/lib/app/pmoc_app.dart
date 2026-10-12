@@ -5,11 +5,13 @@ import '../features/checklist/checklist_types_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
+import '../features/ordens_servico/task_notice_page.dart';
 import '../features/maquinas/machines_page.dart';
 import '../features/avaliacoes/room_evaluations_page.dart';
 import '../services/api_client.dart';
 import '../services/biometric_auth_service.dart';
 import '../services/session_storage.dart';
+import '../services/task_push_service.dart';
 import '../shared/widgets/feature_placeholder_page.dart';
 import 'pmoc_theme.dart';
 
@@ -27,6 +29,7 @@ class PmocApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scaffoldMessengerKey: TaskPushService.instance.messengerKey,
       debugShowCheckedModeBanner: false,
       title: 'PMOC',
       theme: PmocTheme.light,
@@ -55,7 +58,44 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
+    TaskPushService.instance.openedBatch.addListener(_openPendingNotice);
     _restore();
+  }
+
+  @override
+  void dispose() {
+    TaskPushService.instance.openedBatch.removeListener(_openPendingNotice);
+    super.dispose();
+  }
+
+  void _activateSession(ApiSession session) {
+    TaskPushService.instance.activate(_api, session);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingNotice());
+  }
+
+  void _openPendingNotice() {
+    final batchId = TaskPushService.instance.openedBatch.value;
+    final session = _session;
+    if (!mounted || !widget.remoteAuth || batchId == null || session == null) return;
+    TaskPushService.instance.openedBatch.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _session == null) return;
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => TaskNoticePage(api: _api, session: session, batchId: batchId,
+          onSessionExpired: () => _expireNoticeSession(batchId)),
+      ));
+    });
+  }
+
+  Future<void> _expireNoticeSession(int batchId) async {
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    setState(() {
+      _session = null;
+      _pendingBiometricSession = null;
+    });
+    await _storage.clear();
+    TaskPushService.instance.openedBatch.value = batchId;
   }
 
   Future<void> _restore() async {
@@ -87,6 +127,7 @@ class _AuthGateState extends State<AuthGate> {
           _session = session;
           _restoring = false;
         });
+        _activateSession(session);
         return;
       }
     }
@@ -113,6 +154,7 @@ class _AuthGateState extends State<AuthGate> {
         return 'Não foi possível salvar o acesso seguro neste aparelho.';
       }
       if (mounted) setState(() => _session = session);
+      if (mounted) _activateSession(session);
       return null;
     } on ApiException catch (error) {
       return error.message;
@@ -139,6 +181,7 @@ class _AuthGateState extends State<AuthGate> {
         _pendingBiometricSession = null;
         _session = session;
       });
+      _activateSession(session);
     }
     return null;
   }
@@ -153,6 +196,7 @@ class _AuthGateState extends State<AuthGate> {
         _pendingBiometricSession = null;
         _session = session;
       });
+      _activateSession(session);
     }
     return null;
   }

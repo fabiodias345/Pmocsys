@@ -18,6 +18,7 @@ const { fullAdmin, technicalAdmin } = require('./access');
 const { uploadFiles, serveFile } = require('./robot-evidence');
 const { labLink } = require('./air-quality-lab');
 const { handlePmocClosing, createMonthlyDossier, previousPeriod } = require('./pmoc-closing');
+const { dispatchTaskPush } = require('./task-push');
 const loginAttempts = new Map();
 
 const ALLOWED_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:5173', 'http://127.0.0.1:5173'];
@@ -77,5 +78,7 @@ if (require.main === module) {
   const port = Number(process.env.PORT || 3003);
   createServer().listen(port, () => { console.log(`pmocsys-api listening on ${port}`); automaticMonthlyClosing().catch((error) => console.error('PMOC_MONTHLY_CLOSE_BOOT_ERROR', error.message)); });
   setInterval(() => automaticMonthlyClosing().catch((error) => console.error('PMOC_MONTHLY_CLOSE_TIMER_ERROR', error.message)), 60 * 60 * 1000).unref();
+  dispatchTaskPush().catch((error) => console.error('TASK_PUSH_BOOT_ERROR', error.message));
+  setInterval(() => dispatchTaskPush().catch((error) => console.error('TASK_PUSH_TIMER_ERROR', error.message)), 15 * 1000).unref();
 }
 module.exports = { createServer };

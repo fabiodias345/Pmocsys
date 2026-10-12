@@ -437,6 +437,31 @@ class ApiClient {
     return DayRoute.fromJson(payload);
   }
 
+  Future<void> registerPushInstallation({required String token, required String fid}) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/push-installations'),
+      headers: _headers(token, json: true),
+      body: jsonEncode({'fid': fid}),
+    ).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) throw ApiException(_messageFor(_decode(response)));
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTaskNotification({
+    required String token,
+    required int batchId,
+  }) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/task-notifications/$batchId'),
+      headers: _headers(token),
+    ).timeout(const Duration(seconds: 12));
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return (payload['tasks'] as List? ?? const [])
+        .whereType<Map>()
+        .map((task) => Map<String, dynamic>.from(task))
+        .toList();
+  }
+
   /// Lista os equipamentos autorizados para a sessão atual.
   Future<List<EquipmentRecord>> fetchEquipment({required String token}) async {
     final response = await http.get(

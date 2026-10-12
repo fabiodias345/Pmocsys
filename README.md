@@ -112,3 +112,16 @@ PRD — deve estar em português do Brasil com acentuação correta e codificaç
 ## Dados locais de demonstração
 
 Veja [dados fictícios de teste local](docs/dados-demo-local.md), incluindo o seed idempotente das dez O.S. de demonstração.
+
+## Notificações do APK
+
+Cadastre o aplicativo Android `com.example.pmoc_app` no Firebase e coloque o arquivo
+`google-services.json` em `apps/pmoc_app/android/app/`. No `.env` do servidor, defina
+`FIREBASE_SERVICE_ACCOUNT_JSON_B64` com o JSON da conta de serviço codificado em Base64.
+O Compose aplica a migração `074_task_push_notifications` antes de iniciar a API.
+
+Para gerar um APK que receba notificações, compile `apps/pmoc_app` com as opções públicas
+do aplicativo Firebase: `flutter build apk --release --dart-define=PMOC_FIREBASE_PROJECT_ID=...`
+`--dart-define=PMOC_FIREBASE_APP_ID=... --dart-define=PMOC_FIREBASE_API_KEY=...`
+`--dart-define=PMOC_FIREBASE_SENDER_ID=...`. Sem essas opções, o APK continua funcional,
+mas o push fica desativado.
