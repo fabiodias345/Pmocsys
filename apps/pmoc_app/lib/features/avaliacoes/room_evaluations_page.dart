@@ -14,10 +14,12 @@ class RoomEvaluationsPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.session,
+    this.showAllOpenTasks = false,
   });
 
   final ApiClient api;
   final ApiSession session;
+  final bool showAllOpenTasks;
 
   @override
   State<RoomEvaluationsPage> createState() => _RoomEvaluationsPageState();
@@ -86,9 +88,10 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
     _loadingRoute = true;
     try {
       try {
+        final cacheKey = widget.showAllOpenTasks ? 'open_tasks' : _todayKey();
         final cached = await OfflineStore.instance.loadRoute(
           widget.session,
-          _todayKey(),
+          cacheKey,
         );
         if (mounted && cached != null && _route == null) {
           setState(() {
@@ -98,11 +101,17 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
         }
       } catch (_) {}
       try {
-        final route = await widget.api.fetchRoute(
-          date: _todayKey(),
-          token: widget.session.token,
+        final route = widget.showAllOpenTasks
+            ? await widget.api.fetchOpenTasks(token: widget.session.token)
+            : await widget.api.fetchRoute(
+                date: _todayKey(),
+                token: widget.session.token,
+              );
+        await OfflineStore.instance.saveRoute(
+          widget.session,
+          route,
+          cacheKey: widget.showAllOpenTasks ? 'open_tasks' : null,
         );
-        await OfflineStore.instance.saveRoute(widget.session, route);
         if (mounted) {
           setState(() {
             _route = route;
@@ -128,16 +137,23 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
       );
       if (!mounted || scannedQr == null) return;
       RoomEvaluationTask? matchingTask;
-      for (final item in _route?.roomEvaluations ?? const <RoomEvaluationTask>[]) {
+      for (final item
+          in _route?.roomEvaluations ?? const <RoomEvaluationTask>[]) {
         final code = item.roomQrCode?.trim();
-        if (code != null && code.isNotEmpty && _normalizeQr(code) == _normalizeQr(scannedQr)) {
+        if (code != null &&
+            code.isNotEmpty &&
+            _normalizeQr(code) == _normalizeQr(scannedQr)) {
           matchingTask = item;
           break;
         }
       }
       if (matchingTask == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Esta sala não está atribuída à equipe na rota de hoje.')),
+          const SnackBar(
+            content: Text(
+              'Esta sala não está atribuída à equipe na rota de hoje.',
+            ),
+          ),
         );
         return;
       }

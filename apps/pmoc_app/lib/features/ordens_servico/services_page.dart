@@ -36,15 +36,16 @@ bool _matchesServiceFilter(RouteOrder order, String? filter) {
     return order.checklistType == 'pressure' || order.serviceType == 'pressure';
   }
   if (filter == 'corrective') {
-    return order.serviceType == 'corrective' && order.checklistType != 'pressure';
+    return order.serviceType == 'corrective' &&
+        order.checklistType != 'pressure';
   }
   return order.serviceType == filter;
 }
 
 String _orderServiceLabel(RouteOrder order) =>
     order.checklistType == 'pressure' || order.serviceType == 'pressure'
-        ? 'Aferição de pressão'
-        : serviceTypeLabel(order.serviceType);
+    ? 'Aferição de pressão'
+    : serviceTypeLabel(order.serviceType);
 
 class ServiceRecord {
   const ServiceRecord({
@@ -375,7 +376,10 @@ class _ServicesPageState extends State<ServicesPage>
     }
     try {
       try {
-        final cached = await offline.loadRoute(widget.session, todayKey());
+        final cacheKey = widget.serviceTypeFilter == null
+            ? todayKey()
+            : 'open_tasks:${widget.serviceTypeFilter}';
+        final cached = await offline.loadRoute(widget.session, cacheKey);
         await _refreshOutboxSummary();
         if (mounted && cached != null && _route == null) {
           setState(() {
@@ -388,11 +392,22 @@ class _ServicesPageState extends State<ServicesPage>
       } catch (_) {
         // Ainda tenta a API se o armazenamento local estiver indisponível.
       }
-      final route = await widget.api.fetchRoute(
-        date: todayKey(),
-        token: widget.session.token,
+      final route = widget.serviceTypeFilter == null
+          ? await widget.api.fetchRoute(
+              date: todayKey(),
+              token: widget.session.token,
+            )
+          : await widget.api.fetchOpenTasks(
+              token: widget.session.token,
+              serviceType: widget.serviceTypeFilter,
+            );
+      await offline.saveRoute(
+        widget.session,
+        route,
+        cacheKey: widget.serviceTypeFilter == null
+            ? null
+            : 'open_tasks:${widget.serviceTypeFilter}',
       );
-      await offline.saveRoute(widget.session, route);
       if (!mounted) return;
       setState(() {
         _route = route;
@@ -520,7 +535,9 @@ class _ServicesPageState extends State<ServicesPage>
           ],
           Text(
             widget.serviceTypeFilter == 'filter_cleaning'
-                ? 'Limpezas de filtros — hoje'
+                ? 'Limpezas de filtros'
+                : widget.serviceTypeFilter != null
+                ? 'Tarefas abertas — ${serviceTypeLabel(widget.serviceTypeFilter!)}'
                 : (_demo ? 'Ordens programadas' : 'Rota de hoje'),
             style: Theme.of(
               context,
@@ -534,15 +551,20 @@ class _ServicesPageState extends State<ServicesPage>
   }
 
   List<Widget> _realOrders(BuildContext context) {
-    final orders = sortRouteOrders(
-      (_route?.orders ?? const <RouteOrder>[])
-          .where(
-            (order) =>
-                widget.serviceTypeFilter == null ||
-                _matchesServiceFilter(order, widget.serviceTypeFilter),
-          )
-          .toList(),
-    );
+    final filteredOrders = (_route?.orders ?? const <RouteOrder>[])
+        .where(
+          (order) =>
+              widget.serviceTypeFilter == null ||
+              _matchesServiceFilter(order, widget.serviceTypeFilter),
+        )
+        .toList();
+    final orders =
+        widget.serviceTypeFilter == null
+              ? sortRouteOrders(filteredOrders)
+              : filteredOrders
+          ..sort(
+            (a, b) => (a.scheduledFor ?? '').compareTo(b.scheduledFor ?? ''),
+          );
     if (orders.isEmpty) {
       return [
         Card(
@@ -553,7 +575,9 @@ class _ServicesPageState extends State<ServicesPage>
                 Icon(Icons.event_available_outlined, size: 40),
                 SizedBox(height: 10),
                 Text(
-                  'Nenhum serviço programado para hoje.',
+                  widget.serviceTypeFilter == null
+                      ? 'Nenhum serviço programado para hoje.'
+                      : 'Nenhuma tarefa aberta deste tipo.',
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -565,7 +589,13 @@ class _ServicesPageState extends State<ServicesPage>
     final result = <Widget>[];
     String? previousGroup;
     for (final order in orders) {
-      final group = routeGroupLabel(order);
+      final date = order.scheduledFor ?? '';
+      final parsedDate = DateTime.tryParse(date);
+      final group = widget.serviceTypeFilter == null
+          ? routeGroupLabel(order)
+          : parsedDate == null
+          ? 'Data não informada'
+          : '${parsedDate.day.toString().padLeft(2, '0')}/${parsedDate.month.toString().padLeft(2, '0')}/${parsedDate.year}';
       if (group != previousGroup) {
         result.add(
           Padding(
@@ -602,7 +632,9 @@ class _ServicesPageState extends State<ServicesPage>
                           api: widget.api,
                           session: widget.session,
                           order: order,
-                          checklist: _route?.checklistFor(order.checklistType ?? order.serviceType),
+                          checklist: _route?.checklistFor(
+                            order.checklistType ?? order.serviceType,
+                          ),
                         ),
                       ),
                     );
@@ -656,7 +688,9 @@ class _ServicesPageState extends State<ServicesPage>
       MaterialPageRoute<void>(
         builder: (_) => ChecklistPage(
           service: _toDemoRecord(order),
-          checklist: _route?.checklistFor(order.checklistType ?? order.serviceType),
+          checklist: _route?.checklistFor(
+            order.checklistType ?? order.serviceType,
+          ),
           submission: ChecklistSubmission(
             api: widget.api,
             session: widget.session,

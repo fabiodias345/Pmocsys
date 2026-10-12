@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
+import '../../services/offline_store.dart';
+import '../../services/task_push_service.dart';
 import '../ordens_servico/services_page.dart';
 import '../avaliacoes/room_evaluations_page.dart';
 import 'checklist_page.dart';
@@ -102,7 +104,7 @@ String? checklistRouteFilter(String label) => switch (label) {
   _ => null,
 };
 
-class ChecklistTypesPage extends StatelessWidget {
+class ChecklistTypesPage extends StatefulWidget {
   const ChecklistTypesPage({
     super.key,
     required this.api,
@@ -112,10 +114,129 @@ class ChecklistTypesPage extends StatelessWidget {
   final ApiClient api;
   final ApiSession session;
 
+  @override
+  State<ChecklistTypesPage> createState() => _ChecklistTypesPageState();
+}
+
+class _ChecklistTypesPageState extends State<ChecklistTypesPage>
+    with WidgetsBindingObserver {
+  DayRoute? _openTasks;
+  bool _stale = false;
+  bool _loading = true;
+  String? _loadError;
+
+  ApiClient get api => widget.api;
+  ApiSession get session => widget.session;
+
   List<ChecklistType> get _visibleTypes =>
       session.team['role'] == 'qai_temporary'
       ? [checklistTypes[6]]
       : checklistTypesInDisplayOrder;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    TaskPushService.instance.tasksChanged.addListener(_refreshOpenTasks);
+    _refreshOpenTasks();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    TaskPushService.instance.tasksChanged.removeListener(_refreshOpenTasks);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshOpenTasks();
+  }
+
+  Future<void> _refreshOpenTasks() async {
+    if (session.token == 'demo') {
+      if (mounted)
+        setState(() {
+          _loading = false;
+        });
+      return;
+    }
+    final cached = await OfflineStore.instance.loadRoute(session, 'open_tasks');
+    if (mounted && cached != null && _openTasks == null) {
+      setState(() {
+        _openTasks = cached.route;
+        _stale = true;
+        _loading = false;
+      });
+    }
+    try {
+      final route = await api.fetchOpenTasks(token: session.token);
+      await OfflineStore.instance.saveRoute(
+        session,
+        route,
+        cacheKey: 'open_tasks',
+      );
+      if (mounted)
+        setState(() {
+          _openTasks = route;
+          _stale = false;
+          _loading = false;
+          _loadError = null;
+        });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _stale = _openTasks != null;
+          _loading = false;
+          _loadError = _openTasks == null
+              ? 'Não foi possível atualizar as tarefas.'
+              : null;
+        });
+    }
+  }
+
+  int _countFor(String filter) {
+    final route = _openTasks;
+    if (route == null) return 0;
+    if (filter == 'preventive') {
+      return route.orders
+          .where(
+            (order) => const {
+              'hygienization',
+              'condenser_cleaning',
+            }.contains(order.serviceType),
+          )
+          .length;
+    }
+    if (filter == 'pressure') {
+      return route.orders.where((order) =>
+          order.serviceType == 'pressure' || order.checklistType == 'pressure').length;
+    }
+    if (filter == 'corrective') {
+      return route.orders
+          .where(
+            (order) =>
+                order.serviceType == 'corrective' &&
+                order.checklistType != 'pressure',
+          )
+          .length;
+    }
+    if (filter == 'air_quality') {
+      if (session.team['role'] == 'qai_temporary') {
+        return route.roomEvaluations
+            .where((task) => task.evaluationType == filter)
+            .length;
+      }
+      return route.orders.where((order) =>
+          order.serviceType == filter || order.checklistType == filter).length;
+    }
+    return route.orders
+        .where(
+          (order) =>
+              order.serviceType == filter || order.checklistType == filter,
+        )
+        .length;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -137,11 +258,42 @@ class ChecklistTypesPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Text(
-                'Selecione o tipo de serviço',
-                style: TextStyle(color: Color(0xFF526C70), fontSize: 16),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Selecione o tipo de serviço',
+                      style: TextStyle(color: Color(0xFF526C70), fontSize: 16),
+                    ),
+                  ),
+                  if (_stale)
+                    const Tooltip(
+                      message:
+                          'Contagem salva; pode estar desatualizada sem conexão.',
+                      child: Icon(
+                        Icons.cloud_off_outlined,
+                        size: 18,
+                        color: Color(0xFF67827F),
+                      ),
+                    ),
+                  if (_loading && _openTasks == null)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  if (_loadError != null)
+                    Tooltip(
+                      message: _loadError!,
+                      child: const Icon(
+                        Icons.sync_problem_outlined,
+                        size: 18,
+                        color: Color(0xFFB54708),
+                      ),
+                    ),
+                ],
               ),
             ),
             Expanded(
@@ -164,38 +316,10 @@ class ChecklistTypesPage extends StatelessWidget {
                     itemCount: types.length,
                     itemBuilder: (_, index) => _ChecklistTypeCard(
                       type: types[index],
-                      onTap:
-                          checklistRouteFilter(_visibleTypes[index].label) ==
-                              'filter_cleaning'
-                          ? () => _openFilterRoute(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'corrective'
-                          ? () => _openCorrectiveRoute(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'duct'
-                          ? () => _openDuctRoute(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'preventive'
-                          ? () => _openPreventiveStages(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'movement'
-                          ? () => _openMovementRoute(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'pressure'
-                          ? () => _openPressureRoute(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'air_quality'
-                          ? () => _openAirQualityRoute(context)
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'exhaust'
-                          ? () => _openSpecializedRoute(context, 'exhaust')
-                          : checklistRouteFilter(_visibleTypes[index].label) ==
-                                'air_curtain'
-                          ? () => _openSpecializedRoute(context, 'air_curtain')
-                          : () => _showPreviewMessage(
-                              context,
-                              _visibleTypes[index],
-                            ),
+                      count: _countFor(
+                        checklistRouteFilter(types[index].label) ?? '',
+                      ),
+                      onTap: () => _openType(context, types[index]),
                     ),
                   );
                 },
@@ -213,93 +337,22 @@ class ChecklistTypesPage extends StatelessWidget {
     );
   }
 
-  void _openFilterRoute(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ServicesPage(
-          api: api,
-          session: session,
-          serviceTypeFilter: 'filter_cleaning',
-        ),
-      ),
-    );
-  }
-
-  void _openCorrectiveRoute(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ServicesPage(
-          api: api,
-          session: session,
-          serviceTypeFilter: 'corrective',
-        ),
-      ),
-    );
-  }
-
-  void _openDuctRoute(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            ServicesPage(api: api, session: session, serviceTypeFilter: 'duct'),
-      ),
-    );
-  }
-
-  void _openPreventiveStages(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PreventiveStagesPage(api: api, session: session),
-      ),
-    );
-  }
-
-  void _openMovementRoute(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ServicesPage(
-          api: api,
-          session: session,
-          serviceTypeFilter: 'movement',
-        ),
-      ),
-    );
-  }
-
-  void _openPressureRoute(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ServicesPage(
-          api: api,
-          session: session,
-          serviceTypeFilter: 'pressure',
-        ),
-      ),
-    );
-  }
-
-  void _openAirQualityRoute(BuildContext context) {
-    if (session.team['role'] == 'qai_temporary') {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => RoomEvaluationsPage(api: api, session: session),
-        ),
-      );
-      return;
-    }
-    _openSpecializedRoute(context, 'air_quality');
-  }
-
-  void _openSpecializedRoute(BuildContext context, String serviceType) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ServicesPage(
-          api: api,
-          session: session,
-          serviceTypeFilter: serviceType,
-        ),
-      ),
-    );
+  Future<void> _openType(BuildContext context, ChecklistType type) async {
+    final filter = checklistRouteFilter(type.label);
+    if (filter == null) return _showPreviewMessage(context, type);
+    final Widget page = filter == 'preventive'
+        ? PreventiveStagesPage(api: api, session: session)
+        : filter == 'air_quality' && session.team['role'] == 'qai_temporary'
+        ? RoomEvaluationsPage(
+            api: api,
+            session: session,
+            showAllOpenTasks: true,
+          )
+        : ServicesPage(api: api, session: session, serviceTypeFilter: filter);
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => page));
+    await _refreshOpenTasks();
   }
 
   // ignore: unused_element
@@ -423,9 +476,14 @@ class ChecklistTypesPage extends StatelessWidget {
 }
 
 class _ChecklistTypeCard extends StatelessWidget {
-  const _ChecklistTypeCard({required this.type, required this.onTap});
+  const _ChecklistTypeCard({
+    required this.type,
+    required this.count,
+    required this.onTap,
+  });
 
   final ChecklistType type;
+  final int count;
   final VoidCallback onTap;
 
   String get _label => switch (type.label) {
@@ -457,33 +515,67 @@ class _ChecklistTypeCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: _accent.withValues(alpha: .10),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(type.icon, color: _accent, size: 28),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: _accent.withValues(alpha: .10),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(type.icon, color: _accent, size: 28),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFF102C32),
+                      fontSize: 16,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                _label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF102C32),
-                  fontSize: 16,
-                  height: 1.15,
-                  fontWeight: FontWeight.w600,
+            ),
+            if (count > 0)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Semantics(
+                  label: '$count tarefas abertas de $_label',
+                  child: ExcludeSemantics(
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _accent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        '$count',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

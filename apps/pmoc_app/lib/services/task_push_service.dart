@@ -10,26 +10,37 @@ class TaskPushService {
   static final instance = TaskPushService._();
 
   final openedBatch = ValueNotifier<int?>(null);
+  final tasksChanged = ValueNotifier<int>(0);
   final messengerKey = GlobalKey<ScaffoldMessengerState>();
   ApiClient? _api;
   ApiSession? _session;
   bool _ready = false;
   bool _listeningToken = false;
 
-  int? _batchId(RemoteMessage message) => int.tryParse(message.data['batchId'] ?? '');
+  int? _batchId(RemoteMessage message) =>
+      int.tryParse(message.data['batchId'] ?? '');
 
   Future<void> initialize() async {
     _ready = true;
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
       openedBatch.value = _batchId(message);
+      tasksChanged.value++;
     });
     FirebaseMessaging.onMessage.listen((message) {
+      tasksChanged.value++;
       final batchId = _batchId(message);
       if (batchId == null) return;
-      messengerKey.currentState?.showSnackBar(SnackBar(
-        content: Text(message.notification?.body ?? 'Sua equipe recebeu novas tarefas.'),
-        action: SnackBarAction(label: 'Ver', onPressed: () => openedBatch.value = batchId),
-      ));
+      messengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            message.notification?.body ?? 'Sua equipe recebeu novas tarefas.',
+          ),
+          action: SnackBarAction(
+            label: 'Ver',
+            onPressed: () => openedBatch.value = batchId,
+          ),
+        ),
+      );
     });
     final initial = await FirebaseMessaging.instance.getInitialMessage();
     if (initial != null) openedBatch.value = _batchId(initial);

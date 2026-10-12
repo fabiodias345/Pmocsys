@@ -58,7 +58,7 @@ async function operationalDate(companyId, date) {
 // Retorna a rota do dia da equipe do técnico: ordens da agenda + checklists
 // + dados das máquinas + versão dos checklists (para o app saber se precisa
 // baixar a versão nova).
-async function getRoute(request, response, user, date) {
+async function getRoute(request, response, user, date, { allOpen = false, serviceType = null } = {}) {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return json(response, 400, { error: 'invalid_date' }, request);
   }
@@ -80,10 +80,10 @@ async function getRoute(request, response, user, date) {
     return json(response, 404, { error: 'technician_not_found' }, request);
   }
   const routeDate = await operationalDate(tech.company_id, date);
-  if (tech.team_role !== 'qai_temporary') await routeUnassignedOperationalOrders(tech.company_id, routeDate);
+  if (!allOpen && tech.team_role !== 'qai_temporary') await routeUnassignedOperationalOrders(tech.company_id, routeDate);
 
   // 2. Ordens da agenda e corretivas atribuídas à equipe
-  const orders = tech.team_role === 'qai_temporary' ? [] : (await pool.query(
+  let orders = tech.team_role === 'qai_temporary' ? [] : (await pool.query(
     `SELECT ag.id, ag.equipment_id AS "equipmentId", ag.service_type AS "serviceType",
             ag.status, ag.preventive_cycle_id AS "preventiveCycleId", ag.preventive_stage AS "preventiveStage",
             CASE WHEN ag.preventive_cycle_id IS NULL OR pc.condenser_due = false
@@ -99,7 +99,7 @@ async function getRoute(request, response, user, date) {
      JOIN equipment eq ON eq.id = ag.equipment_id
      JOIN units u ON u.id = eq.unit_id
      LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
-     WHERE ag.team_id = $1 AND ag.scheduled_for = $2
+     WHERE ag.team_id = $1 AND ($3::boolean OR ag.scheduled_for = $2)
        AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
      UNION ALL
      SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
@@ -113,14 +113,14 @@ async function getRoute(request, response, user, date) {
      JOIN equipment eq ON eq.id = o.equipment_id
      JOIN units u ON u.id = eq.unit_id
        WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
-       AND COALESCE(o.scheduled_for, o.request_date) <= $2
+       AND ($3::boolean OR COALESCE(o.scheduled_for, o.request_date) <= $2)
        AND o.status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
      ORDER BY 8, 6`,
-    [tech.team_id, routeDate],
+    [tech.team_id, routeDate, allOpen],
   )).rows;
 
   // 3. Checklists ativos para os tipos de serviço encontrados no dia
-  const roomEvaluations = (await pool.query(
+  let roomEvaluations = (await pool.query(
     `SELECT t.id, t.room_id AS "roomId", t.evaluation_type AS "evaluationType", t.status,
             to_char(t.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
             r.code AS "roomCode", r.name AS "roomName", r.qr_code AS "roomQrCode", r.sector, r.classification,
@@ -128,11 +128,24 @@ async function getRoute(request, response, user, date) {
      FROM room_evaluation_tasks t
      JOIN room_evaluation_rooms r ON r.id = t.room_id
      JOIN room_evaluation_campaigns c ON c.id = t.campaign_id
-     WHERE t.team_id = $1 AND t.scheduled_for <= $2
+     WHERE t.team_id = $1 AND ($3::boolean OR t.scheduled_for <= $2)
        AND t.status IN ('scheduled', 'sent', 'in_progress', 'incomplete')
      ORDER BY r.sector, r.name`,
-    [tech.team_id, routeDate],
+    [tech.team_id, routeDate, allOpen],
   )).rows;
+  const taskCounts = {};
+  const addCount = (type) => { taskCounts[type] = (taskCounts[type] || 0) + 1; };
+  orders.forEach((order) => addCount(order.checklistType || order.serviceType));
+  roomEvaluations.forEach((task) => addCount(task.evaluationType));
+  if (allOpen && serviceType) {
+    orders = orders.filter((order) => {
+      if (serviceType === 'preventive') return ['hygienization', 'condenser_cleaning'].includes(order.serviceType);
+      if (serviceType === 'pressure') return order.serviceType === 'pressure' || order.checklistType === 'pressure';
+      if (serviceType === 'corrective') return order.serviceType === 'corrective' && order.checklistType !== 'pressure';
+      return order.serviceType === serviceType || order.checklistType === serviceType;
+    });
+    roomEvaluations = roomEvaluations.filter((task) => task.evaluationType === serviceType);
+  }
   const serviceTypes = [...new Set(orders.map((o) => o.serviceType))];
   roomEvaluations.forEach((item) => { if (!serviceTypes.includes(item.evaluationType)) serviceTypes.push(item.evaluationType); });
   const checklistTypes = [...new Set([
@@ -191,7 +204,7 @@ async function getRoute(request, response, user, date) {
       )).rows
     : [];
 
-  return json(response, 200, {
+  const result = {
     date: routeDate,
     team: { id: tech.team_id, name: tech.team_name, role: tech.team_role, establishmentCode: tech.establishment_code },
     technician: { id: tech.id, name: tech.full_name },
@@ -201,7 +214,11 @@ async function getRoute(request, response, user, date) {
     recentHistory,
     roomEvaluations,
     checklistVersion: Math.max(...checklists.map((c) => c.version), 0),
-  }, request);
+  };
+  if (allOpen) {
+    result.taskCounts = taskCounts;
+  }
+  return json(response, 200, result, request);
 }
 
 async function createAirQualityLabLink(request, response, user, body) {
@@ -735,6 +752,10 @@ async function handleAppRoutes(request, response, user, url) {
 
     if (request.method === 'GET' && url.pathname === '/app/route') {
       return getRoute(request, response, user, url.searchParams.get('date'));
+    }
+    if (request.method === 'GET' && url.pathname === '/app/tasks') {
+      const serviceType = url.searchParams.get('serviceType') || null;
+      return getRoute(request, response, user, new Date().toISOString().slice(0, 10), { allOpen: true, serviceType });
     }
 
     if (request.method === 'GET' && url.pathname === '/app/equipment') {

@@ -276,6 +276,7 @@ class DayRoute {
     required this.orders,
     required this.checklists,
     this.roomEvaluations = const [],
+    this.taskCounts = const {},
   });
 
   final String date;
@@ -284,6 +285,7 @@ class DayRoute {
   final List<RouteOrder> orders;
   final List<RouteChecklist> checklists;
   final List<RoomEvaluationTask> roomEvaluations;
+  final Map<String, int> taskCounts;
 
   Map<String, dynamic> toJson() => {
     'date': date,
@@ -292,6 +294,7 @@ class DayRoute {
     'orders': orders.map((order) => order.toJson()).toList(),
     'checklists': checklists.map((checklist) => checklist.toJson()).toList(),
     'roomEvaluations': roomEvaluations.map((task) => task.toJson()).toList(),
+    'taskCounts': taskCounts,
   };
 
   factory DayRoute.fromJson(Map<String, dynamic> json) => DayRoute(
@@ -312,6 +315,9 @@ class DayRoute {
         .whereType<Map<String, dynamic>>()
         .map(RoomEvaluationTask.fromJson)
         .toList(),
+    taskCounts: (json['taskCounts'] as Map? ?? {}).map(
+      (key, value) => MapEntry(key.toString(), _asInt(value) ?? 0),
+    ),
   );
 
   RouteChecklist? checklistFor(String serviceType) {
@@ -451,6 +457,22 @@ class ApiClient {
           headers: _headers(token),
         )
         .timeout(const Duration(seconds: 12));
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return DayRoute.fromJson(payload);
+  }
+
+  Future<DayRoute> fetchOpenTasks({String? token, String? serviceType}) async {
+    final response = await http
+        .get(
+          Uri.parse('$baseUrl/app/tasks').replace(
+            queryParameters: serviceType == null
+                ? null
+                : {'serviceType': serviceType},
+          ),
+          headers: _headers(token),
+        )
+        .timeout(const Duration(seconds: 20));
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return DayRoute.fromJson(payload);

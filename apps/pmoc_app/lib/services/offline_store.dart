@@ -138,13 +138,17 @@ class OfflineStore {
   String owner(ApiSession session) =>
       '${session.technician['id'] ?? session.technician['technicianId'] ?? session.technicianName}:${session.team['id'] ?? ''}';
 
-  Future<void> saveRoute(ApiSession session, DayRoute route) async {
+  Future<void> saveRoute(
+    ApiSession session,
+    DayRoute route, {
+    String? cacheKey,
+  }) async {
     final db = await _db;
     await db.transaction((tx) async {
       await tx.insert('route_snapshots', {
         'owner': owner(session),
         'team': '${session.team['id'] ?? ''}',
-        'date': route.date,
+        'date': cacheKey ?? route.date,
         'payload': jsonEncode(route.toJson()),
         'saved_at': DateTime.now().toUtc().toIso8601String(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
