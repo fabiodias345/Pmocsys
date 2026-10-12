@@ -21,11 +21,28 @@ class ApiSession {
     required this.token,
     required this.technician,
     required this.team,
+    this.role = 'technician',
   });
 
   final String token;
   final Map<String, dynamic> technician;
   final Map<String, dynamic> team;
+  final String role;
+
+  static String _roleFromToken(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return 'technician';
+      final payload =
+          jsonDecode(
+                utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+              )
+              as Map<String, dynamic>;
+      return payload['role'] as String? ?? 'technician';
+    } catch (_) {
+      return 'technician';
+    }
+  }
 
   String get technicianName =>
       (technician['name'] as String?) ??
@@ -36,12 +53,14 @@ class ApiSession {
     token: json['token'] as String,
     technician: Map<String, dynamic>.from(json['technician'] as Map),
     team: Map<String, dynamic>.from(json['team'] as Map),
+    role: json['role'] as String? ?? _roleFromToken(json['token'] as String),
   );
 
   Map<String, dynamic> toJson() => {
     'token': token,
     'technician': technician,
     'team': team,
+    'role': role,
   };
 }
 
@@ -437,23 +456,31 @@ class ApiClient {
     return DayRoute.fromJson(payload);
   }
 
-  Future<void> registerPushInstallation({required String token, required String fid}) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/app/push-installations'),
-      headers: _headers(token, json: true),
-      body: jsonEncode({'fid': fid}),
-    ).timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) throw ApiException(_messageFor(_decode(response)));
+  Future<void> registerPushInstallation({
+    required String token,
+    required String fid,
+  }) async {
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/app/push-installations'),
+          headers: _headers(token, json: true),
+          body: jsonEncode({'fid': fid}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200)
+      throw ApiException(_messageFor(_decode(response)));
   }
 
   Future<List<Map<String, dynamic>>> fetchTaskNotification({
     required String token,
     required int batchId,
   }) async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/app/task-notifications/$batchId'),
-      headers: _headers(token),
-    ).timeout(const Duration(seconds: 12));
+    final response = await http
+        .get(
+          Uri.parse('$baseUrl/app/task-notifications/$batchId'),
+          headers: _headers(token),
+        )
+        .timeout(const Duration(seconds: 12));
     final payload = _decode(response);
     if (response.statusCode != 200) throw ApiException(_messageFor(payload));
     return (payload['tasks'] as List? ?? const [])
@@ -476,6 +503,49 @@ class ApiClient {
           (item) => EquipmentRecord.fromJson(Map<String, dynamic>.from(item)),
         )
         .toList();
+  }
+
+  /// Lista unidades que o perfil autenticado pode usar no cadastro.
+  Future<List<UnitRecord>> fetchUnits({required String token}) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/units'),
+      headers: _headers(token),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return (payload['units'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => UnitRecord.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<void> createEquipment({
+    required String token,
+    required Map<String, dynamic> equipment,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/equipment'),
+      headers: _headers(token, json: true),
+      body: jsonEncode(equipment),
+    );
+    final payload = _decode(response);
+    if (response.statusCode != 201) throw ApiException(_messageFor(payload));
+  }
+
+  Future<TeamReport> fetchTeamReport({
+    required String token,
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    String date(DateTime value) =>
+        '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+    final uri = Uri.parse(
+      '$baseUrl/app/reports/team',
+    ).replace(queryParameters: {'from': date(from), 'to': date(to)});
+    final response = await http.get(uri, headers: _headers(token));
+    final payload = _decode(response);
+    if (response.statusCode != 200) throw ApiException(_messageFor(payload));
+    return TeamReport.fromJson(payload);
   }
 
   /// Sincroniza registros concluídos (POST /app/sync).
@@ -629,10 +699,115 @@ class ApiClient {
         'Ordem não encontrada ou de outra equipe.',
       'unauthorized' => 'Sessão expirada. Faça login novamente.',
       'invalid_date' => 'Data inválida.',
+      'invalid_date_range' => 'Período do relatório inválido.',
+      'team_report_forbidden' => 'Relatório indisponível para esta equipe.',
+      'duplicate_equipment_identifier' => 'FUEL ou QR Code já está em uso.',
+      'unit_and_equipment_required' => 'Informe a unidade e o equipamento.',
+      'unit_not_found' => 'Unidade não encontrada ou sem permissão.',
       'invalid_photo' => 'Foto inválida (máximo 5 MB).',
       _ => 'Não foi possível acessar a API PMOC.',
     };
   }
+}
+
+class UnitRecord {
+  const UnitRecord({
+    required this.id,
+    required this.name,
+    this.clientName,
+    this.establishmentCode,
+  });
+
+  final int id;
+  final String name;
+  final String? clientName;
+  final String? establishmentCode;
+
+  factory UnitRecord.fromJson(Map<String, dynamic> json) => UnitRecord(
+    id: _asInt(json['id']) ?? 0,
+    name: json['name'] as String? ?? '',
+    clientName: json['client_name'] as String?,
+    establishmentCode: json['establishment_code'] as String?,
+  );
+}
+
+class TeamReport {
+  const TeamReport({
+    required this.teamName,
+    required this.from,
+    required this.to,
+    required this.total,
+    required this.completed,
+    required this.pending,
+    required this.missingEvidence,
+    required this.rows,
+  });
+
+  final String teamName;
+  final String from;
+  final String to;
+  final int total;
+  final int completed;
+  final int pending;
+  final int missingEvidence;
+  final List<TeamReportRow> rows;
+
+  factory TeamReport.fromJson(Map<String, dynamic> json) {
+    final filters = Map<String, dynamic>.from(json['filters'] as Map? ?? {});
+    final summary = Map<String, dynamic>.from(json['summary'] as Map? ?? {});
+    return TeamReport(
+      teamName: json['teamName'] as String? ?? 'Minha equipe',
+      from: filters['from'] as String? ?? '',
+      to: filters['to'] as String? ?? '',
+      total: _asInt(summary['total']) ?? 0,
+      completed: _asInt(summary['completed']) ?? 0,
+      pending: _asInt(summary['pending']) ?? 0,
+      missingEvidence: _asInt(summary['missingEvidence']) ?? 0,
+      rows: (json['rows'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => TeamReportRow.fromJson(Map<String, dynamic>.from(row)))
+          .toList(),
+    );
+  }
+}
+
+class TeamReportRow {
+  const TeamReportRow({
+    required this.performedAt,
+    required this.serviceType,
+    required this.status,
+    this.fuel,
+    this.qrCode,
+    this.location,
+    required this.hasChecklist,
+    required this.hasPhotos,
+    required this.hasSignature,
+    required this.hasGps,
+  });
+
+  final DateTime? performedAt;
+  final String serviceType;
+  final String status;
+  final String? fuel;
+  final String? qrCode;
+  final String? location;
+  final bool hasChecklist;
+  final bool hasPhotos;
+  final bool hasSignature;
+  final bool hasGps;
+
+  factory TeamReportRow.fromJson(Map<String, dynamic> json) => TeamReportRow(
+    performedAt: DateTime.tryParse(json['performed_at']?.toString() ?? ''),
+    serviceType: json['service_type'] as String? ?? '',
+    status: json['status'] as String? ?? '',
+    fuel: json['fuel'] as String?,
+    qrCode: json['qr_code'] as String?,
+    location: json['location'] as String?,
+    hasChecklist: json['has_checklist'] == true,
+    hasPhotos: json['has_photos'] == true,
+    hasSignature: json['has_signature'] == true,
+    hasGps: json['has_gps'] == true,
+  );
 }
 
 class EquipmentRecord {

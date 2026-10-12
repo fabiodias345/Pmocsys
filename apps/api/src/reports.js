@@ -49,6 +49,7 @@ function json(response, status, body, request) {
 
 async function visibleEstablishment(user) {
   if (fullAdmin(user)) return null;
+  if (user.role === 'technician') return null;
   const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
   return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
 }
@@ -74,9 +75,13 @@ function filters(url, user, establishmentId) {
   return { from, to, params, where: clauses.join(' AND ') };
 }
 
-async function queryReport(user, url) {
+async function queryReport(user, url, { teamId = null } = {}) {
   const visible = await visibleEstablishment(user);
   const f = filters(url, user, visible);
+  if (teamId != null) {
+    f.params.push(teamId);
+    f.where += ` AND x.team_id=$${f.params.length}`;
+  }
   const result = await pool.query(`WITH x AS (
     SELECT r.company_id, r.establishment_id, r.equipment_id, NULLIF(r.details->>'team_id', '')::bigint AS team_id, NULLIF(r.details->>'technician_id', '')::bigint AS technician_id,
       r.record_type AS service_type, r.performed_at, 'completed' AS status, eq.qr_code, eq.tag AS fuel, eq.serial_number,
@@ -172,6 +177,58 @@ async function queryReport(user, url) {
     return { ...row, details, robotEvidence, temperature_summary: temperatureSummary(details) };
   });
   return { filters: f, rows: consolidatePreventiveRows(enriched) };
+}
+
+async function handleAppTeamReport(request, response, user, url) {
+  if (request.method !== 'GET') return false;
+  if (user?.role !== 'technician' || !Number.isInteger(Number(user.technicianId)) || !Number.isInteger(Number(user.teamId))) {
+    return json(response, 403, { error: 'team_report_forbidden' }, request);
+  }
+  const from = url.searchParams.get('from');
+  const to = url.searchParams.get('to');
+  const validDate = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+  };
+  if (!validDate(from) || !validDate(to) || from > to) {
+    return json(response, 400, { error: 'invalid_date_range' }, request);
+  }
+  try {
+    const membership = await pool.query(
+      `SELECT tm.name FROM technicians tech
+       JOIN team_compositions tc ON tc.technician_id=tech.id
+       JOIN teams tm ON tm.id=tc.team_id
+       WHERE tech.id=$1 AND tech.company_id=$2 AND tech.active=true
+         AND tm.id=$3 AND tm.company_id=$2 AND tm.active=true`,
+      [user.technicianId, user.companyId, user.teamId],
+    );
+    if (!membership.rows[0]) return json(response, 403, { error: 'team_report_forbidden' }, request);
+    const queried = await queryReport(user, url, { teamId: Number(user.teamId) });
+    const rows = reportRows('team', queried.rows);
+    const totals = summary(rows);
+    totals.pending = rows.filter((row) => !['completed', 'cancelled'].includes(row.status)).length;
+    return json(response, 200, {
+      teamName: membership.rows[0].name,
+      filters: { from: queried.filters.from, to: queried.filters.to },
+      summary: totals,
+      rows: rows.map((row) => ({
+        performed_at: row.performed_at,
+        service_type: row.service_type,
+        fuel: row.fuel,
+        qr_code: row.qr_code,
+        location: row.location || row.unit_name,
+        status: row.status,
+        has_checklist: row.has_checklist,
+        has_photos: row.has_photos,
+        has_signature: row.has_signature,
+        has_gps: row.has_gps,
+      })),
+    }, request);
+  } catch (error) {
+    console.error('APP_TEAM_REPORT_ERROR:', error.message);
+    return json(response, 500, { error: 'team_report_failed' }, request);
+  }
 }
 
 function enrichChecklistAnswers(answers, fieldMap) {
@@ -291,7 +348,7 @@ async function handleReports(request, response, user, url) {
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+module.exports = { handleReports, handleAppTeamReport, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
   const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');

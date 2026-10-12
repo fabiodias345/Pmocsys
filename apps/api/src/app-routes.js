@@ -10,6 +10,7 @@ const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason
 const { routeUnassignedOperationalOrders } = require('./service-order-routing');
 const { closeCampaignIfReady } = require('./room-evaluations');
 const taskPush = require('./task-push');
+const { handleAppTeamReport } = require('./reports');
 
 // Aceita qualquer origem localhost (flutter run -d chrome usa porta aleatória).
 function corsOrigin(request) {
@@ -644,7 +645,7 @@ async function appLogin(request, response, body) {
   if (!tech) {
     const { verifyPassword } = require('./security');
     const admin = (await pool.query(
-      `SELECT u.id, u.company_id, u.full_name, u.email, u.password_hash, u.role
+      `SELECT u.id, u.company_id, u.full_name, u.email, u.password_hash, u.role, u.establishment_id
        FROM users u
        WHERE u.email = $1 AND u.active = true
          AND u.email_verified_at IS NOT NULL
@@ -658,9 +659,11 @@ async function appLogin(request, response, body) {
       userId: admin.id,
       companyId: admin.company_id,
       role: admin.role,
+      establishmentId: admin.establishment_id,
     });
     return json(response, 200, {
       token,
+      role: admin.role,
       technician: { id: admin.id, name: admin.full_name },
       team: { id: 0, name: 'Administração técnica' },
     }, request);
@@ -682,6 +685,7 @@ async function appLogin(request, response, body) {
 
   return json(response, 200, {
     token,
+    role: 'technician',
     technician: { id: tech.id, name: tech.full_name },
     team: { id: tech.team_id, name: tech.team_name, role: tech.team_role },
   }, request);
@@ -704,6 +708,9 @@ async function handleAppRoutes(request, response, user, url) {
 
     // Todas as outras rotas exigem autenticação
     if (!user) return json(response, 401, { error: 'unauthorized' }, request);
+    if (request.method === 'GET' && url.pathname === '/app/reports/team') {
+      return handleAppTeamReport(request, response, user, url);
+    }
     if (request.method === 'POST' && url.pathname === '/app/push-installations') {
       const result = await taskPush.registerInstallation(user, await readBody(request));
       return json(response, result.status, result.body, request);

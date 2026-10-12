@@ -36,9 +36,15 @@ class MachineRecord {
 }
 
 class MachinesPage extends StatefulWidget {
-  const MachinesPage({super.key, this.api, this.token});
+  const MachinesPage({
+    super.key,
+    this.api,
+    this.token,
+    this.role = 'technician',
+  });
   final ApiClient? api;
   final String? token;
+  final String role;
   @override
   State<MachinesPage> createState() => _MachinesPageState();
 }
@@ -49,10 +55,12 @@ class _MachinesPageState extends State<MachinesPage> {
   List<MachineRecord> _machines = const [];
   String _search = '';
   bool _syncing = false;
+  bool _creating = false;
   String? _error;
   DateTime? _lastSyncAt;
 
-  bool get _showMachineCreation => false;
+  bool get _showMachineCreation =>
+      widget.role == 'admin' || widget.role == 'admin_technical';
 
   @override
   void initState() {
@@ -287,13 +295,7 @@ class _MachinesPageState extends State<MachinesPage> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: OutlinedButton(
-                        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Cadastro de máquinas será disponibilizado em uma próxima etapa.',
-                            ),
-                          ),
-                        ),
+                        onPressed: _creating ? null : _addMachine,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
                           backgroundColor: const Color(0xFF172838),
@@ -306,7 +308,9 @@ class _MachinesPageState extends State<MachinesPage> {
                             borderRadius: BorderRadius.circular(11),
                           ),
                         ),
-                        child: const Text('Adicionar Máquina'),
+                        child: Text(
+                          _creating ? 'Salvando…' : 'Adicionar Máquina',
+                        ),
                       ),
                     ),
                 ],
@@ -335,6 +339,53 @@ class _MachinesPageState extends State<MachinesPage> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
   );
+
+  Future<void> _addMachine() async {
+    final api = widget.api;
+    final token = widget.token;
+    if (api == null || token == null || token == 'demo') return;
+    setState(() => _creating = true);
+    try {
+      final units = await api.fetchUnits(token: token);
+      if (!mounted) return;
+      if (units.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não há unidades disponíveis para cadastro.'),
+          ),
+        );
+        return;
+      }
+      final equipment = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (_) => _NewMachineDialog(units: units),
+      );
+      if (equipment == null || !mounted) return;
+      await api.createEquipment(token: token, equipment: equipment);
+      await _loadMachines();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Máquina cadastrada.')));
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível cadastrar a máquina.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
 
   Widget _syncPanel() => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -550,5 +601,142 @@ class _MachinesPageState extends State<MachinesPage> {
         ],
       ),
     ),
+  );
+}
+
+class _NewMachineDialog extends StatefulWidget {
+  const _NewMachineDialog({required this.units});
+  final List<UnitRecord> units;
+
+  @override
+  State<_NewMachineDialog> createState() => _NewMachineDialogState();
+}
+
+class _NewMachineDialogState extends State<_NewMachineDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _controllers = <String, TextEditingController>{
+    for (final field in [
+      'fuel',
+      'qrCode',
+      'model',
+      'manufacturer',
+      'serialNumber',
+      'capacityLabel',
+      'location',
+      'sector',
+      'criticality',
+    ])
+      field: TextEditingController(),
+  };
+  late int _unitId = widget.units.first.id;
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String _unitLabel(UnitRecord unit) => [
+    if ((unit.establishmentCode ?? '').isNotEmpty) unit.establishmentCode!,
+    if ((unit.clientName ?? '').isNotEmpty) unit.clientName!,
+    unit.name,
+  ].join(' · ');
+
+  Widget _field(String name, String label, {bool required = false}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      controller: _controllers[name],
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      validator: required
+          ? (value) => value == null || value.trim().isEmpty
+                ? 'Campo obrigatório.'
+                : null
+          : null,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Adicionar máquina'),
+    content: SizedBox(
+      width: 420,
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                value: _unitId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Unidade',
+                  border: OutlineInputBorder(),
+                ),
+                items: widget.units
+                    .map(
+                      (unit) => DropdownMenuItem(
+                        value: unit.id,
+                        child: Text(
+                          _unitLabel(unit),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) setState(() => _unitId = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              _field('model', 'Equipamento', required: true),
+              _field('fuel', 'FUEL / identificador'),
+              _field('qrCode', 'QR Code'),
+              _field('manufacturer', 'Marca'),
+              _field('serialNumber', 'Número de série'),
+              _field('capacityLabel', 'Capacidade'),
+              _field('location', 'Localização'),
+              _field('sector', 'Setor'),
+              _field('criticality', 'Criticidade'),
+            ],
+          ),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (!_formKey.currentState!.validate()) return;
+          String? value(String name) {
+            final text = _controllers[name]!.text.trim();
+            return text.isEmpty ? null : text;
+          }
+
+          Navigator.pop(context, <String, dynamic>{
+            'unitId': _unitId,
+            'model': value('model'),
+            'fuel': value('fuel'),
+            'qrCode': value('qrCode'),
+            'manufacturer': value('manufacturer'),
+            'serialNumber': value('serialNumber'),
+            'capacityLabel': value('capacityLabel'),
+            'location': value('location'),
+            'sector': value('sector'),
+            'criticality': value('criticality'),
+          });
+        },
+        child: const Text('Salvar máquina'),
+      ),
+    ],
   );
 }

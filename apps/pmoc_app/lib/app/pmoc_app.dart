@@ -7,6 +7,7 @@ import '../features/equipes/team_page.dart';
 import '../features/ordens_servico/services_page.dart';
 import '../features/ordens_servico/task_notice_page.dart';
 import '../features/maquinas/machines_page.dart';
+import '../features/relatorios/team_report_page.dart';
 import '../features/avaliacoes/room_evaluations_page.dart';
 import '../services/api_client.dart';
 import '../services/biometric_auth_service.dart';
@@ -76,14 +77,21 @@ class _AuthGateState extends State<AuthGate> {
   void _openPendingNotice() {
     final batchId = TaskPushService.instance.openedBatch.value;
     final session = _session;
-    if (!mounted || !widget.remoteAuth || batchId == null || session == null) return;
+    if (!mounted || !widget.remoteAuth || batchId == null || session == null)
+      return;
     TaskPushService.instance.openedBatch.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _session == null) return;
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => TaskNoticePage(api: _api, session: session, batchId: batchId,
-          onSessionExpired: () => _expireNoticeSession(batchId)),
-      ));
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TaskNoticePage(
+            api: _api,
+            session: session,
+            batchId: batchId,
+            onSessionExpired: () => _expireNoticeSession(batchId),
+          ),
+        ),
+      );
     });
   }
 
@@ -254,10 +262,30 @@ class _AppShellState extends State<AppShell> {
   );
   void _openMachines() => Navigator.of(context).push(
     MaterialPageRoute(
-      builder: (_) =>
-          MachinesPage(api: widget.api, token: widget.session.token),
+      builder: (_) => MachinesPage(
+        api: widget.api,
+        token: widget.session.token,
+        role: widget.session.role,
+      ),
     ),
   );
+
+  void _openReports() {
+    if (!widget.remote || widget.session.role != 'technician') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Relatório disponível para equipes técnicas.'),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            TeamReportPage(api: widget.api, session: widget.session),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +293,7 @@ class _AppShellState extends State<AppShell> {
       DashboardPage(
         onOpenServices: _openServices,
         onOpenMachines: _openMachines,
+        onOpenReports: _openReports,
         technicianName: widget.session.technicianName,
         teamName: (widget.session.team['name'] as String?) ?? '',
         isDemo: !widget.remote,
@@ -276,7 +305,7 @@ class _AppShellState extends State<AppShell> {
       const FeaturePlaceholderPage(
         title: 'Mais',
         description:
-            'Relatorios, sincronizacao e configuracoes serao incluidos nas proximas fases.',
+            'Sincronizacao e configuracoes serao incluidos nas proximas fases.',
         icon: Icons.grid_view_rounded,
       ),
     ];

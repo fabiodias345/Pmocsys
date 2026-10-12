@@ -26,11 +26,11 @@ class SessionStorage {
       final technician = preferences.getString(_legacyTechKey);
       final team = preferences.getString(_legacyTeamKey);
       if (token == null || technician == null || team == null) return null;
-      final session = ApiSession(
-        token: token,
-        technician: Map<String, dynamic>.from(jsonDecode(technician) as Map),
-        team: Map<String, dynamic>.from(jsonDecode(team) as Map),
-      );
+      final session = ApiSession.fromJson({
+        'token': token,
+        'technician': jsonDecode(technician),
+        'team': jsonDecode(team),
+      });
       await save(session);
       await _removeLegacy(preferences);
       return session;
@@ -41,11 +41,7 @@ class SessionStorage {
 
   ApiSession _decode(String raw) {
     final data = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-    return ApiSession(
-      token: data['token'] as String,
-      technician: Map<String, dynamic>.from(data['technician'] as Map),
-      team: Map<String, dynamic>.from(data['team'] as Map),
-    );
+    return ApiSession.fromJson(data);
   }
 
   Future<void> save(ApiSession session) async {
@@ -55,6 +51,7 @@ class SessionStorage {
         'token': session.token,
         'technician': session.technician,
         'team': session.team,
+        'role': session.role,
       }),
     );
     final preferences = await SharedPreferences.getInstance();
