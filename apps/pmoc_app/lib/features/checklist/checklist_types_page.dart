@@ -114,124 +114,98 @@ class ChecklistTypesPage extends StatelessWidget {
 
   List<ChecklistType> get _visibleTypes =>
       session.team['role'] == 'qai_temporary'
-          ? [checklistTypes[6]]
-          : checklistTypesInDisplayOrder;
+      ? [checklistTypes[6]]
+      : checklistTypesInDisplayOrder;
 
   @override
   Widget build(BuildContext context) {
+    final types = _visibleTypes;
     return Scaffold(
-      backgroundColor: const Color(0xFF060D18),
+      backgroundColor: const Color(0xFFF2F7F5),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF07434C),
+        foregroundColor: Colors.white,
+        title: const Text('Checklists'),
+        leading: IconButton(
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.arrow_back_rounded),
+          tooltip: 'Voltar',
+        ),
+      ),
       body: SafeArea(
-        child: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF060D18), Color(0xFF081321)],
-            ),
-          ),
-          child: Column(
-            children: [
-              _header(context),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                  itemCount: _visibleTypes.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (_, index) => _ChecklistTypeCard(
-                    type: _visibleTypes[index],
-                    onTap:
-                        checklistRouteFilter(
-                              _visibleTypes[index].label,
-                            ) ==
-                            'filter_cleaning'
-                        ? () => _openFilterRoute(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'corrective'
-                        ? () => _openCorrectiveRoute(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'duct'
-                        ? () => _openDuctRoute(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'preventive'
-                        ? () => _openPreventiveStages(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'movement'
-                        ? () => _openMovementRoute(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'pressure'
-                        ? () => _openPressureRoute(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'air_quality'
-                        ? () => _openAirQualityRoute(context)
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'exhaust'
-                        ? () => _openSpecializedRoute(context, 'exhaust')
-                        : checklistRouteFilter(
-                                _visibleTypes[index].label,
-                              ) ==
-                              'air_curtain'
-                        ? () => _openSpecializedRoute(context, 'air_curtain')
-                        : () => _showPreviewMessage(
-                            context,
-                            _visibleTypes[index],
-                          ),
-                  ),
-                ),
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Text(
+                'Selecione o tipo de serviço',
+                style: TextStyle(color: Color(0xFF526C70), fontSize: 16),
               ),
-            ],
-          ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final rows = (types.length / 2).ceil();
+                  final textScale = MediaQuery.textScalerOf(context).scale(1);
+                  // Em telas pequenas ou com fonte ampliada, preservar leitura e toque.
+                  final minHeight = textScale > 1.3 ? 140.0 : 108.0;
+                  final availableHeight =
+                      (constraints.maxHeight - 24 - (rows - 1) * 10) / rows;
+                  return GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      mainAxisExtent: availableHeight.clamp(minHeight, 180.0),
+                    ),
+                    itemCount: types.length,
+                    itemBuilder: (_, index) => _ChecklistTypeCard(
+                      type: types[index],
+                      onTap:
+                          checklistRouteFilter(_visibleTypes[index].label) ==
+                              'filter_cleaning'
+                          ? () => _openFilterRoute(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'corrective'
+                          ? () => _openCorrectiveRoute(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'duct'
+                          ? () => _openDuctRoute(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'preventive'
+                          ? () => _openPreventiveStages(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'movement'
+                          ? () => _openMovementRoute(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'pressure'
+                          ? () => _openPressureRoute(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'air_quality'
+                          ? () => _openAirQualityRoute(context)
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'exhaust'
+                          ? () => _openSpecializedRoute(context, 'exhaust')
+                          : checklistRouteFilter(_visibleTypes[index].label) ==
+                                'air_curtain'
+                          ? () => _openSpecializedRoute(context, 'air_curtain')
+                          : () => _showPreviewMessage(
+                              context,
+                              _visibleTypes[index],
+                            ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
-
-  Widget _header(BuildContext context) => Container(
-    height: 92,
-    padding: const EdgeInsets.symmetric(horizontal: 20),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: Color(0xFF263244))),
-    ),
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.menu_rounded),
-            color: const Color(0xFFE9E7EF),
-            iconSize: 30,
-            tooltip: 'Voltar',
-          ),
-        ),
-        const Text(
-          'CHECKLISTS',
-          style: TextStyle(
-            color: Color(0xFFF2F0F5),
-            fontFamily: 'monospace',
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 2.8,
-          ),
-        ),
-      ],
-    ),
-  );
 
   void _showPreviewMessage(BuildContext context, ChecklistType type) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -454,77 +428,62 @@ class _ChecklistTypeCard extends StatelessWidget {
   final ChecklistType type;
   final VoidCallback onTap;
 
+  String get _label => switch (type.label) {
+    'MOVIMENTAÇÃO' => 'Movimentação',
+    'CORTINA DE AR' => 'Cortina de ar',
+    'QUALIDADE DO AR' => 'Qualidade do ar',
+    _ => type.label[0] + type.label.substring(1).toLowerCase(),
+  };
+
+  Color get _accent => switch (type.label) {
+    'FILTROS' || 'CORTINA DE AR' => const Color(0xFF086A9B),
+    'PREVENTIVA' => const Color(0xFF087443),
+    'CORRETIVA' => const Color(0xFFC24B08),
+    'DUTOS' => const Color(0xFF52676B),
+    'MOVIMENTAÇÃO' => const Color(0xFF6947B2),
+    'EXAUSTÃO' => const Color(0xFFB62C45),
+    'PRESSÃO' => const Color(0xFF926900),
+    _ => const Color(0xFF0B6670),
+  };
+
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(27),
-      child: Container(
-        height: 112,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0D1828),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xFF354052), width: 1.6),
-          boxShadow: [
-            BoxShadow(
-              color: type.color.withValues(alpha: .10),
-              blurRadius: 26,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(
-                width: 100,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(type.icon, color: type.color, size: 50),
-                    const SizedBox(height: 5),
-                    Container(
-                      width: 32,
-                      height: 2,
-                      decoration: BoxDecoration(
-                        color: type.color,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ],
+    return Material(
+      color: const Color(0xFFF7FAF8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFD8E8E2)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: _accent.withValues(alpha: .10),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(type.icon, color: _accent, size: 28),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFF102C32),
+                  fontSize: 16,
+                  height: 1.15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-            Positioned.fill(
-              left: 82,
-              right: 42,
-              child: Center(
-                child: Text(
-                  type.label,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFFF5F2F7),
-                    fontFamily: 'monospace',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Icon(
-                Icons.chevron_right_rounded,
-                color: type.color,
-                size: 30,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
