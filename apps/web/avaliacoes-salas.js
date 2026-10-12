@@ -68,7 +68,7 @@ function campaignCard(campaign, historical = false) {
   return `<article class="campaign-card"><header><div><p>${esc(campaign.establishment_code)} · início ${dateLabel(campaign.planned_for)}</p><h3>${esc(status)}</h3></div><strong class="campaign-progress">${progress}</strong></header>
     <div class="campaign-meta"><span>Técnico: ${esc(campaign.technician_name || '—')}</span><span>Laboratório: ${esc(campaign.laboratory_name || '—')}</span></div>
     <div class="campaign-team"><strong>${esc(campaign.team_name || 'Equipe 5')}</strong><span class="room-status ${campaign.team_active ? 'active' : 'inactive'}">${campaign.team_active ? 'Acesso ativo' : 'Acesso encerrado'}</span><span>Login APK: <code>${esc(campaign.technician_login || '—')}</code></span></div>
-    <details><summary>${historical ? 'Locais e laudos' : 'Locais e coletas'}</summary><ul class="campaign-rooms">${roomsMarkup || '<li>Sem locais vinculados.</li>'}</ul>${reportMarkup ? `<h4>Laudos por amostra</h4><ul class="campaign-reports">${reportMarkup}</ul>` : ''}</details></article>`;
+    <details><summary>${historical ? 'Locais e laudos' : 'Locais e coletas'}</summary><ul class="campaign-rooms">${roomsMarkup || '<li>Sem locais vinculados.</li>'}</ul>${reportMarkup ? `<h4>Laudos por amostra</h4><ul class="campaign-reports">${reportMarkup}</ul>` : ''}</details><button class="link-button danger" data-delete-campaign="${campaign.id}">Apagar avaliação</button></article>`;
 }
 
 function renderCampaigns() {
@@ -217,7 +217,15 @@ document.querySelector('#campaign-form').addEventListener('submit', async (event
   } catch (error) { message(error.message === 'active_campaign_exists' ? 'Já existe uma campanha ativa.' : error.message === 'campaign_single_establishment_only' ? 'Selecione locais de uma única unidade.' : error.message === 'laboratory_not_configured' ? 'Cadastre o laboratório em Documentos antes de criar uma campanha.' : error.message, true); }
 });
 
-document.querySelector('#campaigns').addEventListener('click', async (event) => {
+document.querySelectorAll('.campaign-list').forEach((list) => list.addEventListener('click', async (event) => {
+  const deleteButton = event.target.closest('[data-delete-campaign]');
+  if (deleteButton) {
+    const campaign = campaigns.find((item) => Number(item.id) === Number(deleteButton.dataset.deleteCampaign));
+    if (!campaign || !confirm(`Apagar a avaliação de ${dateLabel(campaign.planned_for)}? Coletas e vínculos sem laudo recebido serão excluídos.`)) return;
+    try { await api(`/room-evaluations/campaigns/${campaign.id}`, { method: 'DELETE' }); await load(); message('Avaliação apagada.'); }
+    catch (error) { message(error.message === 'campaign_has_results' ? 'Esta avaliação tem coleta concluída ou laudo recebido e não pode ser apagada.' : error.message, true); }
+    return;
+  }
   const button = event.target.closest('[data-reschedule]');
   if (!button) return;
   const scheduledFor = prompt('Nova data de coleta (AAAA-MM-DD):');
@@ -226,7 +234,7 @@ document.querySelector('#campaigns').addEventListener('click', async (event) => 
   if (!reason) return;
   try { await api(`/room-evaluations/tasks/${button.dataset.reschedule}/reschedule`, { method: 'POST', body: JSON.stringify({ scheduledFor, reason }) }); await load(); message('Coleta reagendada.'); }
   catch (error) { message(error.message, true); }
-});
+}));
 
 document.querySelectorAll('.campaign-list').forEach((list) => list.addEventListener('click', async (event) => {
   const link = event.target.closest('[data-api-link]');

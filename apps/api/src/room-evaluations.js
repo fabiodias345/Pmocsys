@@ -44,6 +44,7 @@ async function handleRoomEvaluations(request, response, user, url) {
   try {
     const roomMatch = url.pathname.match(/^\/room-evaluations\/rooms\/(\d+)$/);
     const taskMatch = url.pathname.match(/^\/room-evaluations\/tasks\/(\d+)\/(start|reschedule)$/);
+    const campaignMatch = url.pathname.match(/^\/room-evaluations\/campaigns\/(\d+)$/);
     const reportMatch = url.pathname.match(/^\/room-evaluations\/lab-reports\/(\d+)$/);
 
     if (request.method === 'GET' && url.pathname === '/room-evaluations/establishments') {
@@ -154,6 +155,33 @@ async function handleRoomEvaluations(request, response, user, url) {
         WHERE c.company_id=$1 AND c.evaluation_type='air_quality'
         GROUP BY c.id,e.code,e.name,tm.name,tm.active ORDER BY c.created_at DESC`, [user.companyId]);
       return json(response, 200, { campaigns: result.rows.map((row) => ({ ...row, establishment_code: row.establishment_code === 'HE' ? 'AEHU' : row.establishment_code })) }, request);
+    }
+
+    if (request.method === 'DELETE' && campaignMatch) {
+      if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const campaign = (await client.query(`SELECT c.id,c.team_id,c.technician_id,
+            EXISTS(SELECT 1 FROM room_evaluation_tasks t WHERE t.campaign_id=c.id AND t.status='completed') AS has_completed,
+            EXISTS(SELECT 1 FROM air_quality_lab_links l WHERE l.room_campaign_id=c.id AND l.status='report_received') AS has_reports
+          FROM room_evaluation_campaigns c WHERE c.id=$1 AND c.company_id=$2 FOR UPDATE`, [Number(campaignMatch[1]), user.companyId])).rows[0];
+        if (!campaign) { await client.query('ROLLBACK'); return json(response, 404, { error: 'campaign_not_found' }, request); }
+        if (campaign.has_completed || campaign.has_reports) { await client.query('ROLLBACK'); return json(response, 409, { error: 'campaign_has_results' }, request); }
+        await client.query('DELETE FROM air_quality_lab_links WHERE room_campaign_id=$1', [campaign.id]);
+        await client.query('DELETE FROM room_evaluation_tasks WHERE campaign_id=$1', [campaign.id]);
+        await client.query('DELETE FROM room_evaluation_campaigns WHERE id=$1 AND company_id=$2', [campaign.id, user.companyId]);
+        await client.query("UPDATE teams SET active=false WHERE id=$1 AND company_id=$2 AND role='qai_temporary'", [campaign.team_id, user.companyId]);
+        if (campaign.technician_id) {
+          await client.query('DELETE FROM team_compositions WHERE team_id=$1 AND technician_id=$2', [campaign.team_id, campaign.technician_id]);
+          await client.query('UPDATE technicians SET active=false,updated_at=now() WHERE id=$1 AND company_id=$2', [campaign.technician_id, user.companyId]);
+        }
+        await client.query('COMMIT');
+        return json(response, 200, { deleted: true }, request);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally { client.release(); }
     }
 
     if (request.method === 'POST' && url.pathname === '/room-evaluations/campaigns') {
