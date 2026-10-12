@@ -91,6 +91,7 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
     y += 19;
   };
 
+  currentEntry = records[0] || null;
   drawPageHeader(false);
   if (!records.length) text('Nenhum servi\u00e7o registrado para esta m\u00e1quina na compet\u00eancia.', left, y, width, 30, 9);
   for (const entry of records) {
