@@ -277,6 +277,7 @@ class DayRoute {
     required this.checklists,
     this.roomEvaluations = const [],
     this.taskCounts = const {},
+    this.executionTeamSnapshot,
   });
 
   final String date;
@@ -286,6 +287,7 @@ class DayRoute {
   final List<RouteChecklist> checklists;
   final List<RoomEvaluationTask> roomEvaluations;
   final Map<String, int> taskCounts;
+  final Map<String, dynamic>? executionTeamSnapshot;
 
   Map<String, dynamic> toJson() => {
     'date': date,
@@ -295,6 +297,7 @@ class DayRoute {
     'checklists': checklists.map((checklist) => checklist.toJson()).toList(),
     'roomEvaluations': roomEvaluations.map((task) => task.toJson()).toList(),
     'taskCounts': taskCounts,
+    if (executionTeamSnapshot != null) 'executionTeamSnapshot': executionTeamSnapshot,
   };
 
   factory DayRoute.fromJson(Map<String, dynamic> json) => DayRoute(
@@ -318,6 +321,9 @@ class DayRoute {
     taskCounts: (json['taskCounts'] as Map? ?? {}).map(
       (key, value) => MapEntry(key.toString(), _asInt(value) ?? 0),
     ),
+    executionTeamSnapshot: json['executionTeamSnapshot'] is Map
+        ? Map<String, dynamic>.from(json['executionTeamSnapshot'] as Map)
+        : null,
   );
 
   RouteChecklist? checklistFor(String serviceType) {

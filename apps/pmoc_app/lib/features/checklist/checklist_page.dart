@@ -29,6 +29,7 @@ class ChecklistSubmission {
     this.roomEvaluationId,
     this.roomQrCode,
     this.preventiveFinal = true,
+    this.executionTeamSnapshot,
   });
 
   final ApiClient api;
@@ -39,6 +40,7 @@ class ChecklistSubmission {
   final int? roomEvaluationId;
   final String? roomQrCode;
   final bool preventiveFinal;
+  final Map<String, dynamic>? executionTeamSnapshot;
 }
 
 class ChecklistPage extends StatefulWidget {
@@ -91,6 +93,7 @@ class _ChecklistPageState extends State<ChecklistPage>
   int _airQualitySampleSequence = 1;
 
   DateTime _startedAt = DateTime.now();
+  Map<String, dynamic>? _executionTeamSnapshot;
   Timer? _draftTimer;
   bool _restoringDraft = false;
   bool _savingDraft = false;
@@ -121,6 +124,9 @@ class _ChecklistPageState extends State<ChecklistPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.submission != null) {
+      _executionTeamSnapshot = widget.submission!.executionTeamSnapshot == null
+          ? null
+          : Map<String, dynamic>.from(widget.submission!.executionTeamSnapshot!);
       _prefillRoomQr();
       unawaited(_restoreDraft().catchError((_) => _restoringDraft = false));
       _draftTimer = Timer.periodic(
@@ -227,6 +233,7 @@ class _ChecklistPageState extends State<ChecklistPage>
         submission.orderId,
         {
           'startedAt': _startedAt.toUtc().toIso8601String(),
+          'executionTeamSnapshot': _executionTeamSnapshot,
           'textAnswers': _textAnswers.map((k, v) => MapEntry('$k', v)),
           'yesNoAnswers': _yesNoAnswers.map((k, v) => MapEntry('$k', v)),
           'photoPaths': photoPaths,
@@ -335,11 +342,15 @@ class _ChecklistPageState extends State<ChecklistPage>
       responsibleDraft?['signaturePath'],
     );
     final gpsDraft = restoredDraft['startPosition'];
+    final restoredTeamSnapshot = restoredDraft['executionTeamSnapshot'];
     final robotDraft = restoredDraft['robotEvidence'] as Map?;
     setState(() {
       _startedAt =
           DateTime.tryParse(restoredDraft['startedAt']?.toString() ?? '') ??
           _startedAt;
+      if (restoredTeamSnapshot is Map) {
+        _executionTeamSnapshot = Map<String, dynamic>.from(restoredTeamSnapshot);
+      }
       for (final entry
           in (restoredDraft['textAnswers'] as Map? ?? {}).entries) {
         final id = int.tryParse(entry.key.toString());
@@ -495,6 +506,7 @@ class _ChecklistPageState extends State<ChecklistPage>
     final gps = record['gps'] as Map?;
     return {
       'startedAt': record['startedAt'],
+      'executionTeamSnapshot': record['executionTeamSnapshot'],
       'textAnswers': textAnswers,
       'yesNoAnswers': yesNoAnswers,
       'photoPaths': photoPaths,
@@ -2657,6 +2669,8 @@ class _ChecklistPageState extends State<ChecklistPage>
         'equipmentId': submission.equipmentId,
         'serviceType': submission.serviceType,
         'startedAt': _startedAt.toUtc().toIso8601String(),
+        if (_executionTeamSnapshot != null)
+          'executionTeamSnapshot': _executionTeamSnapshot,
         'completedAt': completedAt,
         'gps': _startPosition == null
             ? null

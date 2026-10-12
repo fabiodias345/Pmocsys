@@ -183,6 +183,7 @@ class _RoomEvaluationsPageState extends State<RoomEvaluationsPage>
             equipmentId: null,
             serviceType: selectedTask.evaluationType,
             roomQrCode: confirmedQr,
+            executionTeamSnapshot: _route?.executionTeamSnapshot,
           ),
           onComplete: _load,
         ),

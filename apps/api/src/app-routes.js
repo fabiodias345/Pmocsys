@@ -39,6 +39,19 @@ function sha256(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+function executionTeamSnapshotPayload(snapshot) {
+  return JSON.stringify([snapshot.teamId, snapshot.technicianId, snapshot.technicianName, sha256(snapshot.technicianPhoto || ''), snapshot.assistantId, snapshot.assistantName, sha256(snapshot.assistantPhoto || ''), snapshot.capturedAt]);
+}
+
+function validateExecutionTeamSnapshot(snapshot, tech) {
+  if (!snapshot) return null; // Registros enviados por versões antigas do APK.
+  if (String(snapshot.teamId) !== String(tech.team_id) || String(snapshot.technicianId) !== String(tech.id)) return false;
+  const expected = crypto.createHmac('sha256', process.env.API_JWT_SECRET).update(executionTeamSnapshotPayload(snapshot)).digest('base64url');
+  const actual = String(snapshot.signature || '');
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) return false;
+  return snapshot;
+}
+
 function airQualityLabUrl(token) {
   const baseUrl = process.env.PMOC_WEB_PUBLIC_URL || process.env.WEB_BASE_URL || 'http://localhost:4173';
   return `${baseUrl.replace(/\/$/, '')}/qualidade-ar-laboratorio.html?token=${encodeURIComponent(token)}`;
@@ -65,13 +78,15 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
 
   // 1. Busca o técnico e a equipe dele
   const tech = (await pool.query(
-    `SELECT t.id, t.full_name, t.company_id,
+    `SELECT t.id, t.full_name, t.company_id, t.photo_data AS technician_photo_data, t.photo_mime_type AS technician_photo_mime_type,
             tc.team_id, tm.name AS team_name, tm.role AS team_role, tm.establishment_id,
+            tc.assistant_id, a.full_name AS assistant_name, a.photo_data AS assistant_photo_data, a.photo_mime_type AS assistant_photo_mime_type,
             e.code AS establishment_code
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
      JOIN teams tm ON tm.id = tc.team_id
      JOIN establishments e ON e.id = tm.establishment_id
+     LEFT JOIN assistants a ON a.id = tc.assistant_id
      WHERE t.id = $1 AND t.active = true AND tc.team_id = $2 AND tm.active = true`,
     [user.technicianId, user.teamId],
   )).rows[0];
@@ -204,10 +219,19 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
       )).rows
     : [];
 
+  const executionTeamSnapshot = {
+    teamId: String(tech.team_id), technicianId: String(tech.id), technicianName: tech.full_name,
+    technicianPhoto: tech.technician_photo_data ? `data:${tech.technician_photo_mime_type || 'image/jpeg'};base64,${tech.technician_photo_data}` : null,
+    assistantId: tech.assistant_id == null ? null : String(tech.assistant_id), assistantName: tech.assistant_name || null,
+    assistantPhoto: tech.assistant_photo_data ? `data:${tech.assistant_photo_mime_type || 'image/jpeg'};base64,${tech.assistant_photo_data}` : null,
+    capturedAt: new Date().toISOString(),
+  };
+  executionTeamSnapshot.signature = crypto.createHmac('sha256', process.env.API_JWT_SECRET).update(executionTeamSnapshotPayload(executionTeamSnapshot)).digest('base64url');
   const result = {
     date: routeDate,
     team: { id: tech.team_id, name: tech.team_name, role: tech.team_role, establishmentCode: tech.establishment_code },
     technician: { id: tech.id, name: tech.full_name },
+    executionTeamSnapshot,
     orders,
     checklists,
     equipment: equipmentDetails,
@@ -399,6 +423,8 @@ async function syncServices(request, response, user, body) {
 
       const roomTaskId = Number(roomEvaluationId || 0);
       if (Number.isInteger(roomTaskId) && roomTaskId > 0 && ['pressure', 'air_quality'].includes(serviceType)) {
+        const teamSnapshot = validateExecutionTeamSnapshot(record.executionTeamSnapshot, tech);
+        if (record.executionTeamSnapshot && !teamSnapshot) { results.push({ orderId: roomTaskId, status: 'rejected', reason: 'invalid_execution_team_snapshot' }); continue; }
         const roomTask = (await client.query(
           `SELECT t.id, t.evaluation_type, t.status, t.campaign_id
            FROM room_evaluation_tasks t
@@ -410,7 +436,7 @@ async function syncServices(request, response, user, body) {
         if (tech.team_role === 'qai_temporary' && serviceType !== 'air_quality') { results.push({ orderId: roomTaskId, status: 'rejected', reason: 'qai_team_air_quality_only' }); continue; }
         const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature, responsible });
         if (evidenceReason) { results.push({ orderId: roomTaskId, status: 'rejected', reason: evidenceReason }); continue; }
-        const details = { team_id: String(tech.team_id), team_name: tech.team_name, technician_id: String(tech.id), checklistAnswers: checklistAnswers || [], samples: Array.isArray(record.samples) ? record.samples : [], photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })), gps, ppe: ppe || null, responsible: responsible || null, signature, notes: record.notes || null, startedAt, completedAt, syncTime: new Date().toISOString() };
+        const details = { team_id: String(tech.team_id), team_name: tech.team_name, technician_id: String(tech.id), executionTeamSnapshot: teamSnapshot, checklistAnswers: checklistAnswers || [], samples: Array.isArray(record.samples) ? record.samples : [], photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })), gps, ppe: ppe || null, responsible: responsible || null, signature, notes: record.notes || null, startedAt, completedAt, syncTime: new Date().toISOString() };
         await client.query(`UPDATE room_evaluation_tasks SET status='completed', started_at=COALESCE($2::timestamptz, started_at), completed_at=COALESCE($3::timestamptz, now()), result=$4::jsonb WHERE id=$1`, [roomTaskId, startedAt, completedAt, JSON.stringify(details)]);
         await closeCampaignIfReady(client, roomTask.campaign_id);
         const result = { orderId: roomTaskId, status: 'synced' };
@@ -439,6 +465,9 @@ async function syncServices(request, response, user, body) {
         results.push({ orderId, status: 'rejected', reason: 'order_not_found_or_not_yours' });
         continue;
       }
+
+      const teamSnapshot = validateExecutionTeamSnapshot(record.executionTeamSnapshot, tech);
+      if (record.executionTeamSnapshot && !teamSnapshot) { results.push({ orderId, status: 'rejected', reason: 'invalid_execution_team_snapshot' }); continue; }
 
       const preventiveCycleFinal = order.order_source === 'agenda' && ['hygienization', 'condenser_cleaning'].includes(order.service_type)
         ? (order.condenser_due === false || (order.preventive_stage === 'evaporator' ? order.condenser_completed_at != null : order.evaporator_completed_at != null))
@@ -483,6 +512,7 @@ async function syncServices(request, response, user, body) {
         team_id: String(tech.team_id),
         team_name: tech.team_name,
         technician_id: String(tech.id),
+        executionTeamSnapshot: teamSnapshot,
         checklistAnswers: checklistAnswers || [],
         samples: Array.isArray(record.samples) ? record.samples.map(({ labUrl, ...sample }) => sample) : [],
         photos: (photos || []).map((p) => ({ hash: sha256(p.data || ''), ...p })),

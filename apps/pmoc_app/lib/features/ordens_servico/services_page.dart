@@ -632,6 +632,7 @@ class _ServicesPageState extends State<ServicesPage>
                           api: widget.api,
                           session: widget.session,
                           order: order,
+                          executionTeamSnapshot: _route?.executionTeamSnapshot,
                           checklist: _route?.checklistFor(
                             order.checklistType ?? order.serviceType,
                           ),
@@ -698,6 +699,7 @@ class _ServicesPageState extends State<ServicesPage>
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
             preventiveFinal: order.preventiveFinal ?? true,
+            executionTeamSnapshot: _route?.executionTeamSnapshot,
           ),
           onComplete: () {},
         ),
@@ -761,12 +763,14 @@ class RealServiceDetailPage extends StatelessWidget {
     required this.session,
     required this.order,
     required this.checklist,
+    required this.executionTeamSnapshot,
   });
 
   final ApiClient api;
   final ApiSession session;
   final RouteOrder order;
   final RouteChecklist? checklist;
+  final Map<String, dynamic>? executionTeamSnapshot;
 
   @override
   Widget build(BuildContext context) {
@@ -867,6 +871,7 @@ class RealServiceDetailPage extends StatelessWidget {
             equipmentId: order.equipmentId,
             serviceType: order.serviceType,
             preventiveFinal: order.preventiveFinal ?? true,
+            executionTeamSnapshot: executionTeamSnapshot,
           ),
           // Ao concluir pelo detalhe, remova também o detalhe da pilha para
           // voltar à lista já filtrada (filtros, corretivas ou outro serviço).
