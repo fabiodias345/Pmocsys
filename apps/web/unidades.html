@@ -10,14 +10,11 @@
       <h2 id="unit-form-title">Cadastrar unidade</h2><input type="hidden" name="id">
       <label>Local<select name="locationCode" required></select></label>
       <label>Nome da unidade<input name="name" required maxlength="160" placeholder="Ex.: Centro Cirúrgico"></label>
-      <label>Cliente<select name="clientId" required></select></label>
-      <label>Endereço<input name="addressLine" required maxlength="240"></label>
-      <div class="units-form__row"><label>Cidade<input name="city" required maxlength="120"></label><label>UF<input name="state" required minlength="2" maxlength="2" pattern="[A-Za-z]{2}" placeholder="PR"></label></div>
       <p id="unit-message" class="form-message" role="status" aria-live="polite"></p>
       <div class="units-form__actions"><button id="cancel-unit-edit" class="secondary" type="button" hidden>Cancelar edição</button><button id="save-unit" class="primary" type="submit">Cadastrar unidade</button></div>
     </form>
-    <section class="units-list"><div class="table-title"><div><h2>Unidades cadastradas</h2><span id="units-count">Carregando...</span></div></div><div class="table-wrap"><table><thead><tr><th>Local</th><th>Unidade</th><th>Cliente</th><th>Cidade</th><th>Ação</th></tr></thead><tbody id="units-table"><tr><td colspan="5">Carregando unidades...</td></tr></tbody></table></div></section>
+    <section class="units-list"><div class="table-title"><div><h2>Unidades cadastradas</h2><span id="units-count">Carregando...</span></div></div><div class="table-wrap"><table><thead><tr><th>Local</th><th>Unidade</th><th>Ação</th></tr></thead><tbody id="units-table"><tr><td colspan="3">Carregando unidades...</td></tr></tbody></table></div></section>
   </section>
 </main>
-<script src="./unidades.js?v=1"></script><script src="./access.js?v=10"></script><script src="./shell.js?v=4"></script>
+<script src="./unidades.js?v=2"></script><script src="./access.js?v=10"></script><script src="./shell.js?v=4"></script>
 </body></html>

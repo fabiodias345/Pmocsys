@@ -124,21 +124,19 @@ async function handle(request, response) {
     if (request.method === 'POST' && url.pathname === '/units') {
       const body = await readBody(request);
       const name = nullable(body.name);
-      const addressLine = nullable(body.addressLine);
-      const city = nullable(body.city);
-      const state = String(body.state || '').trim().toUpperCase();
       const locationCode = String(body.locationCode || '').trim().toUpperCase();
-      const clientId = Number(body.clientId);
-      if (!name || !addressLine || !city || !/^[A-Z]{2}$/.test(state) || !Number.isInteger(clientId) || !['HU', 'AEHU', 'UCC'].includes(locationCode)) return json(response, 400, { error: 'invalid_unit_data' }, request);
+      if (!name || !['HU', 'AEHU', 'UCC'].includes(locationCode)) return json(response, 400, { error: 'invalid_unit_data' }, request);
       const establishmentCode = locationCode === 'UCC' ? 'HU' : locationCode;
       const [client, establishment] = await Promise.all([
-        pool.query('SELECT id FROM clients WHERE id=$1 AND company_id=$2 AND active=true', [clientId, user.companyId]),
+        pool.query(`SELECT c.id FROM clients c WHERE c.company_id=$1 AND c.active=true
+          ORDER BY EXISTS(SELECT 1 FROM units u WHERE u.client_id=c.id AND u.location_code=$2) DESC,
+          (c.name ILIKE '%' || $3 || '%') DESC, c.id LIMIT 1`, [user.companyId, establishmentCode, establishmentCode]),
         pool.query("SELECT id FROM establishments WHERE company_id=$1 AND code=ANY($2::text[]) AND active=true LIMIT 1", [user.companyId, establishmentCode === 'AEHU' ? ['AEHU', 'HE'] : ['HU']]),
       ]);
       if (!client.rows[0] || !establishment.rows[0]) return json(response, 404, { error: 'client_or_establishment_not_found' }, request);
       if (!isGeneralAdmin(user) && establishment.rows[0].id !== user.establishmentId) return json(response, 403, { error: 'forbidden' }, request);
-      const result = await pool.query(`INSERT INTO units(client_id,name,address_line,city,state,establishment_id,location_code)
-        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [clientId, name, addressLine, city, state, establishment.rows[0].id, locationCode]);
+      const result = await pool.query(`INSERT INTO units(client_id,name,establishment_id,location_code)
+        VALUES($1,$2,$3,$4) RETURNING id`, [client.rows[0].id, name, establishment.rows[0].id, locationCode]);
       return json(response, 201, { unit: { id: result.rows[0].id } }, request);
     }
     const unitMatch = url.pathname.match(/^\/units\/(\d+)$/);
@@ -146,16 +144,14 @@ async function handle(request, response) {
       const id = Number(unitMatch[1]);
       const body = await readBody(request);
       const name = nullable(body.name);
-      const addressLine = nullable(body.addressLine);
-      const city = nullable(body.city);
-      const state = String(body.state || '').trim().toUpperCase();
       const locationCode = String(body.locationCode || '').trim().toUpperCase();
-      const clientId = Number(body.clientId);
-      if (!name || !addressLine || !city || !/^[A-Z]{2}$/.test(state) || !Number.isInteger(clientId) || !['HU', 'AEHU', 'UCC'].includes(locationCode)) return json(response, 400, { error: 'invalid_unit_data' }, request);
+      if (!name || !['HU', 'AEHU', 'UCC'].includes(locationCode)) return json(response, 400, { error: 'invalid_unit_data' }, request);
       const establishmentCode = locationCode === 'UCC' ? 'HU' : locationCode;
       const [ownedUnit, client, establishment] = await Promise.all([
         pool.query('SELECT u.id FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=$1 AND c.company_id=$4 AND ($2 OR u.establishment_id=$3)', [id, isGeneralAdmin(user), user.establishmentId, user.companyId]),
-        pool.query('SELECT id FROM clients WHERE id=$1 AND company_id=$2 AND active=true', [clientId, user.companyId]),
+        pool.query(`SELECT c.id FROM clients c WHERE c.company_id=$1 AND c.active=true
+          ORDER BY EXISTS(SELECT 1 FROM units u WHERE u.client_id=c.id AND u.location_code=$2 AND u.id<>$4) DESC,
+          (c.name ILIKE '%' || $3 || '%') DESC, c.id LIMIT 1`, [user.companyId, establishmentCode, establishmentCode, id]),
         pool.query("SELECT id FROM establishments WHERE company_id=$1 AND code=ANY($2::text[]) AND active=true LIMIT 1", [user.companyId, establishmentCode === 'AEHU' ? ['AEHU', 'HE'] : ['HU']]),
       ]);
       if (!ownedUnit.rows[0] || !client.rows[0] || !establishment.rows[0]) return json(response, 404, { error: 'unit_client_or_establishment_not_found' }, request);
@@ -163,8 +159,8 @@ async function handle(request, response) {
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
-        await db.query(`UPDATE units SET client_id=$1,name=$2,address_line=$3,city=$4,state=$5,establishment_id=$6,location_code=$7 WHERE id=$8`,
-          [clientId, name, addressLine, city, state, establishment.rows[0].id, locationCode, id]);
+        await db.query(`UPDATE units SET client_id=$1,name=$2,establishment_id=$3,location_code=$4 WHERE id=$5`,
+          [client.rows[0].id, name, establishment.rows[0].id, locationCode, id]);
         await db.query('UPDATE equipment SET establishment_id=$1 WHERE unit_id=$2', [establishment.rows[0].id, id]);
         await db.query('COMMIT');
       } catch (error) { await db.query('ROLLBACK'); throw error; }
