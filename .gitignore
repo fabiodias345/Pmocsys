@@ -7,3 +7,6 @@ coverage/
 dist/
 .worktrees/
 *.log
+tmp/
+output/
+outputs/
