@@ -1,16 +1,59 @@
-const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pool } = require('../apps/api/src/db');
 
 const [sourcePath, clientName = 'Hospital Universitário', unitName = 'HU', establishmentCode = 'HU'] = process.argv.slice(2);
 if (!sourcePath) throw new Error('Uso: node scripts/importar-frota.js <maquinas.csv> [cliente] [unidade] [HU|AEHU]');
 
-const python = [
-  'import csv, json, sys',
-  'f = open(sys.argv[1], newline="", encoding="utf-8-sig")',
-  'print(json.dumps(list(csv.DictReader(f, delimiter=";")), ensure_ascii=True))',
-].join('; ');
-const rawRows = JSON.parse(execFileSync('python', ['-c', python, path.resolve(sourcePath)], { encoding: 'utf8' }));
+function parseCsv(text) {
+  const records = [];
+  let record = [];
+  let field = '';
+  let quoted = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (quoted) {
+      if (character === '"' && text[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        field += character;
+      }
+    } else if (character === '"' && field === '') {
+      quoted = true;
+    } else if (character === ';') {
+      record.push(field);
+      field = '';
+    } else if (character === '\n' || character === '\r') {
+      if (character === '\r' && text[index + 1] === '\n') index += 1;
+      record.push(field);
+      records.push(record);
+      record = [];
+      field = '';
+    } else {
+      field += character;
+    }
+  }
+
+  if (field || record.length) {
+    record.push(field);
+    records.push(record);
+  }
+
+  const headers = records.shift()?.map((header, index) => (
+    index === 0 ? header.replace(/^\uFEFF/, '').trim() : header.trim()
+  )) || [];
+  if (!headers.includes('Fuel')) throw new Error('Arquivo CSV sem a coluna Fuel.');
+
+  return records
+    .filter((values) => values.some((value) => value.trim()))
+    .map((values) => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ''])));
+}
+
+const rawRows = parseCsv(fs.readFileSync(path.resolve(sourcePath), 'utf8'));
 const seenFuel = new Set();
 const sectorLabels = { CC: 'Centro Cirúrgico', CME: 'CME', UTI: 'UTI', PS: 'Pronto-Socorro', RX: 'Radiologia' };
 function sectorFromLocation(value) {
