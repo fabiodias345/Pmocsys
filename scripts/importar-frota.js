@@ -4,6 +4,7 @@ const { pool } = require('../apps/api/src/db');
 
 const [sourcePath, clientName = 'Hospital Universitário', unitName = 'HU', establishmentCode = 'HU'] = process.argv.slice(2);
 if (!sourcePath) throw new Error('Uso: node scripts/importar-frota.js <maquinas.csv> [cliente] [unidade] [HU|AEHU]');
+const requestedEstablishmentCode = establishmentCode.toUpperCase();
 
 function parseCsv(text) {
   const records = [];
@@ -56,6 +57,12 @@ function parseCsv(text) {
 const rawRows = parseCsv(fs.readFileSync(path.resolve(sourcePath), 'utf8'));
 const seenFuel = new Set();
 const sectorLabels = { CC: 'Centro Cirúrgico', CME: 'CME', UTI: 'UTI', PS: 'Pronto-Socorro', RX: 'Radiologia' };
+function locationFromSource(value) {
+  const location = String(value || '').trim();
+  if (!['AEHU', 'HE'].includes(requestedEstablishmentCode)) return location || null;
+  const parts = location.split('/').map((part) => part.trim()).filter(Boolean);
+  return ['AEHU', 'HE', 'AHE'].includes(parts[0]?.toUpperCase()) ? parts[1] || null : location || null;
+}
 function sectorFromLocation(value) {
   const parts = String(value || '').split('/').map((part) => part.trim()).filter(Boolean);
   const code = parts.find((part) => !['HU', 'HE', 'AEHU', 'AHE'].includes(part.toUpperCase())) || null;
@@ -65,12 +72,12 @@ const equipment = rawRows.filter((row) => Object.values(row).some((value) => Str
   const sourceFuel = String(row.Fuel ?? '').trim();
   const tag = sourceFuel && !seenFuel.has(sourceFuel) ? sourceFuel : null;
   if (sourceFuel) seenFuel.add(sourceFuel);
-  const location = String(row.Localizacao ?? '').trim() || null;
+  const location = locationFromSource(row.Localizacao);
   return { tag, location, sector: sectorFromLocation(location), model: String(row.Modelo ?? '').trim() || null, manufacturer: String(row.Marca ?? '').trim() || null, serialNumber: String(row.Serie ?? '').trim() || null, criticality: String(row.Criticidade ?? '').trim() || null, capacityLabel: String(row.Capacidade ?? '').trim() || null };
 });
 
 (async () => {
-  const code = establishmentCode.toUpperCase();
+  const code = requestedEstablishmentCode;
   if (!['HU', 'AEHU', 'HE'].includes(code)) throw new Error('Estabelecimento deve ser HU ou AEHU.');
   const internalCode = code === 'HE' ? 'AEHU' : code;
   const client = await pool.connect();
