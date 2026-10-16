@@ -11,6 +11,7 @@ const {
   isWorkingDay,
   monthKey,
   periodicityDays,
+  normalizeCriticality,
   toDateKey,
 } = require('../../../packages/shared/src/domain');
 
@@ -35,7 +36,7 @@ function workingDaysFrom(dateKey, excludedKeys) {
 // Prioridade: atraso → criticidade → setor → tag. Sem criticidade = BAIXA.
 function comparePriority(a, b) {
   if ((a.overdueDays || 0) !== (b.overdueDays || 0)) return (b.overdueDays || 0) - (a.overdueDays || 0);
-  const rankDiff = (CRITICALITY_RANK[a.criticality] ?? 2) - (CRITICALITY_RANK[b.criticality] ?? 2);
+  const rankDiff = (CRITICALITY_RANK[normalizeCriticality(a.criticality)] ?? 2) - (CRITICALITY_RANK[normalizeCriticality(b.criticality)] ?? 2);
   if (rankDiff !== 0) return rankDiff;
   const sectorDiff = String(a.sector || '').localeCompare(String(b.sector || ''), 'pt-BR');
   if (sectorDiff !== 0) return sectorDiff;

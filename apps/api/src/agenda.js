@@ -559,7 +559,7 @@ async function handleAgenda(request, response, user, url) {
       const params = [user.companyId];
       const scope = generalAdmin(user) ? '' : ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
       if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
-      const result = await pool.query(`SELECT eq.id, eq.tag AS fuel, eq.sector, eq.location, eq.model, eq.criticality, est.code AS establishment_code FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND (eq.criticality IS NULL OR trim(upper(eq.criticality)) NOT IN ('ALTA', 'MEDIA', 'BAIXA'))${scope} ORDER BY est.code, eq.sector, eq.tag`, params);
+      const result = await pool.query(`SELECT eq.id, eq.tag AS fuel, eq.sector, eq.location, eq.model, eq.criticality, est.code AS establishment_code FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND (eq.criticality IS NULL OR trim(upper(eq.criticality)) NOT IN ('ALTA', 'MEDIA', 'MÉDIA', 'BAIXA'))${scope} ORDER BY est.code, eq.sector, eq.tag`, params);
       return json(response, 200, { equipment: result.rows }, request);
     }
     const classifyMatch = url.pathname.match(/^\/agenda\/classification\/(\d+)$/);

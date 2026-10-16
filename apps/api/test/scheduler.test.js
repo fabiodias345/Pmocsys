@@ -7,6 +7,12 @@ const { allowedServiceTypes, TEAM_ROLE_LABELS, automaticDailyAssignments, manual
 // banco: `${id}:${serviceType}` → data da última conclusão.
 const equipment = (id, establishmentId = 1, criticality = 'ALTA', sector = 'UTI', tag = `TAG-${id}`) => ({ id, unitId: 10, establishmentId, sector, criticality, tag, location: null });
 
+test('criticidade MÉDIA mantém prioridade acima de BAIXA', () => {
+  const media = { criticality: 'MÉDIA', sector: 'A', tag: 'B' };
+  const baixa = { criticality: 'BAIXA', sector: 'A', tag: 'A' };
+  assert.ok(planner.comparePriority(media, baixa) < 0);
+});
+
 test('automaticDailyAssignments: HU mantém 30 filtros, 5 higienizações e libera a equipe 3 só sem corretiva', () => {
   const teams = [
     { id: 1, establishmentId: 10, role: 'filter' },
