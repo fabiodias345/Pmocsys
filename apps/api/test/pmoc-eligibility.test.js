@@ -9,6 +9,7 @@ test('PMOC aceita apenas execução concluída com evidências completas', () =>
   assert.equal(isCompletedReportRow({ ...complete, status: 'in_progress' }), false);
   assert.equal(isCompletedReportRow({ ...complete, execution_completed: false }), false);
   assert.equal(isCompletedReportRow({ ...complete, has_signature: false }), false);
+  assert.equal(isCompletedReportRow({ ...complete, record_type: 'filter_cleaning', has_signature: false }), true);
 });
 
 test('não associa registros incompletos ao dossiê do PMOC', () => {

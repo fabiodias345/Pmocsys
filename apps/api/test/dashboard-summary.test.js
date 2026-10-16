@@ -94,3 +94,26 @@ test('GET /dashboard/summary exige autenticação', async (t) => {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/dashboard/summary`);
   assert.equal(response.status, 401);
 });
+
+test('GET /dashboard/summary avisa admin após 3 chamados da mesma máquina em 90 dias', async (t) => {
+  const fixture = await seed();
+  const server = createServer();
+  t.after(async () => {
+    await cleanup(fixture);
+    await new Promise((resolve) => server.close(resolve));
+  });
+  await pool.query(`INSERT INTO service_orders (establishment_id, equipment_id, request_number, request_date, status) VALUES
+    ($1, $2, 'REC-1', current_date - 89, 'completed'),
+    ($1, $2, 'REC-2', current_date - 20, 'planned'),
+    ($1, $2, 'REC-3', current_date, 'in_progress'),
+    ($1, $2, 'REC-OLD', current_date - 90, 'completed'),
+    ($1, $2, 'REC-CANCEL', current_date, 'cancelled')`, [fixture.huId, fixture.equipmentId]);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const token = await login(`http://127.0.0.1:${server.address().port}`, fixture.adminEmail, 'SenhaTeste123');
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/dashboard/summary`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.repeatedCalls.length, 1);
+  assert.equal(body.repeatedCalls[0].equipmentId, fixture.equipmentId);
+  assert.equal(body.repeatedCalls[0].callCount, 3);
+});

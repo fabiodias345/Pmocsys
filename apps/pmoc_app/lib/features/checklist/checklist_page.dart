@@ -552,6 +552,9 @@ class _ChecklistPageState extends State<ChecklistPage>
 
   List<ChecklistField> get _fields {
     final fields = widget.checklist?.fields ?? const <ChecklistField>[];
+    if (_isFilterService) {
+      return fields.where((field) => field.fieldType != 'signature').toList();
+    }
     if (!_isDuctService) return fields;
     return fields.map((field) {
       final label = field.label.toLowerCase();
@@ -576,6 +579,7 @@ class _ChecklistPageState extends State<ChecklistPage>
 
   bool get _hasChecklist => widget.checklist != null;
   bool get _isFilterService =>
+      widget.submission?.serviceType == 'filter_cleaning' ||
       widget.checklist?.serviceType == 'filter_cleaning';
   bool get _isDuctService => widget.checklist?.serviceType == 'duct';
   bool get _isMovementService => widget.checklist?.serviceType == 'movement';
@@ -603,7 +607,11 @@ class _ChecklistPageState extends State<ChecklistPage>
   bool get _hasSignatureField =>
       _visibleFields.any((field) => field.fieldType == 'signature');
   bool get _requiresCycleSignature =>
-      widget.submission?.preventiveFinal ?? true;
+      !_isFilterService && (widget.submission?.preventiveFinal ?? true);
+  bool get _hasSectorSignature =>
+      _responsibleRecord?.status == ResponsibleSignatureStatus.signed &&
+      _responsibleRecord?.isComplete == true &&
+      _signature != null;
 
   bool _requiresNonConformityReason(ChecklistField field) =>
       !(_isCorrectiveService &&
@@ -2421,13 +2429,13 @@ class _ChecklistPageState extends State<ChecklistPage>
         !_airQualitySamples.any((sample) => sample.isComplete)) {
       return false;
     }
-    if (_isAirQualityService && _responsibleRecord?.isComplete != true) {
+    if (_isAirQualityService && !_hasSectorSignature) {
       return false;
     }
     if (_usesStandardEvidence &&
         !_isAirQualityService &&
         _requiresCycleSignature &&
-        _responsibleRecord?.isComplete != true) {
+        !_hasSectorSignature) {
       return false;
     }
     if (_usesStandardEvidence &&
@@ -2458,7 +2466,7 @@ class _ChecklistPageState extends State<ChecklistPage>
         case 'photo':
           if (!_photos.containsKey(field.id)) return false;
         case 'signature':
-          if (_requiresCycleSignature && _responsibleRecord?.isComplete != true) {
+          if (_requiresCycleSignature && !_hasSectorSignature) {
             return false;
           }
       }
@@ -2479,7 +2487,7 @@ class _ChecklistPageState extends State<ChecklistPage>
       'number' ||
       'status' => (_textAnswers[field.id]?.trim().isNotEmpty ?? false),
       'photo' => _photos.containsKey(field.id),
-      'signature' => _responsibleRecord?.isComplete == true,
+      'signature' => _hasSectorSignature,
       _ => false,
     };
   }
@@ -2493,7 +2501,7 @@ class _ChecklistPageState extends State<ChecklistPage>
         !_airQualitySamples.any((sample) => sample.isComplete)) {
       pending.add('Pelo menos uma amostra completa');
     }
-    if (_isAirQualityService && _responsibleRecord?.isComplete != true) {
+    if (_isAirQualityService && !_hasSectorSignature) {
       pending.add('Assinatura do encarregado');
     }
     for (final field in _visibleFields) {
@@ -2537,7 +2545,7 @@ class _ChecklistPageState extends State<ChecklistPage>
     if (_usesStandardEvidence &&
         !_isAirQualityService &&
         _requiresCycleSignature &&
-        _responsibleRecord?.isComplete != true) {
+        !_hasSectorSignature) {
       pending.add('Responsável do setor');
     }
     return pending;
@@ -2820,7 +2828,7 @@ class _ChecklistPageState extends State<ChecklistPage>
     final signaturePending =
         _usesStandardEvidence &&
         _requiresCycleSignature &&
-        _responsibleRecord?.isComplete != true;
+        !_hasSectorSignature;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

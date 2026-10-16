@@ -13,6 +13,9 @@ const migrations = [
   '075_unit_location_codes',
   '076_unit_optional_address',
   '077_app_sync_idempotency',
+  '078_restore_filter_checklist',
+  '079_restore_missing_checklists',
+  '080_filter_without_sector_signature',
 ];
 
 async function main() {

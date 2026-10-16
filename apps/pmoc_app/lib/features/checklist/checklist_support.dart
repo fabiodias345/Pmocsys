@@ -118,8 +118,6 @@ class ResponsibleRecordDialog extends StatefulWidget {
 class _ResponsibleRecordDialogState extends State<ResponsibleRecordDialog> {
   late final TextEditingController _name;
   late final TextEditingController _badge;
-  late final TextEditingController _reason;
-  late ResponsibleSignatureStatus _status;
   Uint8List? _signature;
 
   @override
@@ -128,25 +126,24 @@ class _ResponsibleRecordDialogState extends State<ResponsibleRecordDialog> {
     final initial = widget.initial;
     _name = TextEditingController(text: initial?.name ?? '');
     _badge = TextEditingController(text: initial?.badge ?? '');
-    _reason = TextEditingController(text: initial?.reason ?? '');
-    _status = initial?.status ?? ResponsibleSignatureStatus.signed;
-    _signature = initial?.signature;
+    _signature = initial?.status == ResponsibleSignatureStatus.signed
+        ? initial?.signature
+        : null;
   }
 
   @override
   void dispose() {
     _name.dispose();
     _badge.dispose();
-    _reason.dispose();
     super.dispose();
   }
 
   void _save() {
     final record = ResponsibleRecord(
-      status: _status,
+      status: ResponsibleSignatureStatus.signed,
       name: _name.text.trim(),
       badge: _badge.text.trim(),
-      reason: _reason.text.trim(),
+      reason: '',
       signature: _signature,
     );
     if (!record.isComplete) {
@@ -193,47 +190,15 @@ class _ResponsibleRecordDialogState extends State<ResponsibleRecordDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              SegmentedButton<ResponsibleSignatureStatus>(
-                segments: const [
-                  ButtonSegment(
-                    value: ResponsibleSignatureStatus.signed,
-                    label: Text('Assinou'),
-                  ),
-                  ButtonSegment(
-                    value: ResponsibleSignatureStatus.refused,
-                    label: Text('Nao quis assinar'),
-                  ),
-                  ButtonSegment(
-                    value: ResponsibleSignatureStatus.absent,
-                    label: Text('Ausente'),
-                  ),
-                ],
-                selected: {_status},
-                onSelectionChanged: (value) =>
-                    setState(() => _status = value.first),
-              ),
               const SizedBox(height: 16),
-              if (_status == ResponsibleSignatureStatus.signed) ...[
-                const Text(
-                  'Assinatura do responsavel',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: SignaturePad(onChanged: (value) => _signature = value),
-                ),
-              ] else ...[
-                TextField(
-                  controller: _reason,
-                  maxLines: 4,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Justificativa obrigatoria',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const Spacer(),
-              ],
+              const Text(
+                'Assinatura do responsavel',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: SignaturePad(onChanged: (value) => _signature = value),
+              ),
               FilledButton.icon(
                 onPressed: _save,
                 icon: const Icon(Icons.save_outlined),

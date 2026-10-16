@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./dashboard.css?v=3">
+<link rel="stylesheet" href="./dashboard.css?v=4">
 
 <link rel="stylesheet" href="./shell.css?v=6"></head>
 <body>
@@ -96,6 +96,11 @@
 
   </section>
 
+  <section class="overview-panel repeated-calls" id="repeated-calls" hidden>
+    <header class="panel-head"><div class="panel-title"><div><h2>Máquinas com chamados frequentes</h2><p>3 ou mais chamados nos últimos 90 dias. Verifique o histórico antes de decidir a ação.</p></div></div></header>
+    <ul id="repeated-calls-list" class="repeated-calls-list"></ul>
+  </section>
+
   <div class="grid">
     <section class="panel teams overview-panel">
       <header class="panel-head">
@@ -126,7 +131,7 @@
   </div>
 </main>
 
-<script src="./dashboard.js?v=5"></script>
+<script src="./dashboard.js?v=6"></script>
 <script src="./access.js?v=7"></script>
 <script src="./shell.js?v=3"></script>
 </body>

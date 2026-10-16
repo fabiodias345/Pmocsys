@@ -35,6 +35,19 @@ test('identifica assinatura ausente antes de avaliar as evidencias do robo', () 
   );
 });
 
+test('permite limpeza de filtro sem assinatura e mantém assinatura nos demais serviços', () => {
+  const evidence = {
+    checklistAnswers: [{ fieldId: 1, value: true }],
+    photos: [{ data: 'foto' }],
+    signature: null,
+    responsible: null,
+  };
+  assert.equal(requiredEvidenceReason({ ...evidence, requireSignature: false }), null);
+  assert.equal(requiredEvidenceReason(evidence), 'signature_required');
+  assert.equal(requiredEvidenceReason({ ...evidence, responsible: { status: 'absent', reason: 'Sem responsável' } }), 'signature_required');
+  assert.equal(requiredEvidenceReason({ ...evidence, responsible: { status: 'refused', reason: 'Recusou' } }), 'signature_required');
+});
+
 test('impede concluir duto com robo usado enquanto a sessao nao recebeu arquivos', () => {
   const answers = [{ label: 'Limpeza mecanica com robo realizada?', value: true }];
 

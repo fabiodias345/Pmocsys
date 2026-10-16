@@ -31,12 +31,10 @@ function validateUploadFile(file) {
   return { ok: true };
 }
 
-function requiredEvidenceReason({ checklistAnswers, photos, signature, responsible }) {
+function requiredEvidenceReason({ checklistAnswers, photos, signature, requireSignature = true }) {
   if (!Array.isArray(checklistAnswers) || !checklistAnswers.length) return 'checklist_required';
   if (!Array.isArray(photos) || !photos.length) return 'photos_required';
-  const responsibleException = ['refused', 'absent'].includes(responsible?.status)
-    && Boolean(responsible?.reason?.trim());
-  if (!signature && !responsibleException) return 'signature_required';
+  if (requireSignature && !signature) return 'signature_required';
   return null;
 }
 

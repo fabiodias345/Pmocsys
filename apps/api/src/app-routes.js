@@ -474,7 +474,7 @@ async function syncServices(request, response, user, body) {
         : preventiveFinal;
       const requiresFinalEvidence = preventiveCycleFinal || order.order_source !== 'agenda' || !['hygienization', 'condenser_cleaning'].includes(order.service_type);
       const cycleFinal = preventiveCycleFinal;
-      const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature: requiresFinalEvidence ? signature : 'intermediate-preventive-stage', responsible: requiresFinalEvidence ? responsible : null });
+      const evidenceReason = requiredEvidenceReason({ checklistAnswers, photos, signature: requiresFinalEvidence ? signature : 'intermediate-preventive-stage', requireSignature: order.service_type !== 'filter_cleaning' });
       if (evidenceReason) {
         results.push({ orderId, status: 'rejected', reason: evidenceReason });
         continue;

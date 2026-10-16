@@ -4,7 +4,7 @@
 //   os    — situação das ordens de serviço (pendentes, atrasadas, em andamento, concluídas)
 // Acesso: qualquer usuário autenticado, sempre no escopo da própria empresa.
 const { pool } = require('./db');
-const { fullAdmin } = require('./access');
+const { fullAdmin, technicalAdmin } = require('./access');
 const { nextAvailableWorkingDay } = require('./scheduler');
 
 function json(response, status, body, request) {
@@ -105,6 +105,24 @@ async function handleDashboardSummary(request, response, user, url) {
       osParams,
     );
 
+    const repeatedCalls = technicalAdmin(user) ? await pool.query(
+      `SELECT eq.id AS "equipmentId", eq.tag, eq.location, e.code AS "establishmentCode",
+              COUNT(*)::int AS "callCount", MAX(o.request_date) AS "lastCallDate"
+       FROM service_orders o
+       JOIN equipment eq ON eq.id = o.equipment_id
+       JOIN units u ON u.id = eq.unit_id
+       JOIN clients c ON c.id = u.client_id
+       LEFT JOIN establishments e ON e.id = COALESCE(eq.establishment_id, u.establishment_id)
+       WHERE c.company_id = $1
+         AND ($2::bigint IS NULL OR COALESCE(eq.establishment_id, u.establishment_id) = $2)
+         AND o.status <> 'cancelled'
+         AND o.request_date BETWEEN current_date - 89 AND current_date
+       GROUP BY eq.id, eq.tag, eq.location, e.code
+       HAVING COUNT(*) >= 3
+       ORDER BY COUNT(*) DESC, MAX(o.request_date) DESC, eq.tag`,
+      [companyId, establishmentId],
+    ) : { rows: [] };
+
     const teams = teamsResult.rows.map((team) => {
       const meta = team.meta || 0;
       const realizadas = team.realizadas || 0;
@@ -123,6 +141,7 @@ async function handleDashboardSummary(request, response, user, url) {
       period,
       updatedAt: new Date().toISOString(),
       teams,
+      repeatedCalls: repeatedCalls.rows,
       os: {
         pendentes: os.pendentes ?? 0,
         atrasadas: os.atrasadas ?? 0,

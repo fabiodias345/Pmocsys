@@ -66,6 +66,25 @@ function renderTeams(teams) {
   });
 }
 
+function renderRepeatedCalls(calls) {
+  const panel = document.querySelector('#repeated-calls');
+  const list = document.querySelector('#repeated-calls-list');
+  if (!panel || !list) return;
+  panel.hidden = !calls.length;
+  list.replaceChildren();
+  calls.forEach((item) => {
+    const row = document.createElement('li');
+    const machine = document.createElement('strong');
+    machine.textContent = `FUEL ${item.tag || item.equipmentId}`;
+    const detail = document.createElement('span');
+    detail.textContent = [item.establishmentCode, item.location].filter(Boolean).join(' · ');
+    const count = document.createElement('b');
+    count.textContent = `${item.callCount} chamados em 90 dias`;
+    row.append(machine, detail, count);
+    list.append(row);
+  });
+}
+
 async function loadSummary() {
   const period = document.querySelector('#period-select')?.value === 'month' ? 'month' : 'week';
   try {
@@ -74,6 +93,7 @@ async function loadSummary() {
     if (updated) updated.textContent = formatDate(data.updatedAt);
 
     renderTeams(Array.isArray(data.teams) ? data.teams : []);
+    renderRepeatedCalls(Array.isArray(data.repeatedCalls) ? data.repeatedCalls : []);
 
     const setValue = (id, value) => { const element = document.querySelector(`#${id}`); if (element) element.textContent = String(value); };
     setValue('os-pendentes', data.os.pendentes);
