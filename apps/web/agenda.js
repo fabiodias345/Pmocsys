@@ -73,6 +73,7 @@ function criticalityClass(value) { const level = String(value || '').toLocaleLow
 let allTeams = [];
 let dailyOperations = [];
 let agendaEquipment = [];
+let specialSelections = new Map();
 let agendaStandards = [];
 let scheduleMode = 'automatic';
 let pairedPreventiveCycles = new Set();
@@ -82,16 +83,37 @@ function specialWindowEstablishments() {
   return [...new Map(allTeams.map((team) => [String(team.establishmentId), { id: team.establishmentId, code: team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode }])).values()];
 }
 
-function addSpecialItemRow() {
-  const container = document.querySelector('#special-items');
-  if (!container) return;
-  const row = document.createElement('div');
-  row.className = 'special-item-row';
-  row.innerHTML = `<label>Máquina<select data-special-equipment required>${agendaEquipment.map((item) => `<option value="${item.id}">${escapeHtml(item.fuel || `#${item.id}`)} · ${escapeHtml(item.sector || item.location || '')}</option>`).join('')}</select></label><label>Equipe<select data-special-team required>${allTeams.map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}</select></label><button class="remove" type="button" aria-label="Remover máquina da janela" data-remove-special-item>✕</button>`;
-  const equipmentSelect = row.querySelector('[data-special-equipment]');
-  equipmentSelect.multiple = true;
-  equipmentSelect.insertAdjacentHTML('afterend', '<label>Serviço<select data-special-service required><option value="hygienization">Higienização</option><option value="filter_cleaning">Limpeza de filtros</option></select></label>');
-  container.append(row);
+function specialTeams() {
+  const establishmentId = Number(document.querySelector('#special-establishment').value);
+  return allTeams.filter((team) => Number(team.establishmentId) === establishmentId);
+}
+
+function renderSpecialSectors() {
+  const establishmentId = Number(document.querySelector('#special-establishment').value);
+  const sectors = [...new Set(agendaEquipment.filter((item) => Number(item.establishmentId) === establishmentId).map((item) => item.sector || 'Sem setor'))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  document.querySelector('#special-sector').innerHTML = sectors.map((sector) => `<option value="${escapeHtml(sector)}">${escapeHtml(sector)}</option>`).join('');
+  document.querySelector('#special-bulk-team').innerHTML = specialTeams().map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('');
+  renderSpecialMachines();
+}
+
+function renderSpecialMachines() {
+  const establishmentId = Number(document.querySelector('#special-establishment').value);
+  const sector = document.querySelector('#special-sector').value;
+  const search = document.querySelector('#special-search').value.trim().toLocaleLowerCase('pt-BR');
+  const machines = agendaEquipment.filter((item) => Number(item.establishmentId) === establishmentId && (item.sector || 'Sem setor') === sector && `${item.fuel || ''} ${item.location || ''}`.toLocaleLowerCase('pt-BR').includes(search));
+  const teamOptions = specialTeams().map((team) => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('');
+  document.querySelector('#special-items-body').innerHTML = machines.length ? machines.map((item) => `<tr data-special-equipment="${item.id}"><td><input type="checkbox" aria-label="Selecionar m\u00e1quina ${escapeHtml(item.fuel || `#${item.id}`)}" data-special-selected ${specialSelections.has(Number(item.id)) ? 'checked' : ''}></td><td><strong>${escapeHtml(item.fuel || `#${item.id}`)}</strong></td><td>${escapeHtml(item.location || '\u2014')}</td><td><select data-special-service aria-label="Servi\u00e7o da m\u00e1quina ${escapeHtml(item.fuel || `#${item.id}`)}"><option value="hygienization">Higieniza\u00e7\u00e3o</option><option value="filter_cleaning">Limpeza de filtros</option></select></td><td><select data-special-team aria-label="Equipe da m\u00e1quina ${escapeHtml(item.fuel || `#${item.id}`)}">${teamOptions}</select></td></tr>`).join('') : '<tr><td colspan="5">Nenhuma m\u00e1quina encontrada neste setor.</td></tr>';
+  document.querySelectorAll('#special-items-body tr[data-special-equipment]').forEach((row) => {
+    const selected = specialSelections.get(Number(row.dataset.specialEquipment));
+    if (selected) { row.querySelector('[data-special-service]').value = selected.serviceType; row.querySelector('[data-special-team]').value = selected.teamId; }
+  });
+  document.querySelector('#special-select-all').checked = machines.length > 0 && machines.every((item) => specialSelections.has(Number(item.id)));
+  updateSpecialSelectedCount();
+}
+
+function updateSpecialSelectedCount() {
+  const selected = specialSelections.size;
+  document.querySelector('#special-selected-count').textContent = `${selected} m\u00e1quina${selected === 1 ? '' : 's'} selecionada${selected === 1 ? '' : 's'}`;
 }
 
 async function openSpecialWindowPanel() {
@@ -99,19 +121,21 @@ async function openSpecialWindowPanel() {
   if (!panel) return;
   panel.hidden = !panel.hidden;
   if (panel.hidden) return;
+  specialSelections = new Map();
   if (!agendaEquipment.length) agendaEquipment = (await request('/agenda/equipment')).equipment || [];
   const establishments = specialWindowEstablishments();
   document.querySelector('#special-establishment').innerHTML = establishments.map((item) => `<option value="${item.id}">${escapeHtml(item.code)}</option>`).join('');
-  document.querySelector('#special-items').innerHTML = '';
-  addSpecialItemRow();
+  renderSpecialSectors();
   const data = await request(`/agenda/special-windows?date=${selectedDate()}`).catch(() => ({ windows: [] }));
-  document.querySelector('#special-window-list').innerHTML = (data.windows || []).map((window) => `<li><b>${escapeHtml(window.establishmentCode)} · ${escapeHtml(window.startTime)}–${escapeHtml(window.endTime)}</b><span>${window.items.length} máquina(s) · ${escapeHtml(window.reason)}</span></li>`).join('');
+  document.querySelector('#special-window-list').innerHTML = (data.windows || []).map((window) => `<li><b>${escapeHtml(window.establishmentCode)} \u00b7 ${window.startTime === '00:00' && window.endTime === '23:59' ? 'Dia inteiro' : `${escapeHtml(window.startTime)}\u2013${escapeHtml(window.endTime)}`}</b><span>${window.items.length} m\u00e1quina(s) \u00b7 ${escapeHtml(window.reason)}</span></li>`).join('');
 }
 
 async function saveSpecialWindow(event) {
   event.preventDefault();
-  const items = [...document.querySelectorAll('.special-item-row')].flatMap((row) => [...row.querySelector('[data-special-equipment]').selectedOptions].map((option) => ({ equipmentId: Number(option.value), teamId: Number(row.querySelector('[data-special-team]').value), serviceType: row.querySelector('[data-special-service]').value })));
-  await request('/agenda/special-windows', { method: 'POST', body: JSON.stringify({ date: selectedDate(), establishmentId: Number(document.querySelector('#special-establishment').value), startTime: document.querySelector('#special-start').value, endTime: document.querySelector('#special-end').value, reason: document.querySelector('#special-reason').value.trim(), items }) });
+  const items = [...specialSelections.values()];
+  if (!items.length) throw new Error('Selecione pelo menos uma m\u00e1quina.');
+  if (items.some((item) => !item.teamId)) throw new Error('Selecione uma equipe para cada m\u00e1quina.');
+  await request('/agenda/special-windows', { method: 'POST', body: JSON.stringify({ date: selectedDate(), establishmentId: Number(document.querySelector('#special-establishment').value), reason: document.querySelector('#special-reason').value.trim(), items }) });
  announce('Atendimento especial reservado. As máquinas foram retiradas da agenda normal.');
   await loadAgenda();
   await openSpecialWindowPanel();
@@ -682,9 +706,35 @@ async function renderBlockedPanel() {
 }
 
 specialWindowButton?.addEventListener('click', openSpecialWindowPanel);
-document.querySelector('#add-special-item')?.addEventListener('click', addSpecialItemRow);
-document.querySelector('#special-items')?.addEventListener('click', (event) => {
-  if (event.target.closest('[data-remove-special-item]')) event.target.closest('.special-item-row')?.remove();
+document.querySelector('#special-establishment')?.addEventListener('change', () => { specialSelections.clear(); renderSpecialSectors(); });
+document.querySelector('#special-sector')?.addEventListener('change', () => { specialSelections.clear(); renderSpecialMachines(); });
+document.querySelector('#special-search')?.addEventListener('input', renderSpecialMachines);
+document.querySelector('#special-select-all')?.addEventListener('change', (event) => {
+  document.querySelectorAll('#special-items-body tr[data-special-equipment]').forEach((row) => {
+    const checkbox = row.querySelector('[data-special-selected]');
+    checkbox.checked = event.target.checked;
+    const equipmentId = Number(row.dataset.specialEquipment);
+    if (checkbox.checked) specialSelections.set(equipmentId, { equipmentId, teamId: Number(row.querySelector('[data-special-team]').value), serviceType: row.querySelector('[data-special-service]').value });
+    else specialSelections.delete(equipmentId);
+  });
+  updateSpecialSelectedCount();
+});
+document.querySelector('#special-items-body')?.addEventListener('change', (event) => {
+  const row = event.target.closest('tr[data-special-equipment]');
+  if (!row) return;
+  const equipmentId = Number(row.dataset.specialEquipment);
+  if (row.querySelector('[data-special-selected]').checked) specialSelections.set(equipmentId, { equipmentId, teamId: Number(row.querySelector('[data-special-team]').value), serviceType: row.querySelector('[data-special-service]').value });
+  else specialSelections.delete(equipmentId);
+  updateSpecialSelectedCount();
+});
+document.querySelector('#special-apply-bulk')?.addEventListener('click', () => {
+  document.querySelectorAll('#special-items-body [data-special-selected]:checked').forEach((checkbox) => {
+    const row = checkbox.closest('tr');
+    row.querySelector('[data-special-service]').value = document.querySelector('#special-bulk-service').value;
+    row.querySelector('[data-special-team]').value = document.querySelector('#special-bulk-team').value;
+    const equipmentId = Number(row.dataset.specialEquipment);
+    specialSelections.set(equipmentId, { equipmentId, teamId: Number(row.querySelector('[data-special-team]').value), serviceType: row.querySelector('[data-special-service]').value });
+  });
 });
 document.querySelector('#special-window-form')?.addEventListener('submit', async (event) => {
   try { await saveSpecialWindow(event); } catch (error) { alert(error.message); }

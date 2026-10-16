@@ -64,7 +64,26 @@
 .daily-operation-fields select[multiple]{min-height:62px}
 .daily-operation-actions{display:flex;gap:8px;margin-top:12px}
 .daily-operation-actions button{padding:8px 11px;font-size:12px}
-.special-window-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}.special-window-form label{display:grid;gap:4px;color:#687870;font-size:11px;font-weight:bold}.special-window-form input,.special-window-form select{box-sizing:border-box;width:100%;border:1px solid #ccd9d2;border-radius:6px;padding:8px;background:#fff;color:#263a31;font:inherit;font-size:12px}.special-window-form .wide{grid-column:1/-1}.special-items{grid-column:1/-1;display:grid;gap:8px}.special-item-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;padding:8px;background:#f4faf7;border:1px solid #dce5df;border-radius:6px}.special-item-row label{display:grid;gap:4px}.special-window-list{grid-column:1/-1;margin:12px 0 0;padding:0;list-style:none}.special-window-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #dce5df;font-size:12px}.special-window-list span{color:#687870}@media(max-width:900px){.daily-operation-grid{grid-template-columns:1fr}.generation-form{grid-template-columns:1fr}.special-window-form{grid-template-columns:1fr}.special-window-form .wide{grid-column:auto}.special-item-row{grid-template-columns:1fr}}
+.special-window-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.special-window-form label{display:grid;gap:5px;color:#687870;font-size:13px;font-weight:700}
+.special-window-form input,.special-window-form select{box-sizing:border-box;width:100%;min-height:40px;border:1px solid #ccd9d2;border-radius:6px;padding:8px;background:#fff;color:#263a31;font:inherit;font-size:14px}
+.special-window-form .wide,.special-items{grid-column:1/-1}
+.special-bulk{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;padding:12px;background:#f4faf7;border:1px solid #dce5df;border-radius:8px}
+.special-bulk button{min-height:40px}
+.special-items{max-height:420px;overflow:auto;border:1px solid #dce5df;border-radius:8px}
+.special-items table{width:100%;border-collapse:collapse}
+.special-items th,.special-items td{padding:9px 10px;text-align:left;border-bottom:1px solid #e6eeea}
+.special-items th{position:sticky;top:0;background:#0c4d55;color:#fff;z-index:1}
+.special-items th:first-child,.special-items td:first-child{width:44px;text-align:center}
+.special-items tbody tr:hover{background:#f4faf7}
+.special-items select{min-width:150px}
+.special-actions{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.special-actions button{min-width:220px}
+.special-window-list{grid-column:1/-1;margin:12px 0 0;padding:0;list-style:none}
+.special-window-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #dce5df;font-size:12px}
+.special-window-list span{color:#687870}
+@media(max-width:900px){.daily-operation-grid{grid-template-columns:1fr}.generation-form{grid-template-columns:1fr}.special-window-form{grid-template-columns:1fr}.special-window-form .wide,.special-items{grid-column:auto}.special-bulk{grid-template-columns:1fr}.special-items{overflow-x:auto}.special-actions{flex-wrap:wrap}.special-actions button{width:100%}}
+
 .agenda-alert{margin-bottom:18px;padding:16px 20px;border:1px solid #e3b44c;border-left:5px solid #c67b20;background:#fff8ea;color:#7a5412;border-radius:6px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .agenda-alert strong{color:#9e6118}
 .agenda-alert .alert-actions{margin-left:auto;display:flex;gap:10px;align-items:center}
@@ -119,7 +138,6 @@
 .block-list li small{color:#9b7a2d;font-size:11px}
 .block-list .remove{margin-left:auto;border:1px solid #e0b7a8;border-radius:5px;padding:5px 9px;background:#fff5f2;color:#a53c22;font:inherit;font-size:12px;cursor:pointer}
 @media(max-width:900px){.agenda-summary{margin-left:0;flex-wrap:wrap;gap:12px}}
-.special-item-row{grid-template-columns:1fr 1fr 1fr auto}.special-item-row select[multiple]{min-height:74px}
 
 /* Indicador meteorológico: visual maior, legível e animado sem depender de emoji. */
 .page-head .weather-mini{min-width:208px;min-height:64px;padding:8px 13px;gap:12px;border:1px solid rgba(255,255,255,.28);border-radius:12px;background:rgba(255,255,255,.96);box-shadow:0 8px 22px rgba(9,73,67,.12)}

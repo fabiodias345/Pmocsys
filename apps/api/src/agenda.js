@@ -180,10 +180,10 @@ async function createSpecialWindow(user, body) {
   if (!admin(user)) throw Object.assign(new Error('forbidden'), { status: 403 });
   const date = nullable(body.date);
   const establishmentId = Number(body.establishmentId);
-  const startTime = nullable(body.startTime);
-  const endTime = nullable(body.endTime);
+  const startTime = '00:00:00';
+  const endTime = '23:59:59';
   const items = Array.isArray(body.items) ? body.items : [];
-  if (!datePattern.test(date || '') || !establishmentId || !startTime || !endTime || !items.length || !nullable(body.reason)) {
+  if (!datePattern.test(date || '') || !establishmentId || !items.length || !nullable(body.reason)) {
     throw Object.assign(new Error('special_window_required'), { status: 400 });
   }
   const client = await pool.connect();
@@ -203,7 +203,8 @@ async function createSpecialWindow(user, body) {
       const equipmentId = Number(item.equipmentId);
       const teamId = Number(item.teamId);
       const valid = (await client.query(`SELECT eq.id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id
-        JOIN teams t ON t.id = $3 WHERE eq.id = $1 AND c.company_id = $2 AND t.company_id = $2 AND t.active = true`, [equipmentId, user.companyId, teamId])).rows[0];
+        JOIN teams t ON t.id = $3 WHERE eq.id = $1 AND c.company_id = $2 AND t.company_id = $2 AND t.active = true
+          AND COALESCE(eq.establishment_id, u.establishment_id) = $4 AND t.establishment_id = $4`, [equipmentId, user.companyId, teamId, establishmentId])).rows[0];
       if (!valid) throw Object.assign(new Error('special_window_item_invalid'), { status: 400 });
       await client.query('INSERT INTO special_service_window_items (window_id, equipment_id, team_id, service_type, status) VALUES ($1, $2, $3, $4, \'released\')', [window.id, equipmentId, teamId, item.serviceType]);
       const conflict = (await client.query(`SELECT id FROM agenda_services
@@ -212,7 +213,7 @@ async function createSpecialWindow(user, body) {
           AND status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`, [equipmentId, item.serviceType])).rows[0];
       if (conflict) throw Object.assign(new Error('equipment_already_scheduled'), { status: 409 });
       await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes)
-        VALUES ($1, $2, $3, 'released', $4, $5, $6)`, [equipmentId, teamId, item.serviceType, date, date.slice(0, 7), `Janela especial ${startTime}-${endTime}: ${nullable(body.reason)}`]);
+        VALUES ($1, $2, $3, 'released', $4, $5, $6)`, [equipmentId, teamId, item.serviceType, date, date.slice(0, 7), `Atendimento especial (dia inteiro): ${nullable(body.reason)}`]);
     }
     await client.query('COMMIT');
     return window;
