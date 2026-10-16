@@ -29,8 +29,8 @@ async function seed() {
   await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at) VALUES ($1, 'Admin', $2, 'admin', $3, now())`, [companyId, `admin-rs-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
 
   const start = weekStart();
-  // 2 concluídas + 1 pendente na semana → realizadas 2 / meta 3 (67%).
-  await pool.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, completed_at) VALUES ($1, $2, 'filter_cleaning', 'completed', $3, now()), ($1, $2, 'hygienization', 'completed', $3, now()), ($1, $2, 'filter_cleaning', 'scheduled', $3, NULL)`, [equipmentId, teamId, fmt(start)]);
+  // 2 concluídas + 1 agendada; pendências por chuva/capacidade ficam fora da meta.
+  await pool.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, completed_at) VALUES ($1, $2, 'filter_cleaning', 'completed', $3, now()), ($1, $2, 'hygienization', 'completed', $3, now()), ($1, $2, 'filter_cleaning', 'scheduled', $3, NULL), ($1, $2, 'condenser_cleaning', 'pending_weather', $3, NULL), ($1, $2, 'condenser_cleaning', 'pending_capacity', $3, NULL)`, [equipmentId, teamId, fmt(start)]);
 
   const yesterday = fmt(new Date(Date.now() - 24 * 60 * 60 * 1000));
   // 1 pendente, 1 atrasada, 1 em andamento, 1 concluída, 1 cancelada (ignorada).

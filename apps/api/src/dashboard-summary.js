@@ -59,7 +59,7 @@ async function handleDashboardSummary(request, response, user, url) {
        LEFT JOIN (
          SELECT team_id,
                 COUNT(*) FILTER (WHERE status = 'completed')::int AS realizadas,
-                COUNT(*)::int AS meta
+                COUNT(*) FILTER (WHERE status NOT IN ('pending_weather', 'pending_capacity'))::int AS meta
          FROM agenda_services
          WHERE (scheduled_for >= ${bounds.start} AND scheduled_for <= ${bounds.end})
             OR scheduled_for = $2::date
