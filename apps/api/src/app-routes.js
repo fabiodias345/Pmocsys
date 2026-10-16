@@ -115,7 +115,7 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
      JOIN units u ON u.id = eq.unit_id
      LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
      WHERE ag.team_id = $1 AND ($3::boolean OR ag.scheduled_for = $2)
-       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
+       AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed')
      UNION ALL
      SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
             o.status, NULL::bigint AS "preventiveCycleId", NULL::text AS "preventiveStage", NULL::boolean AS "preventiveFinal", NULL::text AS "weatherReason",
@@ -452,7 +452,7 @@ async function syncServices(request, response, user, body) {
         `SELECT ag.id, ag.equipment_id, ag.service_type, ag.status, ag.preventive_cycle_id, ag.preventive_stage,
                 pc.condenser_due, pc.evaporator_completed_at, pc.condenser_completed_at, 'agenda' AS order_source FROM agenda_services ag
          LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
-         WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')
+         WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
          UNION ALL
          SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, NULL::boolean, NULL::timestamptz, NULL::timestamptz, 'service_order' AS order_source FROM service_orders
          WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')

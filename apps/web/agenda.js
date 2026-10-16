@@ -239,6 +239,7 @@ function renderRouteTable(orders) {
   }
   const stagesByCycle = new Map();
   orders.forEach((order) => {
+    if (order.status === 'pending_weather') return;
     if (!order.preventiveCycleId || !order.preventiveStage) return;
     const stages = stagesByCycle.get(String(order.preventiveCycleId)) || new Set();
     stages.add(order.preventiveStage);
@@ -260,7 +261,8 @@ function renderRouteTable(orders) {
   };
   const rows = allTeams.map((team) => {
     const teamOrders = orders.filter((order) => String(order.teamId) === String(team.id));
-    const open = teamOrders.filter((order) => order.status !== 'completed');
+    const weatherPending = teamOrders.filter((order) => order.status === 'pending_weather' && order.serviceType === 'condenser_cleaning' && order.scheduledFor === selectedDate());
+    const open = teamOrders.filter((order) => order.status !== 'completed' && order.status !== 'pending_weather');
     const pending = open.filter((order) => order.scheduledFor < selectedDate());
     const today = open.filter((order) => order.scheduledFor === selectedDate());
     const routeOrders = [...pending, ...today];
@@ -278,7 +280,7 @@ function renderRouteTable(orders) {
       : '<span class="route-empty">Nenhum servi&ccedil;o<br><small>Agenda livre para esta equipe.</small></span>';
     const icon = team.establishmentCode === 'AEHU' ? '&#9632;' : team.role === 'filter' ? '&#9661;' : team.role === 'corrective' ? '&#128736;' : '&#10022;';
     const details = routeOrders.length ? `<tr class="route-details-row" data-team-details="${team.id}" hidden><td colspan="${showManualControls ? 6 : 4}"><div class="route-details"><div class="route-details-head"><strong>${escapeHtml(team.name)} &middot; ${routeOrders.length} servi&ccedil;o(s)</strong><input type="search" data-team-search="${team.id}" placeholder="Pesquisar equipamento ou local" aria-label="Pesquisar servi&ccedil;os da equipe"></div><ul class="route-order-list">${routeOrders.map((order) => renderOrder(order)).join('')}</ul></div></td></tr>` : '';
-    return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${allocationLabel}</span></td>${showManualControls ? `<td>${taskOptions(team)}</td><td>${stageControl(team)}</td>` : ''}<td><div class="route-situation">${route}</div>${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>${details}`;
+    return `<tr class="route-row"><td><div class="route-team"><span class="route-icon" aria-hidden="true">${icon}</span><strong>${escapeHtml(team.name)}</strong></div></td><td><span class="route-location">${escapeHtml(team.establishmentCode === 'HE' ? 'AEHU' : team.establishmentCode)}</span></td><td><span class="route-allocation">${allocationLabel}</span></td>${showManualControls ? `<td>${taskOptions(team)}</td><td>${stageControl(team)}</td>` : ''}<td><div class="route-situation">${route}</div>${weatherPending.length ? `<small class="team-operation-special">${weatherPending.length} condensadora(s) adiada(s) por chuva</small>` : ''}${operation ? `<small class="team-operation-special">Modo: ${escapeHtml(operation.mode)}</small>` : ''}</td></tr>${details}`;
   }).join('');
   section.innerHTML = `<div class="route-panel"><div class="route-header"><div><h2>Roteiro das equipes</h2><span>Acompanhamento da carga de trabalho e servi&ccedil;os do dia.</span></div></div><div class="route-table-wrap"><table class="route-table"><thead><tr><th>Equipe</th><th>Local</th><th>Aloca&ccedil;&atilde;o de hoje</th>${showManualControls ? '<th>Tarefa da higieniza&ccedil;&atilde;o</th><th>Etapa da higieniza&ccedil;&atilde;o</th>' : ''}<th>Situa&ccedil;&atilde;o</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
