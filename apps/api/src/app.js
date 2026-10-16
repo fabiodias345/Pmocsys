@@ -37,7 +37,7 @@ function equipmentInput(body) {
   return {
     unitId: Number(body.unitId), tag: nullable(body.fuel), qrCode: nullable(body.qrCode), model: nullable(body.model),
     manufacturer: nullable(body.manufacturer), serialNumber: nullable(body.serialNumber), capacityLabel: nullable(body.capacityLabel),
-    location: nullable(body.location), criticality: nullable(body.criticality), sector: nullable(body.sector),
+    location: nullable(body.location), criticality: nullable(body.criticality) || 'BAIXA', sector: nullable(body.sector),
   };
 }
 
