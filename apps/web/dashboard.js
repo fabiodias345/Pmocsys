@@ -124,6 +124,13 @@ if (refreshBtn) {
   });
 }
 
+setInterval(() => {
+  if (!document.hidden && token) loadSummary();
+}, 60_000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && token) loadSummary();
+});
+
 const logout = document.querySelector('#logout');
 if (logout) {
   logout.addEventListener('click', () => {

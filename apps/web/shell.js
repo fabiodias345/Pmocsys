@@ -1,4 +1,26 @@
 (() => {
+  const currentVersion = window.PMOC_WEB_VERSION;
+  if (currentVersion) {
+    const checkVersion = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch('./version', { cache: 'no-store' });
+        if (!response.ok || (await response.text()) === currentVersion) return;
+        const editing = [...document.forms].some((form) => [...form.elements].some((field) => {
+          if (field.disabled || !field.matches?.('input:not([type="hidden"]), textarea, select')) return false;
+          if (field instanceof HTMLSelectElement) {
+            const original = [...field.options].findIndex((option) => option.defaultSelected);
+            return field.selectedIndex !== Math.max(0, original);
+          }
+          if (field instanceof HTMLInputElement && ['checkbox', 'radio'].includes(field.type)) return field.checked !== field.defaultChecked;
+          return field.value !== field.defaultValue;
+        }));
+        if (!editing) window.location.reload();
+      } catch {}
+    };
+    setInterval(checkVersion, 60_000);
+    document.addEventListener('visibilitychange', checkVersion);
+  }
   const header = document.querySelector('header.topbar, header.top');
   if (!header) return;
 
