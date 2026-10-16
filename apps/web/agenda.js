@@ -30,6 +30,7 @@ serviceLabels.condenser_cleaning = 'Higienização — Condensadora';
 serviceLabels.corrective = 'Manutenção corretiva';
 serviceLabels.duct = 'Limpeza de dutos';
 const roleLabels = { general: 'Limpeza + higienização', filter: 'Só limpeza de filtro', hygienization: 'Só higienização', corrective: 'Equipe principal de corretivas' };
+const isExecutableOrder = (order) => !['completed', 'pending_weather', 'pending_capacity'].includes(order.status);
 
 async function request(path, options = {}) {
   const response = await fetch(`${apiUrl}${path}`, { ...options, headers: { authorization: `Bearer ${token}`, ...(options.body ? { 'content-type': 'application/json' } : {}) } });
@@ -135,9 +136,9 @@ async function loadAgenda() {
     currentOrders = orders;
     renderWeather(weather.weather || null);
     const blocked = agenda.blocked || blockedDayFor(date);
-    document.querySelector('#summary-pending').textContent = orders.filter((order) => order.status !== 'completed').length;
+    document.querySelector('#summary-pending').textContent = orders.filter(isExecutableOrder).length;
     document.querySelector('#summary-done').textContent = orders.filter((order) => order.status === 'completed').length;
-    document.querySelector('#summary-unassigned').textContent = orders.filter((order) => !order.teamId && order.status !== 'completed').length;
+    document.querySelector('#summary-unassigned').textContent = orders.filter((order) => !order.teamId && isExecutableOrder(order)).length;
     if (blocked) {
       const reason = blocked.reason || (blocked.source === 'holiday' ? 'Feriado nacional' : 'Bloqueio manual');
       const label = blocked.source === 'manual' && blocked.id ? ' (bloqueio manual — pode remover em "Dias não úteis")' : '';
@@ -262,7 +263,7 @@ function renderRouteTable(orders) {
   const rows = allTeams.map((team) => {
     const teamOrders = orders.filter((order) => String(order.teamId) === String(team.id));
     const weatherPending = teamOrders.filter((order) => order.status === 'pending_weather' && order.serviceType === 'condenser_cleaning' && order.scheduledFor === selectedDate());
-    const open = teamOrders.filter((order) => order.status !== 'completed' && order.status !== 'pending_weather');
+    const open = teamOrders.filter(isExecutableOrder);
     const pending = open.filter((order) => order.scheduledFor < selectedDate());
     const today = open.filter((order) => order.scheduledFor === selectedDate());
     const routeOrders = [...pending, ...today];
