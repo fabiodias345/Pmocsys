@@ -7,6 +7,7 @@
 // filtros nos dois primeiros dias úteis. Equipamentos reservados para
 // higienização continuam fora desse mutirão.
 const { pool } = require('./db');
+const { TEAM_READY_SQL } = require('./team-availability');
 const { isWorkingDay, SERVICE_DURATION_MINUTES, WORKDAY_MINUTES, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const {
@@ -182,7 +183,7 @@ async function loadState(client, companyId, referenceDate, establishmentId = nul
   const establishments = (await client.query('SELECT id, code FROM establishments WHERE company_id = $1', [companyId])).rows;
   const estCode = new Map(establishments.map((row) => [String(row.id), row.code]));
   const teams = (await client.query(`SELECT t.id, t.establishment_id AS "establishmentId", t.name,
-      t.capacity_minutes AS "capacityMinutes", t.active, t.role,
+      t.capacity_minutes AS "capacityMinutes", (t.active AND ${TEAM_READY_SQL}) AS active, t.role,
       COALESCE(s.filter_cleaning, 30) AS "filterCleaning",
       COALESCE(s.hygienization, 5) AS hygienization
     FROM teams t
@@ -401,7 +402,7 @@ function canKeepOrder(team, order, modes, correctiveBusy) {
 
 async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, excludedKeys) {
   const teamById = new Map(state.teams.map((team) => [String(team.id), team]));
-  const dayOrders = state.open.filter((row) => row.scheduledFor === date && row.teamId != null).sort((a, b) => {
+  const dayOrders = state.open.filter((row) => row.scheduledFor === date).sort((a, b) => {
     const isKept = (row) => {
       const team = teamById.get(String(row.teamId));
       return ['in_progress', 'partially_completed'].includes(row.status) || Boolean(team && canKeepOrder(team, row, modes, correctiveBusy));
@@ -430,8 +431,7 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
       usedMinutes.set(String(order.teamId), (usedMinutes.get(String(order.teamId)) || 0) + minutes);
       continue;
     }
-    if (!current) continue;
-    const peers = (activeByEst.get(String(order.establishmentId || teamEstablishmentId(current))) || [])
+    const peers = (activeByEst.get(String(order.establishmentId || (current && teamEstablishmentId(current)))) || [])
       .filter((team) => String(team.id) !== String(order.teamId) && fits(team, minutes) &&
         dayServiceTypes(team, team.dailyOperation || modes[String(team.id)], correctiveBusy).includes(order.serviceType))
       .sort((a, b) => (usedMinutes.get(String(a.id)) || 0) - (usedMinutes.get(String(b.id)) || 0));
@@ -440,6 +440,10 @@ async function rebalanceDayOrders(client, state, date, modes, correctiveBusy, ex
       await client.query('UPDATE agenda_services SET team_id = $1 WHERE id = $2', [best.id, order.id]);
       order.teamId = best.id;
       usedMinutes.set(String(best.id), (usedMinutes.get(String(best.id)) || 0) + minutes);
+    } else if (!current?.active) {
+      await client.query("UPDATE agenda_services SET team_id = NULL, status = 'pending_capacity' WHERE id = $1", [order.id]);
+      order.teamId = null;
+      order.status = 'pending_capacity';
     } else {
       // Equipe volta a automático no próximo dia útil (pulando feriados/bloqueios).
       const nextDay = nextWorkingDayKey(date, excludedKeys);

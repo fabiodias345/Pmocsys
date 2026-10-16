@@ -1,4 +1,5 @@
 const { pool } = require('./db');
+const { TEAM_READY_SQL } = require('./team-availability');
 const { hashPassword } = require('./security');
 const { technicalAdmin } = require('./access');
 
@@ -40,6 +41,7 @@ async function listManagement(user) {
   const companyId = user.companyId;
   const scope = establishmentScope(user);
   const result = await pool.query(`SELECT t.id, t.name, t.role, t.is_fixed, t.nr_required, t.lab_responsible_name, t.lab_responsible_rg, t.lab_responsible_phone, t.lab_responsible_email, e.code AS establishment_code,
+    CASE WHEN t.role = 'qai_temporary' THEN true ELSE ${TEAM_READY_SQL} END AS ready,
     tech.id AS technician_id, tech.full_name AS technician_name, tech.login AS technician_login,
     tech.photo_data AS technician_photo_data, tech.photo_mime_type AS technician_photo_mime_type, tech.photo_sha256 AS technician_photo_sha256,
     ass.id AS assistant_id, ass.full_name AS assistant_name, ass.photo_data AS assistant_photo_data, ass.photo_mime_type AS assistant_photo_mime_type, ass.photo_sha256 AS assistant_photo_sha256
@@ -61,9 +63,7 @@ async function listManagement(user) {
     const technicianList = byTechnician.get(team.technician_id) || []; const assistantList = byAssistant.get(team.assistant_id) || [];
     const certifications = Object.fromEntries(TYPES.map((type) => [type, technicianList.find((item) => item.certification_type === type) || { certification_type: type, ...certificationStatus(null) }]));
     const assistantCertifications = Object.fromEntries(TYPES.map((type) => [type, assistantList.find((item) => item.certification_type === type) || { certification_type: type, ...certificationStatus(null) }]));
-    const invalidRequired = (list) => ['NR10', 'NR35'].some((type) => ['missing', 'expired'].includes(list[type].state));
-    const blocked = team.nr_required && (!team.technician_id || !team.assistant_id || invalidRequired(certifications) || invalidRequired(assistantCertifications));
-    return { ...team, establishment_label: ['HE', 'AEHU'].includes(team.establishment_code) ? 'AEHU' : team.establishment_code, certifications, assistant_certifications: assistantCertifications, ready: !blocked };
+    return { ...team, establishment_label: ['HE', 'AEHU'].includes(team.establishment_code) ? 'AEHU' : team.establishment_code, certifications, assistant_certifications: assistantCertifications };
   });
 }
 async function listPeople(companyId, table) {

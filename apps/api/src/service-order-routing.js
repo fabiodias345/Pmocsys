@@ -1,4 +1,5 @@
 const { pool } = require('./db');
+const { TEAM_READY_SQL } = require('./team-availability');
 
 // Official team priorities are documented in docs/regras-agenda-operacional.md.
 
@@ -30,6 +31,7 @@ async function routeOperationalOrder({ companyId, serviceOrderId, establishmentI
          AND ag.status IN ('planned','released','scheduled','in_progress','partially_completed','pending_capacity')) AS agenda_load
     FROM teams t
     WHERE t.company_id=$1 AND t.establishment_id=$2 AND t.active=true
+      AND ${TEAM_READY_SQL}
       AND t.name !~* '(^|[^0-9])equipe\\s*5($|[^0-9])'
   `, [companyId, establishmentId])).rows.filter((team) => roles.includes(team.role) || extraIds.has(String(team.id)));
   if (!teams.length) return { assigned: false, reason: 'no_compatible_team' };
