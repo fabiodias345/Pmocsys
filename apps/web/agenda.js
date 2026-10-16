@@ -138,7 +138,6 @@ async function loadAgenda() {
     const blocked = agenda.blocked || blockedDayFor(date);
     document.querySelector('#summary-pending').textContent = orders.filter(isExecutableOrder).length;
     document.querySelector('#summary-done').textContent = orders.filter((order) => order.status === 'completed').length;
-    document.querySelector('#summary-unassigned').textContent = orders.filter((order) => !order.teamId && isExecutableOrder(order)).length;
     if (blocked) {
       const reason = blocked.reason || (blocked.source === 'holiday' ? 'Feriado nacional' : 'Bloqueio manual');
       const label = blocked.source === 'manual' && blocked.id ? ' (bloqueio manual — pode remover em "Dias não úteis")' : '';
