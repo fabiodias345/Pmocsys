@@ -148,79 +148,6 @@ async function saveAgendaStandards(user, body) {
   }
 }
 
-async function listSpecialWindows(user, date) {
-  const scope = generalAdmin(user) ? '' : ' AND w.establishment_id = $3';
-  const params = [user.companyId, date];
-  if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
-  const result = await pool.query(`SELECT w.id, to_char(w.target_date, 'YYYY-MM-DD') AS date,
-      w.establishment_id AS "establishmentId", e.code AS "establishmentCode",
-      w.service_type AS "serviceType", to_char(w.start_time, 'HH24:MI') AS "startTime",
-      to_char(w.end_time, 'HH24:MI') AS "endTime", w.reason, w.priority, w.status,
-      json_agg(json_build_object('equipmentId', i.equipment_id, 'teamId', i.team_id,
-        'serviceType', i.service_type, 'status', i.status) ORDER BY i.team_id, i.equipment_id) AS items
-    FROM special_service_windows w
-    JOIN establishments e ON e.id = w.establishment_id
-    JOIN special_service_window_items i ON i.window_id = w.id
-    WHERE w.company_id = $1 AND w.target_date = $2${scope}
-    GROUP BY w.id, e.code ORDER BY w.start_time, w.id`, params);
-  return result.rows;
-}
-
-async function listAgendaEquipment(user) {
-  const scope = generalAdmin(user) ? '' : ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
-  const params = [user.companyId];
-  if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
-  return (await pool.query(`SELECT eq.id, eq.tag AS fuel, eq.sector, eq.location,
-      COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId"
-    FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id
-    WHERE c.company_id = $1 AND eq.active = true${scope} ORDER BY eq.sector, eq.tag`, params)).rows;
-}
-
-async function createSpecialWindow(user, body) {
-  if (!admin(user)) throw Object.assign(new Error('forbidden'), { status: 403 });
-  const date = nullable(body.date);
-  const establishmentId = Number(body.establishmentId);
-  const startTime = '00:00:00';
-  const endTime = '23:59:59';
-  const items = Array.isArray(body.items) ? body.items : [];
-  if (!datePattern.test(date || '') || !establishmentId || !items.length || !nullable(body.reason)) {
-    throw Object.assign(new Error('special_window_required'), { status: 400 });
-  }
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const establishment = (await client.query('SELECT id FROM establishments WHERE id = $1 AND company_id = $2 AND active = true', [establishmentId, user.companyId])).rows[0];
-    if (!establishment) throw Object.assign(new Error('establishment_not_found'), { status: 404 });
-    const validTypes = new Set(['filter_cleaning', 'hygienization']);
-    const normalizedItems = items.map((item) => ({ equipmentId: Number(item.equipmentId), teamId: Number(item.teamId), serviceType: nullable(item.serviceType) || 'hygienization' }));
-    if (normalizedItems.some((item) => !validTypes.has(item.serviceType))) throw Object.assign(new Error('special_window_service_invalid'), { status: 400 });
-    const windowType = new Set(normalizedItems.map((item) => item.serviceType)).size === 1 ? normalizedItems[0].serviceType : 'mixed';
-    const window = (await client.query(`INSERT INTO special_service_windows
-      (company_id, target_date, establishment_id, service_type, start_time, end_time, reason, priority, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-    [user.companyId, date, establishmentId, windowType, startTime, endTime, nullable(body.reason), Number(body.priority) || 1, user.userId])).rows[0];
-    for (const item of normalizedItems) {
-      const equipmentId = Number(item.equipmentId);
-      const teamId = Number(item.teamId);
-      const valid = (await client.query(`SELECT eq.id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id
-        JOIN teams t ON t.id = $3 WHERE eq.id = $1 AND c.company_id = $2 AND t.company_id = $2 AND t.active = true
-          AND COALESCE(eq.establishment_id, u.establishment_id) = $4 AND t.establishment_id = $4`, [equipmentId, user.companyId, teamId, establishmentId])).rows[0];
-      if (!valid) throw Object.assign(new Error('special_window_item_invalid'), { status: 400 });
-      await client.query('INSERT INTO special_service_window_items (window_id, equipment_id, team_id, service_type, status) VALUES ($1, $2, $3, $4, \'released\')', [window.id, equipmentId, teamId, item.serviceType]);
-      const conflict = (await client.query(`SELECT id FROM agenda_services
-        WHERE equipment_id = $1 AND service_type = $2
-          AND repeat_authorized = false
-          AND status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')`, [equipmentId, item.serviceType])).rows[0];
-      if (conflict) throw Object.assign(new Error('equipment_already_scheduled'), { status: 409 });
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes)
-        VALUES ($1, $2, $3, 'released', $4, $5, $6)`, [equipmentId, teamId, item.serviceType, date, date.slice(0, 7), `Atendimento especial (dia inteiro): ${nullable(body.reason)}`]);
-    }
-    await client.query('COMMIT');
-    return window;
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { client.release(); }
-}
-
 const DAILY_SERVICE_TYPES = new Set(['filter_cleaning', 'hygienization', 'condenser_cleaning']);
 
 async function saveDailyOperations(user, body) {
@@ -378,19 +305,6 @@ async function handleAgenda(request, response, user, url) {
       if (!datePattern.test(date || '')) return invalid(response, 'invalid_date');
       const operations = await listDailyOperations({ companyId: user.companyId, date });
       return json(response, 200, { date, operations }, request);
-    }
-    if (request.method === 'GET' && url.pathname === '/agenda/special-windows') {
-      const date = nullable(url.searchParams.get('date'));
-      if (!datePattern.test(date || '')) return invalid(response, 'invalid_date');
-      return json(response, 200, { date, windows: await listSpecialWindows(user, date) }, request);
-    }
-    if (request.method === 'GET' && url.pathname === '/agenda/equipment') {
-      return json(response, 200, { equipment: await listAgendaEquipment(user) }, request);
-    }
-    if (request.method === 'POST' && url.pathname === '/agenda/special-windows') {
-      const body = await readBody(request);
-      const window = await createSpecialWindow(user, body);
-      return json(response, 201, { window }, request);
     }
     if (request.method === 'PUT' && url.pathname === '/agenda/operations') {
       if (!admin(user)) return invalid(response, 'forbidden', 403);
