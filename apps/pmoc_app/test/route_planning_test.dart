@@ -5,6 +5,7 @@ import 'package:pmoc_app/services/api_client.dart';
 RouteOrder order({
   required int id,
   required String qrCode,
+  String? fuel,
   String sector = 'UTI',
   String location = '2º andar',
 }) => RouteOrder(
@@ -13,7 +14,7 @@ RouteOrder order({
   serviceType: 'hygienization',
   status: 'scheduled',
   scheduledFor: '2026-09-13',
-  fuel: 'AC-$id',
+  fuel: fuel ?? 'AC-$id',
   qrCode: qrCode,
   location: location,
   sector: sector,
@@ -48,6 +49,31 @@ void main() {
     ], 'QR-1000');
 
     expect(result?.id, 1);
+  });
+
+  test('localiza equipamento pelo FUEL lido do codigo de barras', () {
+    final result = findRouteOrderByQr([
+      order(id: 1, qrCode: 'HU-001'),
+      order(id: 2, qrCode: 'HU-002'),
+    ], ' ac-2 ');
+
+    expect(result?.id, 2);
+  });
+
+  test('aceita zeros a esquerda somente em FUEL numerico', () {
+    final target = order(id: 1, qrCode: 'HU-001', fuel: '1285009');
+    expect(orderMatchesQrOrFuel(target, '0001285009'), isTrue);
+    expect(orderMatchesQrOrFuel(target, '1285008'), isFalse);
+    expect(orderMatchesQrOrFuel(target, ''), isFalse);
+    expect(orderMatchesQrOrFuel(target, '000HU-001'), isFalse);
+  });
+
+  test('confirma equipamento pelo QR ou pelo FUEL', () {
+    final target = order(id: 2, qrCode: 'HU-002');
+
+    expect(orderMatchesQrOrFuel(target, 'hu-002'), isTrue);
+    expect(orderMatchesQrOrFuel(target, 'ac-2'), isTrue);
+    expect(orderMatchesQrOrFuel(target, 'ac-1'), isFalse);
   });
 
   test('ordena a rota por setor e local para orientar o tecnico', () {

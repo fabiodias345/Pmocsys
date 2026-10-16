@@ -529,7 +529,7 @@ class _ServicesPageState extends State<ServicesPage>
             FilledButton.icon(
               onPressed: _demo ? null : () => _scanAndOpenChecklist(context),
               icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('Ler QR Code da máquina'),
+              label: const Text('Ler QR / FUEL da máquina'),
             ),
             const SizedBox(height: 16),
           ],
@@ -838,11 +838,11 @@ class RealServiceDetailPage extends StatelessWidget {
   }
 
   Future<void> _confirmQrAndOpenChecklist(BuildContext context) async {
-    final expectedQr = order.qrCode?.trim() ?? '';
-    if (expectedQr.isEmpty) {
+    if (!(order.qrCode?.trim().isNotEmpty ?? false) &&
+        !(order.fuel?.trim().isNotEmpty ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Esta máquina não possui QR Code cadastrado.'),
+          content: Text('Esta máquina não possui QR Code nem FUEL cadastrado.'),
         ),
       );
       return;
@@ -851,10 +851,12 @@ class RealServiceDetailPage extends StatelessWidget {
       MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
     );
     if (!context.mounted || scannedQr == null) return;
-    if (normalizeQr(scannedQr) != normalizeQr(expectedQr)) {
+    if (!orderMatchesQrOrFuel(order, scannedQr)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('QR Code não confere com a máquina da rota.'),
+          content: Text(
+            'O código lido não confere com o QR ou FUEL da máquina.',
+          ),
         ),
       );
       return;
@@ -917,7 +919,7 @@ class _QrScannerPageState extends State<QrScannerPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ler QR Code')),
+    appBar: AppBar(title: const Text('Ler QR / código de barras')),
     body: Stack(
       fit: StackFit.expand,
       children: [
@@ -980,7 +982,7 @@ class _ManualCodeDialogState extends State<_ManualCodeDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Digitar QR Code'),
+    title: const Text('Digitar QR / FUEL'),
     content: TextField(
       controller: _input,
       autofocus: true,

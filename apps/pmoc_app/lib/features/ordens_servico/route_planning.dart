@@ -3,12 +3,28 @@ import '../../services/api_client.dart';
 String normalizeQr(String value) =>
     value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
 
+bool orderMatchesQrOrFuel(RouteOrder order, String scannedCode) {
+  final normalized = normalizeQr(scannedCode);
+  if (normalized.isEmpty) return false;
+  if ([
+    order.qrCode,
+    order.fuel,
+  ].any((value) => value != null && normalizeQr(value) == normalized)) {
+    return true;
+  }
+  final fuel = normalizeQr(order.fuel ?? '');
+  final digits = RegExp(r'^\d+$');
+  return digits.hasMatch(fuel) &&
+      digits.hasMatch(normalized) &&
+      fuel.replaceFirst(RegExp(r'^0+'), '') ==
+          normalized.replaceFirst(RegExp(r'^0+'), '');
+}
+
 RouteOrder? findRouteOrderByQr(List<RouteOrder> orders, String scannedQr) {
   final normalized = normalizeQr(scannedQr);
   if (normalized.isEmpty) return null;
   for (final order in orders) {
-    final qrCode = order.qrCode;
-    if (qrCode != null && normalizeQr(qrCode) == normalized) return order;
+    if (orderMatchesQrOrFuel(order, scannedQr)) return order;
   }
   return null;
 }
