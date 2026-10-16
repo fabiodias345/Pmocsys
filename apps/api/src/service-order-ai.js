@@ -20,15 +20,20 @@ function prompt() {
 async function parseServiceOrder(request, response, user) {
   if (request.method !== 'POST') return false;
   const body = await readBody(request);
-  if (!process.env.DEEPSEEK_API_KEY) return json(response, 503, { error: 'ai_not_configured' }, request);
+  if (!process.env.GEMINI_API_KEY) return json(response, 503, { error: 'ai_not_configured' }, request);
   const imageData = String(body.imageData || ''); const mediaType = String(body.mediaType || '');
   if (!ALLOWED_MEDIA.has(mediaType) || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageData)) return json(response, 400, { error: 'invalid_image' }, request);
   const bytes = Math.ceil((imageData.length - imageData.indexOf(',') - 1) * 0.75);
   if (bytes > MAX_IMAGE_BYTES) return json(response, 413, { error: 'image_too_large' }, request);
-  const upstream = await fetch('https://api.deepseek.com/chat/completions', { method: 'POST', headers: { authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: process.env.DEEPSEEK_VISION_MODEL || 'deepseek-v4-flash-vision-exp', temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: [{ type: 'text', text: prompt() }, { type: 'image_url', image_url: { url: imageData, detail: 'high' } }] }] }) });
-  const result = await upstream.json().catch(() => ({}));
-  if (!upstream.ok) { console.error('deepseek_parse_failed', upstream.status, result.error?.message || 'upstream_error'); return json(response, 502, { error: 'ai_provider_error' }, request); }
-  const content = result.choices?.[0]?.message?.content; const fields = parseJson(content);
+  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const imageBase64 = imageData.slice(imageData.indexOf(',') + 1);
+  let upstream; let result;
+  try {
+    upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt() }, { inline_data: { mime_type: mediaType, data: imageBase64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 2048 } }), signal: AbortSignal.timeout(45_000) });
+    result = await upstream.json().catch(() => ({}));
+  } catch (error) { console.error('gemini_request_failed', error.name || 'network_error'); return json(response, 502, { error: 'ai_provider_error' }, request); }
+  if (!upstream.ok) { console.error('gemini_parse_failed', upstream.status, result.error?.message || 'upstream_error'); return json(response, 502, { error: 'ai_provider_error' }, request); }
+  const content = result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join(''); const fields = parseJson(content);
   if (!fields) return json(response, 502, { error: 'ai_invalid_result' }, request);
   return json(response, 200, { fields, source: body.fileName || null, reviewedBy: user.userId || null }, request);
 }
