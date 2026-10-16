@@ -1,5 +1,36 @@
 let sessionUser = null;
 try { sessionUser = JSON.parse(localStorage.getItem('pmocsys_user') || 'null'); } catch { localStorage.removeItem('pmocsys_user'); localStorage.removeItem('pmocsys_token'); }
+const idleLimitMs = 15 * 60 * 1000;
+const activityKey = 'pmocsys_last_activity';
+function endSession() {
+  localStorage.removeItem('pmocsys_token');
+  localStorage.removeItem('pmocsys_user');
+  localStorage.removeItem(activityKey);
+  window.location.replace('./');
+  return true;
+}
+function checkInactivity() {
+  if (!localStorage.getItem('pmocsys_token')) return endSession();
+  const lastActivity = Number(localStorage.getItem(activityKey));
+  if (lastActivity && Date.now() - lastActivity >= idleLimitMs) return endSession();
+  if (!lastActivity || lastActivity > Date.now()) localStorage.setItem(activityKey, String(Date.now()));
+}
+if (sessionUser) {
+  checkInactivity();
+  let lastSavedActivity = Number(localStorage.getItem(activityKey)) || 0;
+  const recordActivity = () => {
+    if (checkInactivity()) return;
+    const now = Date.now();
+    if (now - lastSavedActivity < 30_000) return;
+    lastSavedActivity = now;
+    localStorage.setItem(activityKey, String(now));
+  };
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((event) => document.addEventListener(event, recordActivity, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkInactivity(); });
+  window.addEventListener('focus', checkInactivity);
+  window.addEventListener('storage', (event) => { if (event.key === 'pmocsys_token' && !event.newValue) endSession(); });
+  setInterval(checkInactivity, 60_000);
+}
 const role = sessionUser?.role;
 const isGeneralAdmin = role === 'admin' && !sessionUser?.establishment_id && !sessionUser?.establishmentId;
 const allowed = {
@@ -42,9 +73,7 @@ function applyAccess() {
   document.querySelectorAll('#user-initial').forEach((node) => { node.textContent = initial; });
   document.querySelectorAll('[data-logout]').forEach((button) => {
     button.addEventListener('click', () => {
-      localStorage.removeItem('pmocsys_token');
-      localStorage.removeItem('pmocsys_user');
-      window.location.replace('./');
+      endSession();
     });
   });
   document.querySelectorAll('.topnav, .nav').forEach((nav) => {

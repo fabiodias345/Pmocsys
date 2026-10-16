@@ -40,6 +40,7 @@ form.addEventListener('submit', async (event) => {
     }
     localStorage.setItem('pmocsys_token', result.token);
     localStorage.setItem('pmocsys_user', JSON.stringify(result.user));
+    localStorage.setItem('pmocsys_last_activity', String(Date.now()));
     window.location.href = './dashboard.html';
   } catch {
     showError('API indisponível. Inicie o backend e tente novamente.');
