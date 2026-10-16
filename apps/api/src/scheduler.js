@@ -509,6 +509,9 @@ async function scheduleDailyHygiene(client, { state, context, date, correctiveBu
 async function scheduleTeamAssignments(client, { state, date, assignments, respectCapacity = true, manual = false }) {
   const created = [];
   const unassigned = [];
+  const condenserWeather = assignments.some((assignment) => assignment.serviceType === 'condenser_cleaning')
+    ? await weatherForCompany(state.companyId, date) : null;
+  const condenserBlocked = !condenserWeather || condenserWeather.rain || condenserWeather.precipitationProbability >= 50;
   let context = buildContext(state, date);
   const ordered = [...assignments].sort((a, b) => (a.serviceType === 'hygienization' ? -1 : 1) - (b.serviceType === 'hygienization' ? -1 : 1));
   for (const assignment of ordered) {
@@ -528,9 +531,12 @@ async function scheduleTeamAssignments(client, { state, date, assignments, respe
         ? await ensurePreventiveCycle(client, { companyId: state.companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: assignment.serviceType === 'condenser_cleaning' || state.firstImplementation })
         : null;
       const preventiveStage = assignment.serviceType === 'hygienization' ? 'evaporator' : assignment.serviceType === 'condenser_cleaning' ? 'condenser' : null;
-      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage, notes)
-        VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, date, date.slice(0, 7), cycleId, preventiveStage, manual ? MANUAL_AGENDA_NOTE : null]);
-      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, scheduledFor: date, preventiveStage: assignment.preventiveStage, manual };
+      const pendingWeather = assignment.serviceType === 'condenser_cleaning' && condenserBlocked;
+      const status = pendingWeather ? 'pending_weather' : 'scheduled';
+      const weatherReason = pendingWeather ? (!condenserWeather ? 'Clima não verificado; reagendar a condensadora.' : `Chuva prevista (${condenserWeather.precipitationProbability ?? 0}%)`) : null;
+      await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, preventive_cycle_id, preventive_stage, notes, weather_reason, weather_checked_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $3 = 'condenser_cleaning' THEN now() ELSE NULL END) ON CONFLICT DO NOTHING`, [item.equipmentId, team.id, assignment.serviceType, status, date, date.slice(0, 7), cycleId, preventiveStage, manual ? MANUAL_AGENDA_NOTE : null, weatherReason]);
+      const order = { equipmentId: item.equipmentId, teamId: team.id, serviceType: assignment.serviceType, status, scheduledFor: date, preventiveStage: assignment.preventiveStage, manual };
       created.push(order);
       state.open.push(order);
     }
@@ -581,7 +587,6 @@ async function reserveMonthHygiene(client, { state, context, equipment, date, co
 }
 
 async function scheduleCondenserVisit(client, { state, context, date, correctiveBusy, modes, excludedKeys, companyId, limit = Number.MAX_SAFE_INTEGER, equipmentIds = null, respectCapacity = true }) {
-  if (!limit) return { weather: null, created: [] };
   const equipmentPool = equipmentIds && equipmentIds.size
     ? state.equipment.filter((item) => equipmentIds.has(String(item.id)))
     : state.equipment;
@@ -594,12 +599,12 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
   const weather = await weatherForCompany(companyId, date);
   const rainy = weather && (weather.rain || (weather.precipitationProbability != null && weather.precipitationProbability >= 50));
   if (!weather || rainy) {
-      const weatherEquipmentIds = equipmentPool.map((item) => Number(item.id)).filter(Number.isFinite);
+    const weatherEquipmentIds = state.equipment.map((item) => Number(item.id)).filter(Number.isFinite);
     if (weatherEquipmentIds.length) {
       const reason = !weather ? 'Clima não verificado; reagendar a condensadora.' : `Chuva prevista (${weather.precipitationProbability ?? 0}%)`;
       await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND equipment_id = ANY($3::bigint[]) AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, reason, weatherEquipmentIds]);
       await client.query(`UPDATE preventive_cycles SET status = 'pending_weather', updated_at = now() WHERE id IN (SELECT preventive_cycle_id FROM agenda_services WHERE service_type = 'condenser_cleaning' AND scheduled_for = $1 AND preventive_cycle_id IS NOT NULL) AND status <> 'completed'`, [date]);
-      for (const item of condenserCandidates(equipmentPool, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation })) {
+      for (const item of limit ? condenserCandidates(equipmentPool, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation }).slice(0, limit) : []) {
         const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
         await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_reason, weather_checked_at, preventive_cycle_id, preventive_stage)
           VALUES ($1, $6, 'condenser_cleaning', 'pending_weather', $2, $3, $4, $4, now(), $5, 'condenser') ON CONFLICT DO NOTHING`, [item.equipmentId, date, date.slice(0, 4), reason, cycleId, condenserTeamForPair(pairedOrders.get(String(item.equipmentId)), null)]);
@@ -607,6 +612,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     }
     return { weather, created: [] };
   }
+  if (!limit) return { weather, created: [] };
   const occupied = condenserIgnoredEquipmentIds(state.open, date, equipmentIds || new Set());
   const pendingContext = condenserSchedulingContext(state.open);
   const ignored = new Set([...pendingContext.ignored, ...occupied]);
@@ -692,21 +698,19 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
       const scheduled = await scheduleTeamAssignments(client, { state, date, assignments, respectCapacity: scheduleMode !== 'automatic', manual: scheduleMode === 'manual' });
       if (scheduleMode === 'manual') await assignManualCorrectiveOrders(client, state, date, manualAssignments);
       const pairedEquipmentIds = preventivePairEquipmentIds([...state.open, ...scheduled.created]);
-      if (pairedEquipmentIds.size) {
-        const context = buildContext(state, date);
-        await scheduleCondenserVisit(client, {
-          state,
-          context,
-          date,
-          correctiveBusy,
-          modes,
-          excludedKeys,
-          companyId,
-          limit: pairedEquipmentIds.size,
-          equipmentIds: pairedEquipmentIds,
-          respectCapacity: scheduleMode !== 'automatic',
-        });
-      }
+      const context = buildContext(state, date);
+      await scheduleCondenserVisit(client, {
+        state,
+        context,
+        date,
+        correctiveBusy,
+        modes,
+        excludedKeys,
+        companyId,
+        limit: pairedEquipmentIds.size,
+        equipmentIds: pairedEquipmentIds,
+        respectCapacity: scheduleMode !== 'automatic',
+      });
       if (scheduleMode === 'manual') {
         const selectedTeamIds = state.teams.filter((team) => team.active).map((team) => Number(team.id));
         if (selectedTeamIds.length) await client.query(`UPDATE agenda_services SET notes = CASE WHEN notes LIKE '%' || $3 || '%' THEN notes ELSE concat_ws(' ', NULLIF(notes, ''), $3) END
