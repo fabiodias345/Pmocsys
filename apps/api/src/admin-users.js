@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { sendVerificationEmail } = require('./verification-email');
 
 const ROLES = ['admin', 'admin_financial', 'admin_technical'];
-const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); };
+const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); };
 async function body(request) { let raw = ''; for await (const chunk of request) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 
 async function handleAdminUsers(request, response, user, url) {
@@ -32,6 +32,49 @@ async function handleAdminUsers(request, response, user, url) {
       console.error('admin verification resend failed', { code: error.code, message: error.message });
       const gmailError = String(error.message || '').startsWith('gmail_');
       return json(response, 502, { error: gmailError ? error.message : error.message === 'verification_email_failed:403' ? 'verification_email_failed' : 'verification_email_unavailable' }, request);
+    }
+  }
+  if (request.method === 'PATCH' && userMatch) {
+    try {
+      const targetId = Number(userMatch[1]);
+      const target = (await pool.query("SELECT id, full_name, email, phone, role, active FROM users WHERE id=$1 AND company_id=$2 AND role IN ('admin','admin_financial','admin_technical')", [targetId, user.companyId])).rows[0];
+      if (!target) return json(response, 404, { error: 'administrative_user_not_found' }, request);
+      const item = await body(request);
+      const fullName = String(item.fullName || '').trim();
+      const email = String(item.email || '').trim().toLowerCase();
+      const phone = String(item.phone || '').trim();
+      const password = String(item.password || '');
+      const role = targetId === Number(user.id) ? target.role : String(item.role || '');
+      if (!/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@uel\.br$/.test(email)) return json(response, 400, { error: 'institutional_email_required' }, request);
+      if (!fullName || !phone || (password && password.length < 8) || !ROLES.includes(role)) return json(response, 400, { error: 'valid_administrative_user_required' }, request);
+      const emailChanged = email !== target.email.toLowerCase();
+      const establishmentCode = role === 'admin_technical' ? 'HU' : role === 'admin_financial' ? 'AEHU' : null;
+      const establishment = establishmentCode
+        ? (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code = ANY($2::text[]) AND active=true ORDER BY CASE WHEN code=$3 THEN 0 ELSE 1 END LIMIT 1', [user.companyId, role === 'admin_financial' ? ['AEHU', 'HE'] : ['HU'], establishmentCode])).rows[0]
+        : null;
+      const verificationToken = emailChanged ? crypto.randomBytes(32).toString('hex') : null;
+      const tokenHash = verificationToken ? crypto.createHash('sha256').update(verificationToken).digest('hex') : null;
+      const updated = await pool.query(
+        `UPDATE users SET full_name=$1,email=$2,phone=$3,role=$4,establishment_id=$5,
+         password_hash=COALESCE($6,password_hash),
+         active=CASE WHEN $7 THEN false ELSE active END,
+         email_verification_token_hash=CASE WHEN $7 THEN $8 ELSE email_verification_token_hash END,
+         email_verification_expires_at=CASE WHEN $7 THEN now() + interval '24 hours' ELSE email_verification_expires_at END
+         WHERE id=$9 AND company_id=$10 RETURNING id,full_name,email,phone,role,active,establishment_id`,
+        [fullName, email, phone, role, establishment?.id || null, password ? hashPassword(password) : null, emailChanged, tokenHash, targetId, user.companyId],
+      );
+      if (emailChanged) {
+        try {
+          await sendVerificationEmail(user.companyId, email, fullName, verificationToken);
+        } catch (deliveryError) {
+          console.error('admin verification email failed', deliveryError.message);
+          return json(response, 200, { user: updated.rows[0], email_delivery_error: deliveryError.message }, request);
+        }
+      }
+      return json(response, 200, { user: updated.rows[0], verification_required: emailChanged }, request);
+    } catch (error) {
+      console.error('admin user update failed', { code: error.code, message: error.message, detail: error.detail });
+      return json(response, error.code === '23505' ? 409 : 500, { error: error.code === '23505' ? 'email_already_exists' : 'internal_error' }, request);
     }
   }
   if (request.method === 'DELETE' && userMatch) {
