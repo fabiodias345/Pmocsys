@@ -86,7 +86,7 @@ function renderRepeatedCalls(calls) {
 }
 
 async function loadSummary() {
-  const period = document.querySelector('#period-select')?.value === 'month' ? 'month' : 'week';
+  const period = 'month';
   try {
     const data = await request(`/dashboard/summary?period=${period}`);
     const updated = document.querySelector('#updated-at');
@@ -104,15 +104,6 @@ async function loadSummary() {
     const updated = document.querySelector('#updated-at');
     if (updated) updated.textContent = error.status === 401 ? 'Sessão expirada — faça login novamente' : 'Resumo indisponível — verifique a API';
   }
-}
-
-const periodSelect = document.querySelector('#period-select');
-const periodLabel = document.querySelector('#period-label');
-if (periodSelect) {
-  periodSelect.addEventListener('change', () => {
-    if (periodLabel) periodLabel.textContent = periodSelect.selectedOptions[0]?.textContent || 'Esta semana';
-    loadSummary();
-  });
 }
 
 const refreshBtn = document.querySelector('#refresh-btn');
