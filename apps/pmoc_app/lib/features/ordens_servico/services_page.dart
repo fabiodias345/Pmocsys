@@ -838,7 +838,9 @@ class RealServiceDetailPage extends StatelessWidget {
   }
 
   Future<void> _confirmQrAndOpenChecklist(BuildContext context) async {
-    if (!(order.qrCode?.trim().isNotEmpty ?? false) &&
+    final isDuctService = order.serviceType == 'duct';
+    if (!isDuctService &&
+        !(order.qrCode?.trim().isNotEmpty ?? false) &&
         !(order.fuel?.trim().isNotEmpty ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -847,19 +849,21 @@ class RealServiceDetailPage extends StatelessWidget {
       );
       return;
     }
-    final scannedQr = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
-    );
-    if (!context.mounted || scannedQr == null) return;
-    if (!orderMatchesQrOrFuel(order, scannedQr)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'O código lido não confere com o QR ou FUEL da máquina.',
-          ),
-        ),
+    if (!isDuctService) {
+      final scannedQr = await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
       );
-      return;
+      if (!context.mounted || scannedQr == null) return;
+      if (!orderMatchesQrOrFuel(order, scannedQr)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'O código lido não confere com o QR ou FUEL da máquina.',
+            ),
+          ),
+        );
+        return;
+      }
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
