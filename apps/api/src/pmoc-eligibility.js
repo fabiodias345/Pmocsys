@@ -1,5 +1,5 @@
 function hasCompleteEvidence(row = {}) {
-  return Boolean(row.has_checklist && row.has_photos && (row.record_type === 'filter_cleaning' || row.has_signature) && row.has_gps);
+  return Boolean(row.has_checklist && row.has_photos && ((row.record_type ?? row.service_type) === 'filter_cleaning' || row.has_signature) && row.has_gps);
 }
 
 function isCompletedReportRow(row = {}) {
