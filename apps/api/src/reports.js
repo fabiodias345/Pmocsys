@@ -66,6 +66,8 @@ function filters(url, user, establishmentId) {
   add('x.technician_id=?', url.searchParams.get('technicianId'));
   add('x.service_type=?', text(url.searchParams.get('serviceType')));
   add('x.equipment_id=?', url.searchParams.get('equipmentId'));
+  add('x.source_type=?', text(url.searchParams.get('sourceType')));
+  add('x.source_id=?', url.searchParams.get('sourceId'));
   add('x.qr_code ILIKE ?', text(url.searchParams.get('qrCode')) ? `%${url.searchParams.get('qrCode').trim()}%` : null);
   add('x.fuel ILIKE ?', text(url.searchParams.get('fuel')) ? `%${url.searchParams.get('fuel').trim()}%` : null);
   add('x.sector ILIKE ?', text(url.searchParams.get('sector')) ? `%${url.searchParams.get('sector').trim()}%` : null);
@@ -353,6 +355,15 @@ function pdfBuffer(type, data, user) {
   });
 }
 
+function reportListRow(row) {
+  const { details, preventive, ...item } = row;
+  return {
+    ...item,
+    detailsLoaded: false,
+    ...(preventive ? { preventive: Object.fromEntries(Object.entries(preventive).map(([stage, value]) => [stage, value ? reportListRow(value) : null])) } : {}),
+  };
+}
+
 async function handleReports(request, response, user, url) {
   if (!webAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
   const match = url.pathname.match(/^\/reports(?:\/([^/]+)\/pdf)?$/); if (!match) return false;
@@ -360,11 +371,12 @@ async function handleReports(request, response, user, url) {
   try {
     const queried = await queryReport(user, url); const rows = reportRows(type, queried.rows); const data = { reportType: type, filters: { from: queried.filters.from, to: queried.filters.to }, summary: summary(rows), rows, totals: summary(rows), warnings: rows.filter((row) => !hasCompleteEvidence(row)).length, generatedAt: new Date().toISOString() };
     if (match[1]) { const pdf = await pdfBufferWithRobotEvidence(type, data, user); const filename = `PMOCSYS_relatorio_${type}_${queried.filters.from}.pdf`; response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${filename}"`, 'content-length': pdf.length }); return response.end(pdf); }
+    if (url.searchParams.get('view') === 'summary') data.rows = data.rows.map(reportListRow);
     return json(response, 200, data, request);
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { handleReports, handleAppTeamReport, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+module.exports = { reportListRow, handleReports, handleAppTeamReport, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
   const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');

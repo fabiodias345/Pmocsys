@@ -26,7 +26,7 @@ const reportNames = { daily: ['Relatorio diario', 'Execucao por data'], monthly:
 const labels = { filter_cleaning: 'Filtros', hygienization: 'Preventiva / higienizacao', condenser_cleaning: 'Preventiva - condensadora', corrective: 'Corretiva', duct: 'Duto', exhaust: 'Exaustao', air_curtain: 'Cortina de ar', pressure: 'Pressao', air_quality: 'Qualidade do ar', movement: 'Movimentacao' };
 const serviceTypeFilter = document.querySelector('select[name="serviceType"]');
 if (serviceTypeFilter && !serviceTypeFilter.querySelector('option[value="air_curtain"]')) serviceTypeFilter.append(new Option('Cortina de ar', 'air_curtain'));
-let reportType = new URLSearchParams(location.search).get('reportType') || 'monthly'; let currentData = null;
+let reportType = new URLSearchParams(location.search).get('reportType') || 'monthly'; let currentData = null; let loadedReportQuery = '';
 const esc = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 async function request(path) { const response = await fetch(`${reportApi}${path}`, { headers: { authorization: `Bearer ${reportToken || ''}` } }); const data = await response.json().catch(() => ({})); if (!response.ok) throw Error(data.error || 'Nao foi possivel consultar o relatorio.'); return data; }
 function query() { const params = new URLSearchParams(new FormData(document.querySelector('#filters'))); const equipmentId = new URLSearchParams(location.search).get('equipmentId'); if (equipmentId) params.set('equipmentId', equipmentId); params.set('reportType', reportType); return params; }
@@ -39,13 +39,41 @@ function detailRows(row) { const details = row.details || {}; const answers = Ar
 function ensureAuditDialog() { if (document.querySelector('#audit-dialog')) return; document.body.insertAdjacentHTML('beforeend', '<section id="audit-dialog" class="audit-dialog" hidden><div class="audit-dialog-card"><div class="audit-dialog-head"><div><p>FICHA INDIVIDUAL DE AUDITORIA</p><h2 id="audit-title">Execucao do servico</h2></div><button class="secondary" id="audit-close" type="button">Fechar</button></div><div id="audit-content"></div><div class="audit-dialog-actions"><button class="primary" id="audit-print" type="button">Imprimir ficha</button></div></div></section>'); document.querySelector('#audit-close').onclick = closeAudit; document.querySelector('#audit-print').onclick = () => window.print(); }
 function preventiveStages(row) { const stages = row?.preventive; if (!stages) return ''; return `<h3>Etapas da preventiva anual</h3><div class="audit-grid audit-evidence"><div><b>Evaporadora</b><span>${detailValue(stages.evaporator?.status || 'Pendente')} · ${dateTime(stages.evaporator?.performed_at)}</span></div><div><b>Condensadora</b><span>${detailValue(stages.condenser?.status || 'Nao incluida')} · ${dateTime(stages.condenser?.performed_at)}</span></div><div><b>Motivo de pendencia</b><span>${detailValue(stages.condenser?.details?.weatherReason || stages.condenser?.details?.notes)}</span></div></div>`; }
 function openAudit(index) { const row = currentData?.rows?.[index]; if (!row) return; ensureAuditDialog(); document.querySelector('#audit-title').textContent = `${labels[row.service_type] || row.service_type || 'Servico'} · ${row.fuel || row.qr_code || 'Maquina'}`; document.querySelector('#audit-content').innerHTML = preventiveStages(row) + detailRows(row) + renderSignature(row.details || {}); document.querySelector('#audit-dialog').hidden = false; document.body.classList.add('audit-open'); }
+async function loadAudit(index, button) {
+  const data = currentData;
+  const row = data?.rows?.[index];
+  if (!row || button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Carregando ficha...';
+  try {
+    if (row.detailsLoaded === false) {
+      const params = new URLSearchParams(loadedReportQuery);
+      params.delete('view');
+      if (row.equipment_id) params.set('equipmentId', row.equipment_id);
+      else { params.set('sourceType', row.source_type); params.set('sourceId', row.source_id); }
+      const result = await request(`/reports?${params}`);
+      if (currentData !== data) return;
+      const detail = result.rows.find((item) => item.source_type === row.source_type && String(item.source_id) === String(row.source_id) && String(item.equipment_id) === String(row.equipment_id));
+      if (!detail) throw Error('Ficha nao encontrada. Consulte o relatorio novamente.');
+      data.rows[index] = { ...detail, detailsLoaded: true };
+    }
+    if (currentData === data) openAudit(index);
+    button.textContent = 'Ficha completa';
+  } catch (error) {
+    button.textContent = 'Tentar novamente';
+    button.title = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function closeAudit() { const dialog = document.querySelector('#audit-dialog'); if (dialog) dialog.hidden = true; document.body.classList.remove('audit-open'); }
 function render() { const body = document.querySelector('#rows'); body.innerHTML = currentData?.rows?.length ? currentData.rows.map((row, index) => `<tr><td>${esc(new Date(row.performed_at).toLocaleDateString('pt-BR'))}</td><td>${esc(labels[row.service_type] || row.service_type || '-')}</td><td>${esc(row.fuel || '-')} / ${esc(row.qr_code || '-')}</td><td>${esc(row.location || row.unit_name || '-')}</td><td>${esc(row.resolved_team_name || row.team_name || 'Sem equipe')}</td><td>${esc(row.status)}</td><td>${esc(evidence(row))} <button class="row-action" type="button" data-audit-index="${index}">Ficha completa</button></td></tr>`).join('') : '<tr><td colspan="7">Nenhum registro encontrado.</td></tr>'; const summary = currentData?.summary || {}; document.querySelector('#report-summary').textContent = `${summary.total || 0} registros · ${summary.completed || 0} concluidos · ${summary.missingEvidence || 0} sem evidencias`; document.querySelector('#report-title').textContent = reportNames[reportType][0]; }
-async function load() { try { currentData = await request(`/reports?${query()}`); render(); } catch (error) { document.querySelector('#rows').innerHTML = `<tr><td colspan="7">${esc(error.message)}</td></tr>`; } }
+async function load() { try { document.querySelector('#rows').innerHTML = '<tr><td colspan="7">Carregando relatorio...</td></tr>'; const params = query(); params.set('view', 'summary'); currentData = await request(`/reports?${params}`); loadedReportQuery = params.toString(); render(); } catch (error) { document.querySelector('#rows').innerHTML = `<tr><td colspan="7">${esc(error.message)}</td></tr>`; } }
 function setType(type) { reportType = type; document.querySelectorAll('.report-card').forEach((button) => button.classList.toggle('active', button.dataset.type === type)); load(); }
 function applyUrlFilters() { const params = new URLSearchParams(location.search); ['from', 'to', 'qrCode', 'fuel', 'sector', 'location', 'status', 'serviceType'].forEach((name) => { const value = params.get(name); if (value && document.querySelector(`[name="${name}"]`)) document.querySelector(`[name="${name}"]`).value = value; }); }
 document.querySelector('#report-cards').innerHTML = Object.entries(reportNames).map(([type, value]) => `<button class="report-card ${type === reportType ? 'active' : ''}" data-type="${type}">${value[0]}<small>${value[1]}</small></button>`).join('');
-document.querySelector('#report-cards').addEventListener('click', (event) => { const button = event.target.closest('[data-type]'); if (button) setType(button.dataset.type); }); document.querySelector('#rows').addEventListener('click', (event) => { const button = event.target.closest('[data-audit-index]'); if (button) openAudit(Number(button.dataset.auditIndex)); });
+document.querySelector('#report-cards').addEventListener('click', (event) => { const button = event.target.closest('[data-type]'); if (button) setType(button.dataset.type); }); document.querySelector('#rows').addEventListener('click', (event) => { const button = event.target.closest('[data-audit-index]'); if (button) loadAudit(Number(button.dataset.auditIndex), button); });
 const now = new Date(); document.querySelector('[name=from]').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10); document.querySelector('[name=to]').value = now.toISOString().slice(0, 10); applyUrlFilters(); document.querySelector('#filters').onsubmit = (event) => { event.preventDefault(); load(); }; document.querySelector('#print').onclick = () => window.print(); document.querySelector('#pdf').onclick = () => { window.location.href = `${reportApi}/reports/${reportType}/pdf?${query()}`; };
 document.querySelector('#csv').onclick = () => { if (!currentData) return; const head = ['Data', 'Servico', 'FUEL', 'QR Code', 'Local', 'Equipe', 'Status', 'Evidencias']; const lines = [head, ...currentData.rows.map((row) => [new Date(row.performed_at).toLocaleDateString('pt-BR'), labels[row.service_type] || row.service_type, row.fuel, row.qr_code, row.location || row.unit_name, row.resolved_team_name || row.team_name, row.status, evidence(row)])].map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(';')); const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })); link.download = `PMOCSYS_relatorio_${reportType}.csv`; link.click(); };
 function renderSignature(details) { const raw = details?.signature; const responsible = details?.responsible || {}; if (!raw || typeof raw !== 'string') return ''; const src = raw.startsWith('data:') ? raw : `data:image/png;base64,${raw}`; return `<h3>Assinatura do encarregado</h3><div class="audit-signature"><img style="max-width:360px;max-height:160px" src="${esc(src)}" alt="Assinatura do encarregado"><div class="audit-signature-meta" style="display:grid;gap:4px;margin-top:8px;color:#19382d;font-size:13px"><strong style="color:#145f4b;font-size:14px">Encarregado responsável</strong><span><b style="color:#60766b">Nome:</b> ${detailValue(responsible.name)}</span><span><b style="color:#60766b">Chapa:</b> ${detailValue(responsible.badge)}</span></div></div>`; }
