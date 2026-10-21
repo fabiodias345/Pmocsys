@@ -2,7 +2,7 @@ const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
 const { fullAdmin, webAdmin } = require('./access');
 const { uploadPageUrl } = require('./robot-evidence');
-const { isCompletedReportRow } = require('./pmoc-eligibility');
+const { hasCompleteEvidence, isCompletedReportRow } = require('./pmoc-eligibility');
 
 const SERVICE_LABELS = {
   filter_cleaning: 'Limpeza de filtros', hygienization: 'Higienização', condenser_cleaning: 'Limpeza de condensadora',
@@ -324,7 +324,7 @@ function mergePpe(first, second) {
 function reportRows(reportType, rows) {
   if (reportType === 'monthly') return rows.filter(isCompletedReportRow);
   if (reportType === 'corrective') return rows.filter((row) => row.service_type === 'corrective');
-  if (reportType === 'audit') return rows.filter((row) => row.status !== 'completed' || !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps || !row.team_id);
+  if (reportType === 'audit') return rows.filter((row) => row.status !== 'completed' || !hasCompleteEvidence(row) || !row.team_id);
   if (reportType === 'equipment') return rows;
   if (reportType === 'team') return rows.filter((row) => row.team_id || row.team_name);
   return rows;
@@ -332,7 +332,7 @@ function reportRows(reportType, rows) {
 
 function summary(rows) {
   const completed = rows.filter((row) => row.status === 'completed');
-  const missingEvidence = rows.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps);
+  const missingEvidence = rows.filter((row) => !hasCompleteEvidence(row));
   return { total: rows.length, completed: completed.length, pending: rows.filter((row) => ['planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather'].includes(row.status)).length, cancelled: rows.filter((row) => row.status === 'cancelled').length, uniqueEquipment: new Set(rows.map((row) => row.equipment_id).filter(Boolean)).size, missingEvidence: missingEvidence.length };
 }
 
@@ -358,7 +358,7 @@ async function handleReports(request, response, user, url) {
   const match = url.pathname.match(/^\/reports(?:\/([^/]+)\/pdf)?$/); if (!match) return false;
   const type = match[1] || text(url.searchParams.get('reportType')) || 'monthly'; if (!REPORTS.has(type)) return json(response, 400, { error: 'invalid_report_type' }, request);
   try {
-    const queried = await queryReport(user, url); const rows = reportRows(type, queried.rows); const data = { reportType: type, filters: { from: queried.filters.from, to: queried.filters.to }, summary: summary(rows), rows, totals: summary(rows), warnings: rows.filter((row) => !row.has_checklist || !row.has_photos || !row.has_signature || !row.has_gps).length, generatedAt: new Date().toISOString() };
+    const queried = await queryReport(user, url); const rows = reportRows(type, queried.rows); const data = { reportType: type, filters: { from: queried.filters.from, to: queried.filters.to }, summary: summary(rows), rows, totals: summary(rows), warnings: rows.filter((row) => !hasCompleteEvidence(row)).length, generatedAt: new Date().toISOString() };
     if (match[1]) { const pdf = await pdfBufferWithRobotEvidence(type, data, user); const filename = `PMOCSYS_relatorio_${type}_${queried.filters.from}.pdf`; response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${filename}"`, 'content-length': pdf.length }); return response.end(pdf); }
     return json(response, 200, data, request);
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
