@@ -4,6 +4,7 @@ const { Pool } = require('pg');
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const migrations = [
+  '067_dutos_evidencias_email',
   '069_pressao_como_checklist_corretivo',
   '070_pmoc_assinatura_destinatarios',
   '071_qai_campaign_team5_and_lab_reports',
