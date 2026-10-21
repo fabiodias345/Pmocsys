@@ -795,6 +795,17 @@ class RealServiceDetailPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(order.location ?? 'Local não informado'),
+                  if (order.serviceDescription?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Descrição do serviço',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(order.serviceDescription!.trim()),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [

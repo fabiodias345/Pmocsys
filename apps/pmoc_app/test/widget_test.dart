@@ -116,9 +116,11 @@ void main() {
       'equipmentId': '3210',
       'serviceType': 'filter_cleaning',
       'status': 'scheduled',
+      'serviceDescription': 'Equipamento sem refrigeraÃ§Ã£o',
     });
     expect(order.id, 17083);
     expect(order.equipmentId, 3210);
+    expect(order.serviceDescription, 'Equipamento sem refrigeraÃ§Ã£o');
   });
 
   test('tipos de checklist seguem a ordem operacional', () {

@@ -82,6 +82,7 @@ class RouteOrder {
     this.preventiveStage,
     this.preventiveFinal = false,
     this.weatherReason,
+    this.serviceDescription,
   });
 
   final int id;
@@ -99,6 +100,7 @@ class RouteOrder {
   final String? preventiveStage;
   final bool? preventiveFinal;
   final String? weatherReason;
+  final String? serviceDescription;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -116,6 +118,7 @@ class RouteOrder {
     'preventiveStage': preventiveStage,
     'preventiveFinal': preventiveFinal,
     'weatherReason': weatherReason,
+    'serviceDescription': serviceDescription,
   };
 
   factory RouteOrder.fromJson(Map<String, dynamic> json) => RouteOrder(
@@ -134,6 +137,7 @@ class RouteOrder {
     preventiveStage: json['preventiveStage'] as String?,
     preventiveFinal: json['preventiveFinal'] as bool?,
     weatherReason: json['weatherReason'] as String?,
+    serviceDescription: json['serviceDescription'] as String?,
   );
 }
 

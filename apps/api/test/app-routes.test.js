@@ -43,6 +43,7 @@ async function seed() {
 }
 
 async function cleanup(fixture) {
+  await pool.query(`DELETE FROM service_orders WHERE unit_id = $1`, [fixture.unitHuId]);
   await pool.query(`DELETE FROM pmoc_records WHERE company_id = $1`, [fixture.companyId]);
   await pool.query(`DELETE FROM agenda_services WHERE equipment_id IN (SELECT id FROM equipment WHERE unit_id = $1)`, [fixture.unitHuId]);
   await pool.query(`DELETE FROM service_checklist_fields WHERE checklist_id IN (SELECT id FROM service_checklist_defs WHERE company_id = $1)`, [fixture.companyId]);
@@ -133,6 +134,17 @@ test('app route: retorna rota do dia com ordens e checklists', async (t) => {
   assert.equal(route.checklists[0].fields.length, 2);
   assert.equal(route.team.id, fixture.teamFilterId);
   assert.ok(route.technician.id);
+});
+
+test('app route: inclui a descriÃ§Ã£o da ordem corretiva', async (t) => {
+  const fixture = await seed();
+  const { base } = await start(t, fixture);
+  await pool.query(`INSERT INTO service_orders (unit_id, equipment_id, team_id, request_number, service_type, service_description, execution_location, status, scheduled_for) VALUES ($1, $2, $3, $4, 'corrective', 'Equipamento sem refrigeraÃ§Ã£o', 'CME', 'scheduled', $5)`, [fixture.unitHuId, fixture.eq[0].id, fixture.teamFilterId, `OS-${fixture.suffix}`, DATE]);
+  const login = await appLogin(base, fixture.techLogin, 'Senha123');
+  const route = await appApi(base, login.token, `/app/route?date=${DATE}`);
+
+  assert.equal(route.status, 200);
+  assert.equal(route.orders[0].serviceDescription, 'Equipamento sem refrigeraÃ§Ã£o');
 });
 
 test('app sync: sincroniza registros concluídos e cria pmoc_records', async (t) => {

@@ -108,6 +108,7 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
             ag.weather_reason AS "weatherReason", to_char(ag.scheduled_for, 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
+            NULL::text AS "serviceDescription",
             COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId",
             NULL::text AS "checklistType"
      FROM agenda_services ag
@@ -122,6 +123,7 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
             to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
             eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
             eq.qr_code AS "qrCode",
+            o.service_description AS "serviceDescription",
             COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId",
             COALESCE(o.checklist_type, o.service_type) AS "checklistType"
      FROM service_orders o
