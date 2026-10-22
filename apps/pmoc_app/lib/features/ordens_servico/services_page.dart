@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../../services/api_client.dart';
+import '../../services/robot_evidence_rules.dart';
 import '../../services/offline_media_store.dart';
 import '../../services/offline_store.dart';
 import '../../services/offline_sync_service.dart';
@@ -311,16 +312,10 @@ class _ServicesPageState extends State<ServicesPage>
         }
         final robotWasUsed =
             payload['serviceType'] == 'duct' &&
-            (payload['checklistAnswers'] as List? ?? const [])
-                .whereType<Map>()
-                .any(
-                  (answer) =>
-                      answer['value'] == true &&
-                      answer['label']?.toString().toLowerCase().contains(
-                            'rob',
-                          ) ==
-                          true,
-                );
+            robotWasUsedInAnswers(
+              (payload['checklistAnswers'] as List? ?? const [])
+                  .whereType<Map>(),
+            );
         if (uploadUrl != null && uploadUrl.isNotEmpty) {
           robotLinks[orderId] = uploadUrl;
         }

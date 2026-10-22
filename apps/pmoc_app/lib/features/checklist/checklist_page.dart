@@ -14,6 +14,7 @@ import '../../services/api_client.dart';
 import '../../services/offline_store.dart';
 import '../../services/offline_media_store.dart';
 import '../../services/offline_sync_service.dart';
+import '../../services/robot_evidence_rules.dart';
 import '../ordens_servico/services_page.dart';
 import 'air_quality_samples.dart';
 import 'checklist_support.dart';
@@ -126,7 +127,9 @@ class _ChecklistPageState extends State<ChecklistPage>
     if (widget.submission != null) {
       _executionTeamSnapshot = widget.submission!.executionTeamSnapshot == null
           ? null
-          : Map<String, dynamic>.from(widget.submission!.executionTeamSnapshot!);
+          : Map<String, dynamic>.from(
+              widget.submission!.executionTeamSnapshot!,
+            );
       _prefillRoomQr();
       unawaited(_restoreDraft().catchError((_) => _restoringDraft = false));
       _draftTimer = Timer.periodic(
@@ -235,6 +238,7 @@ class _ChecklistPageState extends State<ChecklistPage>
           'startedAt': _startedAt.toUtc().toIso8601String(),
           'executionTeamSnapshot': _executionTeamSnapshot,
           'textAnswers': _textAnswers.map((k, v) => MapEntry('$k', v)),
+          'ductRobotQuestionVersion': 2,
           'yesNoAnswers': _yesNoAnswers.map((k, v) => MapEntry('$k', v)),
           'photoPaths': photoPaths,
           'nonConformityDescriptions': _nonConformityDescriptions.map(
@@ -349,7 +353,9 @@ class _ChecklistPageState extends State<ChecklistPage>
           DateTime.tryParse(restoredDraft['startedAt']?.toString() ?? '') ??
           _startedAt;
       if (restoredTeamSnapshot is Map) {
-        _executionTeamSnapshot = Map<String, dynamic>.from(restoredTeamSnapshot);
+        _executionTeamSnapshot = Map<String, dynamic>.from(
+          restoredTeamSnapshot,
+        );
       }
       for (final entry
           in (restoredDraft['textAnswers'] as Map? ?? {}).entries) {
@@ -360,7 +366,12 @@ class _ChecklistPageState extends State<ChecklistPage>
           in (restoredDraft['yesNoAnswers'] as Map? ?? {}).entries) {
         final id = int.tryParse(entry.key.toString());
         if (id != null && entry.value is bool) {
-          _yesNoAnswers[id] = entry.value as bool;
+          _yesNoAnswers[id] =
+              _isDuctService &&
+                  id == _robotField?.id &&
+                  restoredDraft['ductRobotQuestionVersion'] != 2
+              ? !(entry.value as bool)
+              : entry.value as bool;
         }
       }
       _photos.addAll(restoredPhotos);
@@ -368,7 +379,9 @@ class _ChecklistPageState extends State<ChecklistPage>
           in (restoredDraft['nonConformityDescriptions'] as Map? ?? {})
               .entries) {
         final id = int.tryParse(entry.key.toString());
-        if (id != null) _nonConformityDescriptions[id] = entry.value.toString();
+        if (id != null && !(_isDuctService && id == _robotField?.id)) {
+          _nonConformityDescriptions[id] = entry.value.toString();
+        }
       }
       _confirmedEpis.addAll(
         (restoredDraft['confirmedEpis'] as List? ?? []).map(
@@ -454,7 +467,12 @@ class _ChecklistPageState extends State<ChecklistPage>
       }
       final value = answer['value'];
       if (field?.fieldType == 'yes_no' && value is bool) {
-        yesNoAnswers['$id'] = value;
+        yesNoAnswers['$id'] =
+            _isDuctService &&
+                isRobotUseQuestion(field!.label) &&
+                !isWithoutRobotQuestion(answer['label']?.toString() ?? '')
+            ? !value
+            : value;
       } else if (field?.fieldType == 'photo') {
         final path = await saveData(value, 'field-$id');
         if (path != null) photoPaths['$id'] = path;
@@ -462,7 +480,9 @@ class _ChecklistPageState extends State<ChecklistPage>
         textAnswers['$id'] = value.toString();
       }
       final issue = answer['nonConformity'];
-      if (issue is Map && issue['description'] != null) {
+      if (issue is Map &&
+          issue['description'] != null &&
+          !(_isDuctService && id == _robotField?.id)) {
         issues['$id'] = issue['description'].toString();
       }
     }
@@ -508,6 +528,7 @@ class _ChecklistPageState extends State<ChecklistPage>
       'startedAt': record['startedAt'],
       'executionTeamSnapshot': record['executionTeamSnapshot'],
       'textAnswers': textAnswers,
+      'ductRobotQuestionVersion': 2,
       'yesNoAnswers': yesNoAnswers,
       'photoPaths': photoPaths,
       'nonConformityDescriptions': issues,
@@ -558,7 +579,9 @@ class _ChecklistPageState extends State<ChecklistPage>
     if (!_isDuctService) return fields;
     return fields.map((field) {
       final label = field.label.toLowerCase();
-      final replacement = label.contains('danos no isolamento')
+      final replacement = isRobotUseQuestion(field.label)
+          ? ductWithoutRobotQuestion
+          : label.contains('danos no isolamento')
           ? 'Isolamento dos dutos em bom estado?'
           : label.contains('umidade ou mofo identificados')
           ? 'Dutos limpos, sem mofo ou umidade?'
@@ -572,7 +595,9 @@ class _ChecklistPageState extends State<ChecklistPage>
         minValue: field.minValue,
         maxValue: field.maxValue,
         unit: field.unit,
-        helpText: field.helpText,
+        helpText: isRobotUseQuestion(field.label)
+            ? 'Sim: sem uso do robo. Nao: envie fotos ou video pelo link para concluir.'
+            : field.helpText,
       );
     }).toList();
   }
@@ -592,14 +617,12 @@ class _ChecklistPageState extends State<ChecklistPage>
       widget.checklist?.serviceType == 'hygienization' ||
       widget.checklist?.serviceType == 'condenser_cleaning';
   ChecklistField? get _robotField => _fields.cast<ChecklistField?>().firstWhere(
-    (field) =>
-        field != null &&
-        field.label.toLowerCase().contains('limpeza') &&
-        field.label.toLowerCase().contains('rob'),
+    (field) => field != null && isRobotUseQuestion(field.label),
     orElse: () => null,
   );
   bool get _robotWasUsed =>
-      _robotField != null && _yesNoAnswers[_robotField!.id] == true;
+      _robotField != null &&
+      robotEvidenceRequired(_robotField!.label, _yesNoAnswers[_robotField!.id]);
 
   // Todos os servicos usam o mesmo fluxo de evidencias; somente os campos do
   // checklist mudam conforme o tipo de servico.
@@ -614,6 +637,7 @@ class _ChecklistPageState extends State<ChecklistPage>
       _signature != null;
 
   bool _requiresNonConformityReason(ChecklistField field) =>
+      !(_isDuctService && isRobotUseQuestion(field.label)) &&
       !(_isCorrectiveService &&
           field.label.toLowerCase().contains('peças trocadas'));
 
@@ -1760,6 +1784,9 @@ class _ChecklistPageState extends State<ChecklistPage>
         if (selection.first) {
           setState(() {
             _yesNoAnswers[field.id] = true;
+            if (_isDuctService && isRobotUseQuestion(field.label)) {
+              _robotEvidence = null;
+            }
             _nonConformityDescriptions.remove(field.id);
           });
           return;
@@ -1772,7 +1799,7 @@ class _ChecklistPageState extends State<ChecklistPage>
             _nonConformityDescriptions.remove(field.id);
           }
         });
-        if (_isDuctService && field == _robotField) {
+        if (_isDuctService && field.id == _robotField?.id) {
           setState(() => _robotEvidence = null);
         }
       },
@@ -2015,7 +2042,8 @@ class _ChecklistPageState extends State<ChecklistPage>
     final submission = widget.submission;
     final equipmentId = submission?.equipmentId;
     final roomEvaluationId = submission?.roomEvaluationId;
-    if (submission == null || (equipmentId == null && roomEvaluationId == null)) {
+    if (submission == null ||
+        (equipmentId == null && roomEvaluationId == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('A amostra precisa estar vinculada a uma ordem.'),
@@ -2079,7 +2107,8 @@ class _ChecklistPageState extends State<ChecklistPage>
     final submission = widget.submission;
     final equipmentId = submission?.equipmentId;
     final roomEvaluationId = submission?.roomEvaluationId;
-    if (submission == null || (equipmentId == null && roomEvaluationId == null)) {
+    if (submission == null ||
+        (equipmentId == null && roomEvaluationId == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('A amostra precisa estar vinculada a uma ordem.'),
@@ -2148,9 +2177,11 @@ class _ChecklistPageState extends State<ChecklistPage>
                 icon: const Icon(Icons.link),
                 label: const Text('Atualizar status'),
               ),
-              Text(session.emailStatus == 'sent'
-                  ? 'Link enviado ao e-mail da empresa.'
-                  : 'Envio ao e-mail da empresa pendente.'),
+              Text(
+                session.emailStatus == 'sent'
+                    ? 'Link enviado ao e-mail da empresa.'
+                    : 'Envio ao e-mail da empresa pendente.',
+              ),
               Text('Status: ${session.status}'),
             ],
           ],

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  robotWasUsed,
   ROBOT_EVIDENCE_STATUS,
   createSessionCode,
   uploadPageUrl,
@@ -9,6 +10,17 @@ const {
   validateUploadFile,
   robotEvidenceValidationReason,
 } = require('../src/robot-evidence');
+
+test('resposta sim para servico sem robo dispensa link; nao exige arquivos', () => {
+  const question = 'O serviço foi realizado sem utilização do robô?';
+  const answers = (value) => [{ label: question, value }];
+  assert.equal(robotWasUsed(answers(true)), false);
+  assert.equal(robotWasUsed(answers(false)), true);
+  assert.equal(robotEvidenceValidationReason({ serviceType: 'duct', checklistAnswers: answers(true) }), null);
+  assert.equal(robotEvidenceValidationReason({ serviceType: 'duct', checklistAnswers: answers(false) }), 'robot_evidence_session_required');
+  assert.equal(robotEvidenceValidationReason({ serviceType: 'duct', checklistAnswers: answers(false), sessionCode: 'ABCD2345', session: { status: ROBOT_EVIDENCE_STATUS.WAITING, fileCount: 0 } }), 'robot_evidence_files_required');
+  assert.equal(robotEvidenceValidationReason({ serviceType: 'duct', checklistAnswers: answers(false), sessionCode: 'ABCD2345', session: { status: ROBOT_EVIDENCE_STATUS.RECEIVED, fileCount: 1 } }), null);
+});
 
 test('gera código curto não vazio para uma sessão de evidências', () => {
   const code = createSessionCode();

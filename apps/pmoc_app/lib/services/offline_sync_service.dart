@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'api_client.dart';
+import 'robot_evidence_rules.dart';
 import 'offline_store.dart';
 import 'offline_media_store.dart';
 
@@ -88,11 +89,7 @@ class OfflineSyncService {
 
   bool _requiresRobotEvidenceSession(Map<String, dynamic> record) =>
       record['serviceType'] == 'duct' &&
-      (record['checklistAnswers'] as List? ?? const []).whereType<Map>().any(
-        (answer) =>
-            answer['value'] == true &&
-            answer['label']?.toString().toLowerCase().contains('limpeza') ==
-                true &&
-            answer['label']?.toString().toLowerCase().contains('rob') == true,
+      robotWasUsedInAnswers(
+        (record['checklistAnswers'] as List? ?? const []).whereType<Map>(),
       );
 }

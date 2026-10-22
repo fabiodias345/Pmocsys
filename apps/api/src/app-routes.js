@@ -6,7 +6,7 @@ const { signToken, verifyToken } = require('./security');
 const { SERVICE_DURATION_MINUTES, isWorkingDay, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
-const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason, robotEvidenceValidationReason } = require('./robot-evidence');
+const { createSession, getSession, ROBOT_EVIDENCE_STATUS, requiredEvidenceReason, robotWasUsed, robotEvidenceValidationReason } = require('./robot-evidence');
 const { routeUnassignedOperationalOrders } = require('./service-order-routing');
 const { closeCampaignIfReady } = require('./room-evaluations');
 const taskPush = require('./task-push');
@@ -483,7 +483,7 @@ async function syncServices(request, response, user, body) {
       }
 
       let robotEvidenceSession = null;
-      if (order.service_type === 'duct') {
+      if (order.service_type === 'duct' && robotWasUsed(checklistAnswers)) {
         robotEvidenceSession = robotEvidenceSessionCode
           ? (await client.query(
               `SELECT rs.status, COUNT(rf.id)::int AS "fileCount"

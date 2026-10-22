@@ -38,13 +38,16 @@ function requiredEvidenceReason({ checklistAnswers, photos, signature, requireSi
   return null;
 }
 
-function robotEvidenceValidationReason({ serviceType, checklistAnswers, sessionCode, session }) {
-  if (serviceType !== 'duct') return null;
-  const robotWasUsed = (checklistAnswers || []).some((answer) => {
+function robotWasUsed(checklistAnswers) {
+  return (checklistAnswers || []).some((answer) => {
     const label = String(answer?.label || '').toLowerCase();
+    if (label.includes('sem utiliza') && label.includes('rob')) return answer?.value === false;
     return answer?.value === true && label.includes('limpeza') && label.includes('rob');
   });
-  if (!robotWasUsed) return null;
+}
+
+function robotEvidenceValidationReason({ serviceType, checklistAnswers, sessionCode, session }) {
+  if (serviceType !== 'duct' || !robotWasUsed(checklistAnswers)) return null;
   if (!sessionCode || !session) return 'robot_evidence_session_required';
   if (session.status !== ROBOT_EVIDENCE_STATUS.RECEIVED || Number(session.fileCount) < 1) {
     return 'robot_evidence_files_required';
@@ -188,4 +191,4 @@ async function serveFile(request, response, code, fileId) {
   return fs.createReadStream(target).pipe(response);
 }
 
-module.exports = { ROBOT_EVIDENCE_STATUS, MAX_FILE_BYTES, MAX_VIDEO_SECONDS, createSessionCode, uploadPageUrl, validateUploadFile, requiredEvidenceReason, robotEvidenceValidationReason, createSession, uploadFiles, getSession, serveFile };
+module.exports = { robotWasUsed, ROBOT_EVIDENCE_STATUS, MAX_FILE_BYTES, MAX_VIDEO_SECONDS, createSessionCode, uploadPageUrl, validateUploadFile, requiredEvidenceReason, robotEvidenceValidationReason, createSession, uploadFiles, getSession, serveFile };

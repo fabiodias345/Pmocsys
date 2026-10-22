@@ -191,7 +191,8 @@ async function queryReport(user, url, { teamId = null } = {}) {
     if (row.service_type === 'air_quality') {
       details = mergeAirQualityLabLinks(details, linksByRecord.get(`${row.source_id}:${row.equipment_id}`) || []);
     }
-    const robotEvidence = row.robot_evidence_session_id ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null;
+    const robotNotUsed = (details?.checklistAnswers || []).some((answer) => answer.value === true && String(answer.label || '').toLowerCase().includes('sem utiliza') && String(answer.label || '').toLowerCase().includes('rob'));
+    const robotEvidence = row.robot_evidence_session_id && !robotNotUsed ? { code: row.robot_evidence_code, status: row.robot_evidence_status, uploadUrl: uploadPageUrl(row.robot_evidence_code), ductSection: row.robot_duct_section, robotId: row.robot_id, sessionId: row.robot_evidence_session_id, files: filesBySession.get(row.robot_evidence_session_id) || [] } : null;
     return { ...reportRow, details, robotEvidence, temperature_summary: temperatureSummary(details) };
   });
   return { filters: f, rows: consolidatePreventiveRows(enriched) };
