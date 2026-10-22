@@ -24,7 +24,7 @@ const {
   toDayKey,
 } = require('./planner');
 const { weatherForCompany } = require('./weather');
-const { routeUnassignedOperationalOrders, rebalanceAutomaticallyRoutedCorrectives, HU_CORRECTIVE_TYPES } = require('./service-order-routing');
+const { routeUnassignedOperationalOrders, HU_CORRECTIVE_TYPES } = require('./service-order-routing');
 
 const TEAM_ROLE_LABELS = {
   general: 'Limpeza + higienização',
@@ -286,13 +286,13 @@ async function assignManualCorrectiveOrders(client, state, date, entries) {
     FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id
     WHERE (c.company_id = $1 OR o.establishment_id IN (SELECT id FROM establishments WHERE company_id = $1))
       AND o.service_type = ANY($2::text[]) AND COALESCE(o.scheduled_for, o.request_date) <= $3
-      AND o.status IN ('planned', 'scheduled') ORDER BY CASE o.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, o.id`, [state.companyId, HU_CORRECTIVE_TYPES, date])).rows;
+      AND o.team_id IS NULL AND o.status IN ('planned', 'scheduled') ORDER BY CASE o.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, o.id`, [state.companyId, HU_CORRECTIVE_TYPES, date])).rows;
   for (const order of orders) {
     const teams = teamsByEstablishment.get(String(order.establishmentId));
     if (!teams?.length) continue;
     teams.sort((a, b) => a.manualLoad - b.manualLoad || Number(a.id) - Number(b.id));
     const team = teams[0];
-    await client.query('UPDATE service_orders SET team_id=$2, team_name=$3, scheduled_for=$4, team_assignment_source=\'manual\' WHERE id=$1', [order.id, team.id, team.name, date]);
+    await client.query('UPDATE service_orders SET team_id=$2, team_name=$3, scheduled_for=$4, team_assignment_source=\'manual\' WHERE id=$1 AND team_id IS NULL AND status IN (\'planned\',\'scheduled\')', [order.id, team.id, team.name, date]);
     team.manualLoad += Math.max(1, Number(order.quantity) || 1) * 60;
   }
 }
@@ -817,7 +817,6 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
 async function listAgendaRows(client, companyId, date, establishmentId = null) {
   const resolveSupport = (teamEstablishmentId, targetDate) => correctiveSupportTeamIds({ companyId, establishmentId: teamEstablishmentId, date: targetDate });
   await routeUnassignedOperationalOrders(companyId, date, resolveSupport);
-  await rebalanceAutomaticallyRoutedCorrectives(companyId, date, resolveSupport);
   await rebalanceCorrectiveDayTasks({ companyId, date, establishmentId });
   const params = establishmentId ? [companyId, date, establishmentId] : [companyId, date];
   const scope = establishmentId ? ' AND COALESCE(eq.establishment_id, u.establishment_id) = $3' : '';
@@ -837,7 +836,6 @@ async function listAgendaRows(client, companyId, date, establishmentId = null) {
 async function listAgenda({ companyId, date, teamId = null, establishmentId = null }) {
   const resolveSupport = (teamEstablishmentId, targetDate) => correctiveSupportTeamIds({ companyId, establishmentId: teamEstablishmentId, date: targetDate });
   await routeUnassignedOperationalOrders(companyId, date, resolveSupport);
-  await rebalanceAutomaticallyRoutedCorrectives(companyId, date, resolveSupport);
   await rebalanceCorrectiveDayTasks({ companyId, date, establishmentId });
   const params = [companyId, date];
   const clauses = [`c.company_id = $1`, `((ag.scheduled_for <= $2 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')) OR (ag.status = 'completed' AND (ag.completed_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date))`];

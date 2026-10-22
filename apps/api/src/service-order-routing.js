@@ -47,8 +47,9 @@ async function routeOperationalOrder({ companyId, serviceOrderId, establishmentI
   const load = Number(team.order_load) + Number(team.agenda_load);
   const dispatchStatus = priority === 'urgent' || priority === 'high' ? 'ready' : 'pending';
   const source = roles.includes(team.role) ? 'automatic' : assignmentSource;
-  await queryable.query(`UPDATE service_orders SET team_id=$2, team_name=$3, dispatch_status=$4, team_assignment_source=$5
-    WHERE id=$1 AND status IN ('planned','scheduled')`, [serviceOrderId, team.id, team.name, dispatchStatus, source]);
+  const updated = await queryable.query(`UPDATE service_orders SET team_id=$2, team_name=$3, dispatch_status=$4, team_assignment_source=$5
+    WHERE id=$1 AND team_id IS NULL AND status IN ('planned','scheduled')`, [serviceOrderId, team.id, team.name, dispatchStatus, source]);
+  if (updated.rowCount === 0) return { assigned: false, reason: 'order_already_assigned_or_started' };
   return { assigned: true, teamId: team.id, teamName: team.name, capacityUsed: load, capacity: Number(team.capacity), dispatchStatus };
 }
 
@@ -86,29 +87,4 @@ async function routeUnassignedOperationalOrders(companyId, date, correctiveSuppo
   return orders.length;
 }
 
-async function rebalanceAutomaticallyRoutedCorrectives(companyId, date, correctiveSupportResolver) {
-  const orders = (await pool.query(`SELECT o.id, o.establishment_id, o.service_type, o.priority
-    FROM service_orders o JOIN establishments e ON e.id = o.establishment_id
-    WHERE e.company_id = $1 AND e.code = 'HU' AND o.team_assignment_source = 'automatic'
-      AND o.service_type = ANY($2::text[]) AND COALESCE(o.scheduled_for, o.request_date) <= $3
-      AND o.status IN ('planned', 'scheduled') ORDER BY CASE o.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, o.id`, [companyId, HU_CORRECTIVE_TYPES, date])).rows;
-  const supportByEstablishment = new Map();
-  for (const order of orders) {
-    const key = String(order.establishment_id);
-    if (!supportByEstablishment.has(key)) supportByEstablishment.set(key, await correctiveSupportResolver(order.establishment_id, date));
-    const additionalTeamIds = supportByEstablishment.get(key);
-    if (!additionalTeamIds.length) continue;
-    await routeOperationalOrder({
-      companyId,
-      serviceOrderId: order.id,
-      establishmentId: order.establishment_id,
-      serviceType: order.service_type,
-      priority: order.priority,
-      additionalTeamIds,
-      assignmentSource: 'automatic_support',
-    });
-  }
-  return orders.length;
-}
-
-module.exports = { routeOperationalOrder, routeUnassignedOperationalOrders, rebalanceAutomaticallyRoutedCorrectives, HU_CORRECTIVE_TYPES };
+module.exports = { routeOperationalOrder, routeUnassignedOperationalOrders, HU_CORRECTIVE_TYPES };
