@@ -260,13 +260,17 @@ async function handleTeamManagement(request, response, user, url) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const owner = await client.query('SELECT id, is_fixed FROM teams WHERE id=$1 AND company_id=$2 FOR UPDATE', [Number(team[1]), user.companyId]);
+        const owner = await client.query(`SELECT t.id, t.role FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.id=$1 AND t.company_id=$2 AND t.active=true${establishmentScope(user)} FOR UPDATE OF t`, [Number(team[1]), user.companyId]);
         if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'team_not_found' }, request); }
-        if (owner.rows[0].is_fixed) { await client.query('ROLLBACK'); return json(response, 409, { error: 'fixed_team_cannot_be_deleted' }, request); }
+        if (owner.rows[0].role === 'qai_temporary') { await client.query('ROLLBACK'); return json(response, 409, { error: 'qai_team_managed_by_campaign', message: 'Esta equipe deve ser encerrada pela campanha de qualidade do ar.' }, request); }
+        const pending = await client.query(`SELECT 1 FROM agenda_services WHERE team_id=$1 AND status NOT IN ('completed','cancelled')
+          UNION ALL SELECT 1 FROM service_orders WHERE team_id=$1 AND status NOT IN ('completed','cancelled')
+          UNION ALL SELECT 1 FROM room_evaluation_tasks WHERE team_id=$1 AND status NOT IN ('completed','cancelled') LIMIT 1`, [Number(team[1])]);
+        if (pending.rowCount) { await client.query('ROLLBACK'); return json(response, 409, { error: 'team_has_pending_services', message: 'Transfira ou conclua os serviços pendentes desta equipe antes de apagá-la.' }, request); }
         await client.query('UPDATE users SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
-        await client.query('UPDATE agenda_services SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
         await client.query('DELETE FROM team_compositions WHERE team_id=$1', [Number(team[1])]);
-        const result = await client.query('DELETE FROM teams WHERE id=$1 AND company_id=$2 RETURNING id', [Number(team[1]), user.companyId]);
+        await client.query('UPDATE app_push_installations SET active=false, updated_at=now() WHERE team_id=$1', [Number(team[1])]);
+        const result = await client.query('UPDATE teams SET active=false WHERE id=$1 AND company_id=$2 RETURNING id', [Number(team[1]), user.companyId]);
         await client.query('COMMIT');
         return json(response, 200, { deleted: true, id: result.rows[0].id }, request);
       } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }

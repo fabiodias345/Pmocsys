@@ -151,16 +151,17 @@ test('rotas de técnico exigem perfil técnico (financeiro recebe 403)', async (
   const remove = await api(base, financialToken, `/technicians/${fixture.techId}`, 'DELETE');
   assert.equal(remove.status, 403);
 });
-test('DELETE /teams/:id preserva equipe fixa e permite apagar equipe criada', async (t) => {
+test('DELETE /teams/:id remove equipe fixa da operacao preservando o cadastro historico', async (t) => {
   const fixture = await seed();
   const { base, adminToken } = await start(t, fixture);
   await pool.query('UPDATE teams SET is_fixed=true WHERE id=$1', [fixture.teamId]);
   const fixed = await api(base, adminToken, `/teams/${fixture.teamId}`, 'DELETE');
-  assert.equal(fixed.status, 409);
-  await pool.query('UPDATE teams SET is_fixed=false WHERE id=$1', [fixture.teamId]);
-  const removable = await api(base, adminToken, `/teams/${fixture.teamId}`, 'DELETE');
-  assert.equal(removable.status, 200);
-  assert.equal(removable.deleted, true);
+  assert.equal(fixed.status, 200);
+  assert.equal(fixed.deleted, true);
+  const saved = (await pool.query('SELECT active FROM teams WHERE id=$1', [fixture.teamId])).rows[0];
+  assert.equal(saved.active, false);
+  assert.equal((await pool.query('SELECT 1 FROM team_compositions WHERE team_id=$1', [fixture.teamId])).rowCount, 0);
+
 });
 test('POST /teams cria laboratório para avaliações de salas', async (t) => {
   const fixture = await seed();
