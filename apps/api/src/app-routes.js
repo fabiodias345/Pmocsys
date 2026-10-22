@@ -454,13 +454,13 @@ async function syncServices(request, response, user, body) {
         `SELECT ag.id, ag.equipment_id, ag.service_type, ag.status, ag.preventive_cycle_id, ag.preventive_stage,
                 pc.condenser_due, pc.evaporator_completed_at, pc.condenser_completed_at, 'agenda' AS order_source FROM agenda_services ag
          LEFT JOIN preventive_cycles pc ON pc.id = ag.preventive_cycle_id
-         WHERE ag.id = $1 AND ag.team_id = $2 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
+         WHERE ag.id = $1 AND ag.team_id = $2 AND ($3::text IS NULL OR $3='agenda') AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed')
          UNION ALL
          SELECT id, equipment_id, service_type, status, NULL::bigint, NULL::text, NULL::boolean, NULL::timestamptz, NULL::timestamptz, 'service_order' AS order_source FROM service_orders
-         WHERE id = $1 AND team_id = $2 AND service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
+         WHERE id = $1 AND team_id = $2 AND ($3::text IS NULL OR $3='service_order') AND service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
            AND status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
          LIMIT 1`,
-        [orderId, tech.team_id],
+        [orderId, tech.team_id, record.orderSource || null],
       )).rows[0];
 
       if (!order) {
@@ -484,6 +484,7 @@ async function syncServices(request, response, user, body) {
 
       let robotEvidenceSession = null;
       if (order.service_type === 'duct' && robotWasUsed(checklistAnswers)) {
+        if (robotEvidenceSessionCode) await client.query('SELECT id FROM robot_evidence_sessions WHERE session_code=$1 AND company_id=$2 FOR UPDATE', [robotEvidenceSessionCode, tech.company_id]);
         robotEvidenceSession = robotEvidenceSessionCode
           ? (await client.query(
               `SELECT rs.status, COUNT(rf.id)::int AS "fileCount"
@@ -820,4 +821,4 @@ async function readBody(request) {
   return raw ? JSON.parse(raw) : {};
 }
 
-module.exports = { handleAppRoutes, appLogin };
+module.exports = { handleAppRoutes, appLogin, syncServices };

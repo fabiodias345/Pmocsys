@@ -169,6 +169,7 @@ async function uploadFiles(request, response, code) {
       }
       const count = Number((await pool.query('SELECT COUNT(*)::int AS count FROM robot_evidence_files WHERE session_id=$1', [session.id])).rows[0].count);
       if (count) await pool.query('UPDATE robot_evidence_sessions SET status=$2, received_at=now() WHERE id=$1', [session.id, ROBOT_EVIDENCE_STATUS.RECEIVED]);
+      if (count) await require('./robot-completion').completeRobotExecution(session);
       return json(response, 200, { status: count ? ROBOT_EVIDENCE_STATUS.RECEIVED : ROBOT_EVIDENCE_STATUS.WAITING, received: count, rejected }, request);
     } catch (error) { return json(response, 500, { error: 'robot_evidence_upload_failed' }, request); }
   });
