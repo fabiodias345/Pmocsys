@@ -35,6 +35,23 @@ test('monta link recuperavel para envio das evidencias do robo', () => {
   );
 });
 
+test('link do robo usa endereco publico do web quando nao ha configuracao especifica', () => {
+  const previousWeb = process.env.WEB_BASE_URL;
+  const previousRobotWeb = process.env.PMOC_WEB_PUBLIC_URL;
+  try {
+    delete process.env.PMOC_WEB_PUBLIC_URL;
+    process.env.WEB_BASE_URL = 'https://example.test/';
+    assert.equal(uploadPageUrl('ABCD2345'), 'https://example.test/evidencias-robo.html?code=ABCD2345');
+    process.env.PMOC_WEB_PUBLIC_URL = 'https://robot.example.test';
+    assert.equal(uploadPageUrl('ABCD2345'), 'https://robot.example.test/evidencias-robo.html?code=ABCD2345');
+  } finally {
+    if (previousWeb === undefined) delete process.env.WEB_BASE_URL;
+    else process.env.WEB_BASE_URL = previousWeb;
+    if (previousRobotWeb === undefined) delete process.env.PMOC_WEB_PUBLIC_URL;
+    else process.env.PMOC_WEB_PUBLIC_URL = previousRobotWeb;
+  }
+});
+
 test('identifica assinatura ausente antes de avaliar as evidencias do robo', () => {
   assert.equal(
     requiredEvidenceReason({

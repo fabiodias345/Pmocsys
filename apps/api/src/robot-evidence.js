@@ -56,7 +56,7 @@ function robotEvidenceValidationReason({ serviceType, checklistAnswers, sessionC
 }
 
 function uploadPageUrl(code) {
-  const configured = process.env.PMOC_WEB_PUBLIC_URL || 'http://localhost:4173';
+  const configured = process.env.PMOC_WEB_PUBLIC_URL || process.env.WEB_BASE_URL || 'http://localhost:4173';
   return `${configured.replace(/\/$/, '')}/evidencias-robo.html?code=${encodeURIComponent(code)}`;
 }
 
