@@ -28,15 +28,12 @@ test('lista omite detalhes pesados de todas as etapas sem alterar a ficha', () =
 });
 
 const source = fs.readFileSync(path.join(__dirname, '../../web/relatorios.js'), 'utf8');
-test('pendência mostra status em português e rejeita link inseguro', () => {
-  const helpers = source.slice(source.indexOf('function statusLabel('), source.indexOf('function renderPendingDucts('));
-  const render = new Function('esc', `${helpers}; return pendingDuctMarkup;`)((value) => String(value));
-  const row = { source_id: 23, fuel: '10000', status: 'partially_completed', robotEvidence: { uploadUrl: 'https://example.test/upload' } };
-  assert.match(render([row]), /Parcialmente concluído/);
-  assert.match(render([row]), /href="https:\/\/example.test\/upload"/);
-  assert.match(render([row]), /não incluídos na medição/);
-  row.robotEvidence.uploadUrl = 'javascript:alert(1)';
-  assert.doesNotMatch(render([row]), /href=/);
+test('link do robô fica na tabela e rejeita protocolo inseguro', () => {
+  const helper = source.slice(source.indexOf('function robotUploadLink('), source.indexOf('function render() {'));
+  const render = new Function('esc', `${helper}; return robotUploadLink;`)(String);
+  assert.match(render({ robotEvidence: { uploadUrl: 'https://example.test/upload' } }), /href=/);
+  assert.equal(render({ robotEvidence: { uploadUrl: 'javascript:alert(1)' } }), '');
+  assert.doesNotMatch(source, /report-pending|pendingDuctMarkup/);
 });
 const lazyLoad = source.slice(source.indexOf('async function loadAudit('), source.indexOf('function closeAudit()'));
 
@@ -54,7 +51,7 @@ test('ficha carrega detalhes sob demanda e reutiliza os dados ao reabrir', async
     assert.equal(params.get('from'), '2026-10-01');
     return { rows: [detail] };
   };
-  const load = new Function('request', 'currentData', 'loadedReportQuery', 'URLSearchParams', 'openAudit', `${lazyLoad}; return loadAudit;`)(request, data, 'view=summary&from=2026-10-01', URLSearchParams, () => { opened++; assert.deepEqual(data.rows[0].details.photos, ['photo-data']); });
+  const load = new Function('request', 'currentData', 'loadedReportQuery', 'URLSearchParams', 'openAudit', 'reportType', `${lazyLoad}; return loadAudit;`)(request, data, 'view=summary&from=2026-10-01', URLSearchParams, () => { opened++; assert.deepEqual(data.rows[0].details.photos, ['photo-data']); }, 'monthly');
   const button = { disabled: false };
   await load(0, button);
   await load(0, button);
