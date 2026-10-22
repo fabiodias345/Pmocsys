@@ -2,7 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { reportListRow } = require('../src/reports');
+const { reportListRow, pendingDuctRows, reportRows } = require('../src/reports');
+
+test('duto pendente aparece separado da medição com link e sem fotos pesadas', () => {
+  const pending = { service_type: 'duct', status: 'partially_completed', robotEvidence: { uploadUrl: 'https://example.test/upload' }, details: { photos: ['large'] } };
+  const rows = [pending, { ...pending, status: 'cancelled' }, { ...pending, service_type: 'corrective' }];
+  const result = pendingDuctRows(rows);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].details, undefined);
+  assert.equal(result[0].robotEvidence.uploadUrl, pending.robotEvidence.uploadUrl);
+  assert.equal(reportRows('monthly', rows).length, 0);
+});
 
 test('lista omite detalhes pesados de todas as etapas sem alterar a ficha', () => {
   const stage = { source_id: 1, has_photos: true, temperature_summary: '21 C', details: { photos: ['photo-data'], signature: 'signature-data' } };
@@ -18,6 +28,16 @@ test('lista omite detalhes pesados de todas as etapas sem alterar a ficha', () =
 });
 
 const source = fs.readFileSync(path.join(__dirname, '../../web/relatorios.js'), 'utf8');
+test('pendência mostra status em português e rejeita link inseguro', () => {
+  const helpers = source.slice(source.indexOf('function statusLabel('), source.indexOf('function renderPendingDucts('));
+  const render = new Function('esc', `${helpers}; return pendingDuctMarkup;`)((value) => String(value));
+  const row = { source_id: 23, fuel: '10000', status: 'partially_completed', robotEvidence: { uploadUrl: 'https://example.test/upload' } };
+  assert.match(render([row]), /Parcialmente concluído/);
+  assert.match(render([row]), /href="https:\/\/example.test\/upload"/);
+  assert.match(render([row]), /não incluídos na medição/);
+  row.robotEvidence.uploadUrl = 'javascript:alert(1)';
+  assert.doesNotMatch(render([row]), /href=/);
+});
 const lazyLoad = source.slice(source.indexOf('async function loadAudit('), source.indexOf('function closeAudit()'));
 
 test('ficha carrega detalhes sob demanda e reutiliza os dados ao reabrir', async () => {

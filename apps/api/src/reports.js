@@ -365,6 +365,10 @@ function reportListRow(row) {
   };
 }
 
+function pendingDuctRows(rows) {
+  return rows.filter((row) => row.service_type === 'duct' && row.status !== 'cancelled' && !isCompletedReportRow(row)).map(reportListRow);
+}
+
 async function handleReports(request, response, user, url) {
   if (!webAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
   const match = url.pathname.match(/^\/reports(?:\/([^/]+)\/pdf)?$/); if (!match) return false;
@@ -373,11 +377,12 @@ async function handleReports(request, response, user, url) {
     const queried = await queryReport(user, url); const rows = reportRows(type, queried.rows); const data = { reportType: type, filters: { from: queried.filters.from, to: queried.filters.to }, summary: summary(rows), rows, totals: summary(rows), warnings: rows.filter((row) => !hasCompleteEvidence(row)).length, generatedAt: new Date().toISOString() };
     if (match[1]) { const pdf = await pdfBufferWithRobotEvidence(type, data, user); const filename = `PMOCSYS_relatorio_${type}_${queried.filters.from}.pdf`; response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${filename}"`, 'content-length': pdf.length }); return response.end(pdf); }
     if (url.searchParams.get('view') === 'summary') data.rows = data.rows.map(reportListRow);
+    if (type === 'monthly') data.pendingRows = pendingDuctRows(queried.rows);
     return json(response, 200, data, request);
   } catch (error) { console.error('REPORT_ERROR', error); return json(response, 500, { error: 'report_generation_failed' }, request); }
 }
 
-module.exports = { reportListRow, handleReports, handleAppTeamReport, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
+module.exports = { pendingDuctRows, reportListRow, handleReports, handleAppTeamReport, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
   const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
@@ -396,11 +401,11 @@ function pdfBufferWithRobotEvidence(type, data, user) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.fontSize(18).fillColor('#145f4b').text('PMOCSYS');
     doc.fontSize(14).fillColor('#162b25').text(reportTitle(type));
-    doc.fontSize(9).fillColor('#555').text(`Periodo: ${data.filters.from} a ${data.filters.to} | Emitido por: ${user.fullName || user.email || 'Usuario'} | ${new Date().toLocaleString('pt-BR')}`);
+    doc.fontSize(9).fillColor('#555').text(`Período: ${data.filters.from} a ${data.filters.to} | Emitido por: ${user.fullName || user.email || 'Usuário'} | ${new Date().toLocaleString('pt-BR')}`);
     doc.moveDown();
-    doc.fontSize(10).fillColor('#222').text(`Total: ${data.summary.total} | Concluidos: ${data.summary.completed} | Pendentes: ${data.summary.pending} | Sem evidencias: ${data.summary.missingEvidence}`);
+    doc.fontSize(10).fillColor('#222').text(`Total: ${data.summary.total} | Concluídos: ${data.summary.completed} | Pendentes: ${data.summary.pending} | Sem evidências: ${data.summary.missingEvidence}`);
     doc.moveDown();
-    doc.fontSize(8).fillColor('#145f4b').text('Data | Servico | FUEL/QR | Local | Equipe | Status | Evidencias');
+    doc.fontSize(8).fillColor('#145f4b').text('Data | Serviço | FUEL/QR | Local | Equipe | Status | Evidências');
     doc.moveDown(0.5);
     data.rows.forEach((row) => {
       const evidence = [row.has_checklist && 'check', row.has_photos && 'foto', row.has_signature && 'assin', row.has_gps && 'gps'].filter(Boolean).join(',') || 'incompleta';
@@ -408,22 +413,22 @@ function pdfBufferWithRobotEvidence(type, data, user) {
       doc.fillColor('#222').fontSize(7).text(values.map((value) => String(value).slice(0, 30)).join(' | '));
       const robot = robotEvidencePdfData(row.robotEvidence);
       if (robot) {
-        doc.fontSize(7).fillColor('#145f4b').text(`${robot.label} | Sessao ${robot.code} | Status: ${robot.status}`);
+        doc.fontSize(7).fillColor('#145f4b').text(`${robot.label} | Sessão ${robot.code} | Status: ${robot.status}`);
         if (robot.files.length) robot.files.forEach((file) => doc.fontSize(7).fillColor('#145f4b').text(file.name, { link: file.url, underline: true }));
-        else doc.fontSize(7).fillColor('#8a5a00').text('Arquivos ainda nao enviados.');
+        else doc.fontSize(7).fillColor('#8a5a00').text('Arquivos ainda não enviados.');
       }
       if (row.service_type === 'air_quality') {
         const samples = Array.isArray(row.details?.samples) ? row.details.samples : [];
         samples.filter((sample) => sample?.labUrl).forEach((sample, index) => {
           const label = sample.sampleId || sample.clientKey || index + 1;
-          doc.fontSize(7).fillColor('#145f4b').text(`Link laboratorio - amostra ${label}`, { link: sample.labUrl, underline: true });
+          doc.fontSize(7).fillColor('#145f4b').text(`Link laboratório - amostra ${label}`, { link: sample.labUrl, underline: true });
         });
       }
     });
     const range = doc.bufferedPageRange();
     for (let index = range.start; index < range.start + range.count; index += 1) {
       doc.switchToPage(index);
-      doc.fontSize(8).fillColor('#666').text(`PMOCSYS | Pagina ${index + 1} de ${range.count}`, 36, 790, { align: 'center', width: 523, lineBreak: false });
+      doc.fontSize(8).fillColor('#666').text(`PMOCSYS | Página ${index + 1} de ${range.count}`, 36, 790, { align: 'center', width: 523, lineBreak: false });
     }
     doc.end();
   });
