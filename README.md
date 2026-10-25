@@ -1,60 +1,65 @@
 # PMOCSYS
 
-Sistema de gestão de climatização/PMOC hospitalar, independente do legado Apps Script.
+Sistema independente para gestão de manutenção de climatização e do Plano de Manutenção, Operação e Controle (PMOC) do HU e do AEHU. O repositório reúne API, interface web, banco PostgreSQL e aplicativo Flutter para execução em campo. A presença de uma função no código não significa que ela foi homologada ou implantada em produção.
 
-## Documentação
+## Visão do produto
 
-- [PRD atualizado](prd.md): requisitos, funcionalidades e pendências.
-- [Visão do projeto](MAIN/PROJECT.md): objetivos e arquitetura.
-- [Resumo operacional](resumo.md): acompanhamento.
-- [Sistema visual](DESIGN.md): identidade, navegação e componentes web.
-- [Visão geral do dashboard](docs/visao-geral-dashboard.md): composição e comportamento da tela inicial.
-- [Decisões arquiteturais](docs/adr/): histórico.
-- [Regras da agenda](docs/regras-agenda-operacional.md): planejamento e equipes.
-- [Estado atual](docs/estado-atual.md): entregas, pendências e verificações.
+- **Web administrativa:** dashboard, frota, estabelecimentos, empresas e contratos, equipes e técnicos, agenda, ordens de serviço, relatórios, PMOC, preços e pagamentos, avaliações de salas, documentos e administração de usuários.
+- **API:** autenticação e autorização por empresa, perfil e estabelecimento; regras de frota, equipes, agenda e ordens; relatórios, integração de e-mail, leitura assistida de solicitações, evidências de robô, qualidade do ar, fechamento mensal e notificações push.
+- **Aplicativo Flutter:** login de técnicos, rota diária, checklists por serviço, QR, fotos, GPS, assinatura quando aplicável e sincronização com a API, inclusive com fila offline.
+- **Dados:** PostgreSQL com migrações versionadas. O sistema não usa o Apps Script legado como runtime ou dependência.
 
-## Estado atual (10/10/2026)
+## Funcionalidades implementadas
 
-Interface web e API para autenticação, frota HU/AEHU, contratada, agenda preventiva,
-equipes, usuários administrativos, ordens e preços de serviços. A agenda possui
-reserva mensal, modos diários, bloqueios de calendário, redistribuição e clima
-informativo. As O.S. aceitam corretiva, duto, exaustão, cortina de ar, pressão,
-qualidade do ar e movimentação, com equipe escolhida manualmente pelo administrador.
-O escopo administrativo separa o `admin_technical` no HU, o `admin_financial` no
-AEHU e mantém o `admin` com visão da empresa inteira.
-Leitura assistida por IA depende de configuração e homologação externa.
+### Administração e operação
 
-A interface web local usa navegação lateral responsiva nas telas administrativas.
-A Visão geral mantém o banner com foto do hospital, mostra os quatro estados das O.S.
-em uma única faixa e apresenta a execução das equipes sem repetir o painel de O.S.
-O VPS está em [pmoc.vps11788.panel.icontainer.site](https://pmoc.vps11788.panel.icontainer.site/dashboard.html);
-em 29/09/2026, ele ainda exibe o layout anterior. A atualização visual do VPS está pendente.
+- Frota e unidades segregadas entre HU e AEHU, com identificação patrimonial, setor, dados técnicos, criticidade e QR de equipamento.
+- Perfis administrativos `admin`, `admin_technical` (HU) e `admin_financial` (AEHU); a autorização deve ser aplicada na API, além da navegação da interface.
+- Cadastro de empresa contratada, contrato, local de execução, equipes, composição, técnicos, auxiliares, papéis e certificações.
+- Agenda preventiva com periodicidade por serviço e criticidade, geração diária, capacidade, filtros, dias não úteis, modos por equipe, redistribuição e indicadores de ordens pendentes e concluídas. Clima é informativo e ajuda a identificar restrições para trabalho externo.
+- Ordens de serviço para corretiva, filtros e preventivas, dutos, exaustão, cortina de ar, pressão, qualidade do ar e movimentação. O tipo determina o checklist; a administração pode indicar a equipe.
+- Dashboard, relatórios de manutenção, preços por serviço, resumos financeiros e dossiê mensal de PMOC. A implementação de preço ou resumo não equivale a liquidação financeira nem a faturamento completo.
+- Leitura assistida por IA de solicitações para revisão humana, condicionada à configuração do provedor.
+- Cadastro administrativo restrito a e-mail institucional `@uel.br`, com conta inativa até confirmação. O envio usa Gmail API com OAuth autorizado pelo administrador.
 
-O APK executa checklists dinâmicos, fotos, GPS, assinatura quando aplicável,
-leitura e digitação de QR Code e sincronização idempotente. As campanhas de qualidade
-do ar usam locais cadastrados por unidade e uma Equipe 5 temporária; o QR da sala é
-opcional, único por empresa e acompanha a rota offline. Ao confirmar o código, o APK
-abre a coleta correspondente e preenche o campo QRCODE/Sala. Locais antigos sem QR
-continuam acessíveis pela lista. A migração `072_room_evaluation_room_qr_code.sql`
-cria a coluna e o índice de unicidade. Emissão de PMOC e faturamento completo
-permanecem pendentes; a homologação do QR em aparelho real ainda é necessária.
+### Execução pelo aplicativo
 
-Para fixar a placa em vidro fumê, valide um protótipo no local: reflexos e contraste
-podem afetar a leitura; mantenha uma margem clara livre ao redor do QR. O código
-identifica a sala e não concede acesso público a laudos.
+- Login, rota do dia e checklists dinâmicos conforme o serviço, com validação de campos e registro de evidências.
+- Leitura de QR do equipamento e, nas avaliações de qualidade do ar, QR opcional da sala, inclusive na rota armazenada para uso offline. Salas sem QR continuam disponíveis pela lista.
+- Fotos, GPS, identificação do responsável e assinatura quando aplicável. Serviços com robô têm envio próprio de fotos e vídeo; a ordem não é concluída até as evidências exigidas serem recebidas.
+- Armazenamento local de rota, rascunhos e evidências, fila offline particionada por técnico e sincronização idempotente.
+- Notificações push de tarefas quando Firebase estiver configurado. Os cartões Máquinas e Relatórios da tela inicial informam que essas consultas ainda não estão disponíveis no aplicativo.
 
-## Estrutura
+### Regras de operação importantes
 
-- `apps/api`: API HTTP Node.js e testes.
-- `apps/web`: HTML/CSS/JavaScript e servidor estático.
-- `packages/shared`: regras de domínio e calendário.
-- `database/migrations`: migrações PostgreSQL.
-- `docs`: ADRs, contratos e fontes da frota.
-- `scripts`: importação da frota.
+- Preventiva: filtros a cada 30 dias; higienização a cada 90 dias para criticidade alta, 180 para média e 365 para baixa ou ausente. A limpeza anual da condensadora é etapa externa separada; chuva não deve bloquear atividades internas.
+- Qualidade do ar: orientação documental quadrimestral em áreas críticas e semestral em semicríticas; não obrigatória em áreas não críticas ou administrativas. O cálculo periódico automático ainda não está implementado.
+- O QR da sala identifica a sala e não concede acesso público a laudos.
+- Serviços concluídos e respectivos registros devem preservar o histórico. Seeds de demonstração não devem ser executados em produção.
+
+## Estrutura do repositório
+
+| Caminho | Conteúdo |
+| --- | --- |
+| `apps/api` | Servidor HTTP Node.js, módulos de domínio e testes |
+| `apps/web` | Interface administrativa HTML, CSS e JavaScript |
+| `apps/pmoc_app` | Aplicativo Flutter para Android e iOS |
+| `packages/shared` | Regras compartilhadas, calendário e domínio |
+| `database/migrations` | Migrações PostgreSQL |
+| `scripts` | Seeds, importação, verificações e suporte a migrações |
+| `infra` | Proxy e unidades de deploy automático |
+| `docs` | Estado atual, regras operacionais, ADRs, checklists, deploy e fontes |
+| `prd.md`, `resumo.md`, `DESIGN.md`, `MAIN/PROJECT.md` | Requisitos, acompanhamento, sistema visual e visão do projeto |
+
+## Requisitos
+
+- Node.js 20 ou superior e npm.
+- Docker Desktop com Docker Compose para executar PostgreSQL e serviços locais.
+- Flutter e Android SDK para compilar ou executar o aplicativo.
 
 ## Execução local
 
-Requisitos: Node.js 20+ e Docker Desktop para o banco local.
+Crie `.env` a partir de `.env.example` e configure as variáveis obrigatórias, incluindo senha PostgreSQL e segredo JWT. Não versione `.env` nem credenciais.
 
 ```powershell
 npm install
@@ -68,60 +73,60 @@ Em outro terminal:
 npm run web
 ```
 
-Web: `http://localhost:4173`. Health: `http://localhost:3003/health`.
-A API usa 3003 por padrão, mesma porta configurada nas telas web.
-Dashboard local: `http://localhost:4173/dashboard.html`.
+- Interface: <http://localhost:4173/dashboard.html>
+- API: <http://localhost:3003>
+- Health check: <http://localhost:3003/health>
+- PostgreSQL local: porta `5434` por padrão.
 
-### Confirmação de e-mail administrativo
+As migrações são versionadas e não são todas executadas automaticamente no início local. Aplique as necessárias ao fluxo antes de usar; o inicializador do Compose aplica as migrações específicas de campanhas QAI `069`, `071` e `072`. Para uma lista de detalhes e limites operacionais, consulte [estado atual](docs/estado-atual.md) e [PRD](prd.md).
 
-O cadastro de administradores exige endereço institucional com domínio exato `@uel.br`.
-O usuário é criado inativo e recebe um link de confirmação válido por 24 horas; somente
-após a confirmação o login é liberado. A migração `019_confirmacao_email.sql` deve ser
-aplicada antes de iniciar a API.
+### Aplicativo Flutter
 
-Para envio real, configure `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`,
-`GMAIL_TOKEN_ENCRYPTION_KEY` e `API_URL`. O administrador autoriza a conta institucional
-na tela Administradores; o token de renovação é armazenado criptografado.
-O Compose expõe PostgreSQL em 5434 por padrão. A API aceita `DATABASE_URL`;
-sem essa variável usa a configuração local padrão de `apps/api/src/db.js`.
-Migrações precisam ser aplicadas separadamente: Compose não cria o domínio automaticamente.
-Há duas migrações com prefixo `016`; identificar arquivos pelo nome completo.
-No fluxo de deploy do Compose, `scripts/apply-qai-campaign-migration.js` aplica as
-migrações específicas `069`, `071` e `072` antes de iniciar a API.
+Para iniciar o app conectado à API local, a partir de `apps/pmoc_app`:
 
-## Verificação e contribuição
+```powershell
+flutter pub get
+flutter run -d chrome --dart-define=PMOC_REMOTE_AUTH=true --dart-define=PMOC_API_URL=http://localhost:3003
+```
 
-`npm test` executa os testes existentes e a verificação de linguagem
-(`npm run check:ptbr`). Para mudanças pontuais, usar
-`node --test <arquivos afetados>` e smoke HTTP quando pertinente.
-Preservar arquitetura, permissões, separação por empresa e histórico concluído.
-Atualizar PRD e ADRs junto de mudanças de requisitos; não versionar segredos.
+O técnico precisa estar cadastrado e associado a uma equipe. Para gerar APK com push, cadastre o app Android no Firebase, configure `google-services.json` localmente e forneça os valores públicos do Firebase por `--dart-define`; configure a conta de serviço do servidor em `FIREBASE_SERVICE_ACCOUNT_JSON_B64`. Consulte [README do aplicativo](apps/pmoc_app/README.md) para os fluxos detalhados.
 
-## Regra de linguagem (pt-BR)
+## Configurações de integrações
 
-Todo texto voltado ao usuário — telas, mensagens, placeholders, alertas, README e
-PRD — deve estar em português do Brasil com acentuação correta e codificação UTF-8.
+- **E-mail institucional:** configure `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_TOKEN_ENCRYPTION_KEY` e a URL pública em `API_URL`. Um administrador conecta a conta pela tela Administradores. Veja [configuração do Gmail](docs/gmail-oauth.md).
+- **Leitura assistida por IA:** requer credencial e modelo compatíveis do provedor (`DEEPSEEK_API_KEY` e `DEEPSEEK_VISION_MODEL`, conforme configuração atual). O resultado é uma sugestão para revisão administrativa.
+- **Qualidade do ar:** a ordem pode gerar link seguro para coleta laboratorial; o recebimento e validação do laudo laboratorial seguem pendentes.
+- **Assinatura externa:** variáveis `ASSINAFY_*` são opcionais para integração de assinatura. A emissão final assinada do PMOC ainda requer homologação.
+- **Firebase:** necessário para notificações push; sem as configurações, o app permanece utilizável sem push.
 
-- Usar acentos de verdade: `não`, `técnico`, `possível`, `máximo`, `identificação`.
-- Não usar transliterações sem acento (`Nao`, `possivel`, `tecnico`) nem mojibake
-  (interrogações no lugar de letras acentuadas — palavras como “Nao” e “possivel”
-  com ponto de interrogação no lugar dos acentos).
-- Identificadores de código e nomes de arquivos permanecem em inglês (convenção
-  existente); apenas o texto exibido ao usuário segue esta regra.
-- `npm run check:ptbr` detecta mojibake; rodar antes de publicar alterações.
-## Dados locais de demonstração
+## Dados de demonstração
 
-Veja [dados fictícios de teste local](docs/dados-demo-local.md), incluindo o seed idempotente das dez O.S. de demonstração.
+Seeds e escopos de ambiente estão descritos em [dados fictícios para demonstração](docs/dados-demo-local.md). As dez O.S. `DEMO-OS-*` são específicas do banco local; os registros `TESTE-HU-OS-*` documentados na VPS pertencem ao ambiente de demonstração. Não execute seeds de demonstração em produção.
 
-## Notificações do APK
+## Deploy
 
-Cadastre o aplicativo Android `com.example.pmoc_app` no Firebase e coloque o arquivo
-`google-services.json` em `apps/pmoc_app/android/app/`. No `.env` do servidor, defina
-`FIREBASE_SERVICE_ACCOUNT_JSON_B64` com o JSON da conta de serviço codificado em Base64.
-O Compose aplica a migração `074_task_push_notifications` antes de iniciar a API.
+O deploy documentado usa Docker Compose na VPS e atualização de `origin/master` por timer systemd. O fluxo reconstrói API e interface preservando PostgreSQL e volumes persistentes. Consulte [deploy na VPS](docs/deploy-vps-git.md). Configuração documentada não garante que o código local esteja implantado: verifique o estado do ambiente antes de assumir equivalência.
 
-Para gerar um APK que receba notificações, compile `apps/pmoc_app` com as opções públicas
-do aplicativo Firebase: `flutter build apk --release --dart-define=PMOC_FIREBASE_PROJECT_ID=...`
-`--dart-define=PMOC_FIREBASE_APP_ID=... --dart-define=PMOC_FIREBASE_API_KEY=...`
-`--dart-define=PMOC_FIREBASE_SENDER_ID=...`. Sem essas opções, o APK continua funcional,
-mas o push fica desativado.
+## Documentação do projeto
+
+- [PRD](prd.md): escopo, requisitos e limitações.
+- [Estado atual](docs/estado-atual.md): entregas, pendências e diferenças entre local e VPS.
+- [Resumo operacional](resumo.md): acompanhamento resumido.
+- [Visão do projeto](MAIN/PROJECT.md) e [visão geral para apresentação](docs/visao-geral-para-apresentacao.md).
+- [Dashboard](docs/visao-geral-dashboard.md) e [sistema visual](DESIGN.md).
+- [Regras da agenda](docs/regras-agenda-operacional.md) e [checklists](docs/checklist/).
+- [ADRs](docs/adr/): decisões de arquitetura e histórico.
+- [Contratos e ETP](docs/contratos/README.md): documentos de referência, não especificação do estado implementado.
+- [Planos e especificações](docs/superpowers/): trabalho planejado ou registrado por fase; a presença do documento não atesta implementação.
+
+## Verificação
+
+O conjunto de verificações existente pode ser executado com `npm test`. Para uma mudança pontual, rode somente o teste relacionado e, quando houver alteração de texto, `npm run check:ptbr`. O texto da interface e da documentação deve estar em português do Brasil, codificado em UTF-8.
+
+## Limites conhecidos
+
+- QR de sala, modo offline, permissões por perfil e fluxos completos precisam de homologação em aparelhos e ambientes reais.
+- Recebimento de laudo laboratorial, emissão final de PMOC assinado e faturamento completo ainda estão pendentes ou incompletos.
+- Cálculo automático da periodicidade de qualidade do ar não foi implementado.
+- Integrações, backups, observabilidade e recuperação de produção precisam de validação operacional própria.
+- A interface local pode estar à frente da VPS. Consulte [estado atual](docs/estado-atual.md) antes de publicar ou descrever a versão implantada.
