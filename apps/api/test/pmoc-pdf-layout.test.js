@@ -72,3 +72,10 @@ test('PDF do PMOC mantém capa, ficha e conformidades com uma máquina', async (
 
   assert.equal(pageCount(pdf), 3);
 });
+
+test('PDF pagina a lista extensa de unidades sem criar pÃ¡ginas vazias', async () => {
+  const machines = Array.from({ length: 30 }, (_, index) => ({ ...machine(index + 1), location: `Local ${index + 1}` }));
+  const totals = { expected: 30, executed: 30, pending: 0, incomplete: 0 };
+  const pdf = await completePdf('HU', '2026-10', machines, machines.flatMap((item) => item.records), { totals, pendingEquipmentIds: [] });
+  assert.equal(pageCount(pdf), 34);
+});

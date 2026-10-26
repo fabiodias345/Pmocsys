@@ -170,11 +170,19 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
       doc.fillColor('#0b4c52').fontSize(15).text(String(value), x, 181, { width: 112 });
     });
     doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(11).text('UNIDADES INCLUÍDAS', 40, 239);
+    let groupY = 260;
     groups.forEach((group, index) => {
-      const y = 260 + index * 30;
+      if (groupY > 735) {
+        doc.addPage({ margin: 34 });
+        groupY = 50;
+        doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(11).text('UNIDADES INCLUÍDAS (continuação)', 40, groupY);
+        groupY += 22;
+      }
+      const y = groupY;
       doc.roundedRect(40, y, 515, 25, 4).fill(index % 2 ? '#f6faf9' : '#eaf3f1');
       doc.fillColor('#243c43').font('PmocSans').fontSize(9).text(`${group.location} / ${group.sector}`, 50, y + 8, { width: 390 });
       doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(9).text(`${group.machines.length} máquina(s)`, 440, y + 8, { width: 105, align: 'right' });
+      groupY += 30;
     });
     for (const group of groups) {
       for (const machine of group.machines) {
