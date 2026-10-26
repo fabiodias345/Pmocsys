@@ -91,10 +91,18 @@ test('PDF pagina a lista extensa de unidades sem criar páginas vazias', async (
   assertA4Pages(pdf);
 });
 
-test('PDF conserva A4 nas continuações da ficha', async () => {
+test('PDF mantém checklist extenso, fotos e assinatura em uma página A4', async () => {
   const item = machine(1);
   item.records[0].details.checklistAnswers = Array.from({ length: 60 }, (_, index) => ({ label: `Item ${index}`, value: true }));
   const pdf = await completePdf('HU', '2026-10', [item], item.records, summary);
-  assert.ok(pageCount(pdf) > 3);
+  assert.equal(pageCount(pdf), 3);
+  assertA4Pages(pdf);
+});
+
+test('PDF reserva uma página para cada serviço da mesma máquina', async () => {
+  const item = machine(1);
+  item.records.push({ ...item.records[0], record_type: 'corrective' });
+  const pdf = await completePdf('HU', '2026-10', [item], item.records, summary);
+  assert.equal(pageCount(pdf), 4);
   assertA4Pages(pdf);
 });
