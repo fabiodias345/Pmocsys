@@ -51,6 +51,15 @@ function pageCount(pdf) {
   return Number(pageTree.match(/\/Count\s+(\d+)/)?.[1] || 0);
 }
 
+function assertA4Pages(pdf) {
+  const boxes = [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)];
+  assert.equal(boxes.length, pageCount(pdf));
+  for (const [, width, height] of boxes) {
+    assert.equal(Number(width), 595.28);
+    assert.equal(Number(height), 841.89);
+  }
+}
+
 test('PDF do PMOC reserva uma página individual para cada máquina', async () => {
   const machines = [machine(1), machine(2)];
   const records = machines.flatMap((item) => item.records);
@@ -58,6 +67,7 @@ test('PDF do PMOC reserva uma página individual para cada máquina', async () =
 
   // Capa e conformidades permanecem, além de uma página por máquina.
   assert.equal(pageCount(pdf), 4);
+  assertA4Pages(pdf);
   const encodedPdf = pdf.toString('latin1');
   assert.match(encodedPdf, /\/FontFile2\b/);
   assert.match(encodedPdf, /\/ToUnicode\b/);
@@ -73,9 +83,18 @@ test('PDF do PMOC mantém capa, ficha e conformidades com uma máquina', async (
   assert.equal(pageCount(pdf), 3);
 });
 
-test('PDF pagina a lista extensa de unidades sem criar pÃ¡ginas vazias', async () => {
+test('PDF pagina a lista extensa de unidades sem criar páginas vazias', async () => {
   const machines = Array.from({ length: 30 }, (_, index) => ({ ...machine(index + 1), location: `Local ${index + 1}` }));
   const totals = { expected: 30, executed: 30, pending: 0, incomplete: 0 };
   const pdf = await completePdf('HU', '2026-10', machines, machines.flatMap((item) => item.records), { totals, pendingEquipmentIds: [] });
-  assert.equal(pageCount(pdf), 34);
+  assert.equal(pageCount(pdf), 33);
+  assertA4Pages(pdf);
+});
+
+test('PDF conserva A4 nas continuações da ficha', async () => {
+  const item = machine(1);
+  item.records[0].details.checklistAnswers = Array.from({ length: 60 }, (_, index) => ({ label: `Item ${index}`, value: true }));
+  const pdf = await completePdf('HU', '2026-10', [item], item.records, summary);
+  assert.ok(pageCount(pdf) > 3);
+  assertA4Pages(pdf);
 });

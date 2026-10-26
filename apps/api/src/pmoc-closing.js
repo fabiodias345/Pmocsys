@@ -173,7 +173,7 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     let groupY = 260;
     groups.forEach((group, index) => {
       if (groupY > 735) {
-        doc.addPage({ margin: 34 });
+        doc.addPage({ margin: 34, size: 'A4' });
         groupY = 50;
         doc.fillColor('#0b4c52').font('PmocSans-Bold').fontSize(11).text('UNIDADES INCLUÍDAS (continuação)', 40, groupY);
         groupY += 22;
@@ -186,11 +186,11 @@ function completePdf(establishmentCode, period, expected, records, summary, fiel
     });
     for (const group of groups) {
       for (const machine of group.machines) {
-        doc.addPage({ margin: 0 });
+        doc.addPage({ margin: 0, size: 'A4' });
         drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels, partialLabel);
       }
     }
-    doc.addPage().font('PmocSans-Bold').fillColor('#145f4b').fontSize(16).text(partialLabel ? 'Escopo do PMOC parcial' : 'Conformidades e pendências');
+    doc.addPage({ margin: 34, size: 'A4' }).font('PmocSans-Bold').fillColor('#145f4b').fontSize(16).text(partialLabel ? 'Escopo do PMOC parcial' : 'Conformidades e pendências');
     doc.font('PmocSans').fillColor('#222').fontSize(9).moveDown();
     if (partialLabel) {
       doc.text(`Seleção: ${partialLabel}`);

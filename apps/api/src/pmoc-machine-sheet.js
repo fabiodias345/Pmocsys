@@ -21,7 +21,7 @@ function dateTime(value) {
 function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldMap, demo, serviceLabels, partialLabel = '') {
   const width = 515;
   const left = 40;
-  const bottom = 814;
+  const bottom = 744;
   let y = 0;
   const records = machine.records.map((record) => {
     const details = record.details || {};
@@ -80,7 +80,7 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
     y = 229;
   };
   const pageBreak = () => {
-    doc.addPage({ margin: 0 });
+    doc.addPage({ margin: 0, size: 'A4' });
     drawPageHeader(true);
   };
   const ensure = (height) => { if (y + height > bottom) pageBreak(); };
@@ -150,7 +150,7 @@ function drawMachineSheet(doc, machine, group, establishmentCode, period, fieldM
     });
 
     // Reserve the whole signature block so it cannot be orphaned on a second page.
-    ensure(110);
+    ensure(60);
     heading('Assinatura do encarregado');
     image(details.signature, left, y, 140, 28);
     y += 30;
