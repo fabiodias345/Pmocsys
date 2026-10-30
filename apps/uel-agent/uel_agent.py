@@ -34,7 +34,7 @@ def active_window(expected: str) -> tuple[int, int, int]:
     left, top, right, bottom = win32gui.GetWindowRect(handle)
     if right - left < WINDOW_SIZE[0] or bottom - top < WINDOW_SIZE[1]:
         raise RuntimeError("Maximize o SistemasHU antes de iniciar a automacao.")
-    return left, top, right, bottom
+    return max(0, left), max(0, top), right, bottom
 
 
 def activate_window(expected: str) -> tuple[int, int, int, int]:
@@ -95,7 +95,7 @@ def wait_window(expected: str, timeout: float = 10, min_size: bool = True) -> tu
         if expected in title:
             left, top, right, bottom = win32gui.GetWindowRect(handle)
             if not min_size or (right - left >= WINDOW_SIZE[0] and bottom - top >= WINDOW_SIZE[1]):
-                return left, top, right, bottom
+                return max(0, left), max(0, top), right, bottom
         time.sleep(0.2)
     raise RuntimeError(f"A janela {expected} nao apareceu no tempo esperado.")
 
@@ -179,17 +179,20 @@ class Handler(BaseHTTPRequestHandler):
                     controls: list[int] = []
                     win32gui.EnumChildWindows(win32gui.GetForegroundWindow(), lambda child, _extra: (controls.append(child) or True), None)
                     situation = next((child for child in controls if win32gui.GetClassName(child) == "ComboBox"), None)
-                    if situation is None or not win32gui.SendMessage(situation, 0x014F, 1, 0):
+                    if situation is None:
                         raise RuntimeError("Nao consegui abrir a lista de situacoes.")
+                    click_at(window, 263, 181)
+                    pyautogui.press("end")
                     pyautogui.press("up", presses=9, interval=0.08)
-                    pyautogui.press("enter")
                     if win32gui.SendMessage(situation, 0x0147, 0, 0) != 3:
                         raise RuntimeError("Nao consegui selecionar DIR. AO SETOR.")
+                    win32gui.SendMessage(situation, 0x014F, 0, 0)
                     replace_at(window, 379, 181, "80")
                     click_at(window, 419, 181)
                     dialog = wait_window("Lista de", min_size=False)
                     # shortcut: 040700 is the second row in the HU execution-org list; IA verifies it before opening requests.
                     pyautogui.doubleClick(dialog[0] + 150, dialog[1] + 107, interval=0.1)
+                    replace_at(window, 440, 206, "")
                     replace_at(window, 180, 230, "AR CONDICIONADO")
                     click_at(window, 738, 221)
                     deadline = time.monotonic() + 180
