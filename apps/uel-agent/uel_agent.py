@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
                     replace_at(window, 440, 206, "")
                     replace_at(window, 180, 230, "AR CONDICIONADO")
                     click_at(window, 738, 221)
-                    deadline = time.monotonic() + 180
+                    deadline = time.monotonic() + 60
                     while time.monotonic() < deadline:
                         if STOP.is_set():
                             self._json(409, {"error": "stopped"})

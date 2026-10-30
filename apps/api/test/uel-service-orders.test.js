@@ -31,4 +31,6 @@ test('leitura de detalhe exige codigo Tipo separado e nunca infere patrimonio da
   assert.match(prompt(), /never from FUEL text in the description/);
   assert.match(prompt('verify-uel-filter'), /requestFilter and requestYear/);
   assert.match(prompt('verify-uel-filter'), /totalResults/);
+  assert.match(prompt('verify-uel-type'), /serviceCode and serviceTypeName only from Tipo/);
+  assert.match(prompt('verify-uel-type'), /requestNumber.*requestDate.*requestYear/);
 });

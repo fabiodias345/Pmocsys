@@ -40,6 +40,7 @@
       return { imageData: canvas.toDataURL('image/jpeg', 0.86), mediaType: 'image/jpeg', fileName: 'print-clipboard.jpg' };
     } finally { URL.revokeObjectURL(url); }
   };
+  window.prepareServiceOrderImage = prepareImage;
   const clearForm = () => fields.forEach(name => { const control = form.elements[name]; if (control && control.tagName !== 'SELECT') control.value = ''; });
   const fillForm = data => { fields.forEach(name => { const control = form.elements[name]; if (control && data[name] !== null && data[name] !== undefined && data[name] !== '') { control.value = data[name]; control.dispatchEvent(new Event('input', { bubbles: true })); } }); const equipment = form.elements.equipmentIdentifier; const source = String(data.serviceDescription || form.elements.serviceDescription?.value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const match = source.match(/\b(?:FUEL|PATRIMONIO)\s*:?\s*(\d+)/i); if (equipment && !equipment.value.trim() && match) equipment.value = match[1]; };
 

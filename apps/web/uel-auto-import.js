@@ -56,8 +56,30 @@
     return body;
   }
   async function parseImage(image, mode = '') {
-    const response = await jsonFetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ imageData: `data:${image.mediaType};base64,${image.imageData}`, mediaType: image.mediaType, fileName: 'captura-sistemahu.png', ...(mode ? { mode } : {}) }) });
-    return response.fields || {};
+    const file = new File([Uint8Array.from(atob(image.imageData), character => character.charCodeAt(0))], 'captura-sistemahu.png', { type: image.mediaType });
+    const prepared = window.prepareServiceOrderImage ? await window.prepareServiceOrderImage(file) : { imageData: `data:${image.mediaType};base64,${image.imageData}`, mediaType: image.mediaType };
+    const body = { ...prepared, fileName: 'captura-sistemahu.png', ...(mode ? { mode } : {}) };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await fetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) {
+        const fields = result.fields || {};
+        if (mode !== 'verify-uel-filter' && (!fields.requestNumber || !fields.serviceCode)) {
+          const fallback = await fetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...body, mode: 'verify-uel-type' }) });
+          const fallbackResult = await fallback.json().catch(() => ({}));
+          if (fallback.ok) return { ...fields, ...fallbackResult.fields };
+        }
+        return fields;
+      }
+      if (result.error === 'ai_invalid_result' && attempt === 0) continue;
+      if (result.error === 'ai_invalid_result' && mode !== 'verify-uel-filter') {
+        const fallback = await fetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...body, mode: 'verify-uel-type' }) });
+        const fallbackResult = await fallback.json().catch(() => ({}));
+        if (fallback.ok) return fallbackResult.fields || {};
+      }
+      throw new Error(result.error || `HTTP ${response.status}`);
+    }
+    throw new Error('ai_invalid_result');
   }
   function verifyFilters(fields, target) {
     return normalize(fields.situation) === 'DIRAOSETOR'
@@ -109,7 +131,7 @@
       await agent('/health');
       agentToken = (await agent('/session')).token;
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
-      status('Aplicando os filtros da UEL e aguardando até 3 minutos pela lista...');
+      status('Aplicando os filtros da UEL e aguardando até 1 minuto pela lista...');
       const listing = await agent('/start', target || {});
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
       const filter = await parseImage(listing, 'verify-uel-filter');
@@ -123,7 +145,7 @@
         if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
         const fields = await parseImage(detail);
         const requestNumber = String(fields.requestNumber ?? '').trim();
-        const year = yearOf(fields.requestDate);
+        const year = yearOf(fields.requestDate) || String(fields.requestYear || filter.requestYear || '');
         if (!requestNumber || !year) return pause('Número ou ano ilegível. Não avancei para evitar perder ou duplicar a solicitação.', false);
         if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
         const key = `${requestNumber}/${year}`;
@@ -132,12 +154,11 @@
         seen.add(key);
         const serviceCode = String(fields.serviceCode ?? '').trim();
         const match = serviceCode.match(/^(\d+)\b/);
-        if (!match) return pause(`Não foi possível ler o Tipo da solicitação ${key}. Lote pausado para revisão.`, false);
-        if (match[1] !== '223') {
-          rememberException({ requestNumber, year, serviceCode: match[1], serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation });
+        const supportedAirRepair = match?.[1] === '223' && normalize(fields.serviceTypeName).replace(/^223/, '').startsWith('CONSERTODECONDICIONADORDEAR');
+        if (!supportedAirRepair) {
+          rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation });
           rejected += 1; processed += 1;
         } else {
-          if (normalize(fields.serviceTypeName).replace(/^223/, '').startsWith('CONSERTODECONDICIONADORDEAR') === false) return pause(`O código 223 e o nome do tipo não conferem na solicitação ${key}. Lote pausado para revisão.`, false);
           const missing = requiredMissing(fields);
           if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) return pause(`Dados ausentes ou inválidos na solicitação ${key}: ${[...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])].join(', ')}. Lote pausado; nenhum cadastro foi feito para este item.`, false);
           try {
