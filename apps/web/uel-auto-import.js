@@ -15,11 +15,12 @@
   trigger.after(button);
   const dialog = document.createElement('section');
   dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
-  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p></header><main><label>Número e ano para teste individual <input id="uel-test-number" inputmode="numeric" value="029501" aria-label="Número da solicitação UEL para teste"><input id="uel-test-year" inputmode="numeric" value="2026" aria-label="Ano da solicitação para teste"></label><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Depois, inicie o teste individual ou o lote completo.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-ready">Testar uma solicitação</button><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button></div><p class="uel-warning">O teste só continua se a busca retornar exatamente o número e ano informados. Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p></header><main><label>Número e ano para teste individual <input id="uel-test-number" inputmode="numeric" value="029501" aria-label="Número da solicitação UEL para teste"><input id="uel-test-year" inputmode="numeric" value="2026" aria-label="Ano da solicitação para teste"></label><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Escolha um teste limitado ou o lote completo.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-ready">Testar uma solicitação</button><button type="button" id="uel-three" class="secondary">Testar até 3 solicitações</button><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button></div><p class="uel-warning">O teste individual exige exatamente o número e ano informados. O teste de até 3 processa no máximo três itens da lista. Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
   document.body.append(dialog);
 
   const state = dialog.querySelector('#uel-state');
   const ready = dialog.querySelector('#uel-ready');
+  const testThree = dialog.querySelector('#uel-three');
   const batch = dialog.querySelector('#uel-batch');
   const stop = dialog.querySelector('#uel-stop');
   const exportButton = dialog.querySelector('#uel-export');
@@ -95,12 +96,12 @@
   }
   async function stopAgent() { try { await agent('/stop'); } catch {} }
   async function closeAgentDetail() { try { await agent('/finish'); } catch {} }
-  async function pause(text, close = false) { await stopAgent(); if (close) await closeAgentDetail(); running = false; ready.disabled = false; batch.disabled = false; stop.disabled = true; status(text, true); }
+  async function pause(text, close = false) { await stopAgent(); if (close) await closeAgentDetail(); running = false; ready.disabled = false; testThree.disabled = false; batch.disabled = false; stop.disabled = true; status(text, true); }
 
-  async function run(target = null) {
+  async function run(target = null, limit = null) {
     if (!token) { status('Entre no PMOCSYS antes de iniciar.', true); return; }
     if (running) return;
-    running = true; stopRequested = false; ready.disabled = true; batch.disabled = true; stop.disabled = false;
+    running = true; stopRequested = false; ready.disabled = true; testThree.disabled = true; batch.disabled = true; stop.disabled = false;
     let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0;
     const seen = new Set();
     try {
@@ -114,9 +115,10 @@
       if (!verifyFilters(filter, target)) return pause(`Os filtros não foram confirmados pela IA. Revise a consulta no SistemasHU e tente novamente. Total lido: ${filter.totalResults ?? 'ilegível'}.`, true);
       const total = Number(filter.totalResults);
       if (total === 0) return pause('A busca correta retornou zero solicitações.', true);
-      status(`Filtros confirmados. ${total} solicitação(ões) na lista. Iniciando leitura individual...`);
+      const processCount = limit ? Math.min(total, limit) : total;
+      status(`Filtros confirmados. Vou processar ${processCount} de ${total} solicitações...`);
       let detail = await agent('/open-first');
-      while (processed < total) {
+      while (processed < processCount) {
         if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
         const fields = await parseImage(detail);
         const requestNumber = String(fields.requestNumber ?? '').trim();
@@ -145,17 +147,17 @@
           }
         }
         status(`Lidas ${processed} de ${total}. Salvas: ${saved}; duplicadas: ${duplicates}; tipo diferente de 223: ${rejected}.`);
-        if (processed < total) {
+        if (processed < processCount) {
           if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
           detail = await agent('/next');
         }
       }
       await closeAgentDetail();
-      running = false; ready.disabled = false; batch.disabled = false; stop.disabled = true;
-      status(`Lote concluído. Lidas: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; para contato com o setor: ${rejected}.`);
+      running = false; ready.disabled = false; testThree.disabled = false; batch.disabled = false; stop.disabled = true;
+      status(`${limit ? 'Teste limitado' : 'Lote'} concluído. Lidas: ${processed} de ${processCount}; salvas: ${saved}; duplicadas: ${duplicates}; para contato com o setor: ${rejected}.`);
     } catch (error) {
       await stopAgent();
-      running = false; ready.disabled = false; batch.disabled = false; stop.disabled = true;
+      running = false; ready.disabled = false; testThree.disabled = false; batch.disabled = false; stop.disabled = true;
       if (stopRequested) { await closeAgentDetail(); status('Lote interrompido pelo administrador.'); return; }
       status(`${friendlyError(error)} Nenhuma solicitação posterior será processada.`, true);
     }
@@ -168,6 +170,7 @@
     if (!/^\d{1,8}$/.test(number) || !/^\d{4}$/.test(year)) return status('Informe número e ano válidos para o teste individual.', true);
     run({ number, year });
   });
+  testThree.addEventListener('click', () => run(null, 3));
   batch.addEventListener('click', () => { if (window.confirm('A consulta pode conter muitas solicitações. Iniciar o processamento da lista completa?')) run(); });
   stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar após encerrar a etapa atual.'); });
   dialog.querySelector('#uel-close').addEventListener('click', () => { if (!running) dialog.hidden = true; });

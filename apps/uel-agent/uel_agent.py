@@ -44,7 +44,7 @@ def activate_window(expected: str) -> tuple[int, int, int]:
     win32gui.EnumWindows(collect, None)
     if len(matches) != 1:
         raise RuntimeError(f"Esperava uma janela SistemasHU {expected}; encontrei {len(matches)}.")
-    win32gui.ShowWindow(matches[0], 9)
+    win32gui.ShowWindow(matches[0], 3)
     win32gui.SetForegroundWindow(matches[0])
     time.sleep(0.3)
     return active_window(expected)
@@ -67,14 +67,14 @@ def screenshot_data(origin: tuple[int, int, int]) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def wait_window(expected: str, timeout: float = 10) -> tuple[int, int, int]:
+def wait_window(expected: str, timeout: float = 10, min_size: bool = True) -> tuple[int, int, int, int]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         handle = win32gui.GetForegroundWindow()
         title = win32gui.GetWindowText(handle)
         if expected in title:
             left, top, right, bottom = win32gui.GetWindowRect(handle)
-            if right - left >= WINDOW_SIZE[0] and bottom - top >= WINDOW_SIZE[1]:
+            if not min_size or (right - left >= WINDOW_SIZE[0] and bottom - top >= WINDOW_SIZE[1]):
                 return left, top, right, bottom
         time.sleep(0.2)
     raise RuntimeError(f"A janela {expected} nao apareceu no tempo esperado.")
@@ -152,15 +152,24 @@ class Handler(BaseHTTPRequestHandler):
                     STOP.clear()
                     window = activate_window("[SMCON01]")
                     # shortcut: coordenadas do layout 100% atual; recalibrar antes de usar em outra escala ou PC.
+                    click_at(window, 125, 68)
+                    time.sleep(0.2)
                     replace_at(window, 120, 157, number)
                     replace_at(window, 184, 157, year)
-                    click_at(window, 180, 181)
-                    pyautogui.write("DIR. AO SETOR", interval=0.04)
+                    controls: list[int] = []
+                    win32gui.EnumChildWindows(win32gui.GetForegroundWindow(), lambda child, _extra: (controls.append(child) or True), None)
+                    situation = next((child for child in controls if win32gui.GetClassName(child) == "ComboBox"), None)
+                    if situation is None or not win32gui.SendMessage(situation, 0x014F, 1, 0):
+                        raise RuntimeError("Nao consegui abrir a lista de situacoes.")
+                    pyautogui.press("up", presses=9, interval=0.08)
                     pyautogui.press("enter")
+                    if win32gui.SendMessage(situation, 0x0147, 0, 0) != 3:
+                        raise RuntimeError("Nao consegui selecionar DIR. AO SETOR.")
                     replace_at(window, 379, 181, "80")
-                    pyautogui.press("tab")
-                    replace_at(window, 419, 181, "040700")
-                    pyautogui.press("tab")
+                    click_at(window, 419, 181)
+                    dialog = wait_window("Lista de", min_size=False)
+                    # shortcut: 040700 is the second row in the HU execution-org list; IA verifies it before opening requests.
+                    pyautogui.doubleClick(dialog[0] + 150, dialog[1] + 107, interval=0.1)
                     replace_at(window, 180, 230, "AR CONDICIONADO")
                     click_at(window, 738, 221)
                     deadline = time.monotonic() + 180
