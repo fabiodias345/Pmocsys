@@ -68,7 +68,7 @@
       && Number(fields.totalResults) >= 0
       && Number(fields.totalResults) <= 500
       && normalize(fields.requestFilter) === normalize(target?.number || '')
-      && normalize(fields.requestYear) === normalize(target?.year || '')
+      && normalize(fields.requestYear) === '2026'
       && (!target || Number(fields.totalResults) === 1);
   }
   function yearOf(date) { return /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date).slice(0, 4) : null; }
@@ -124,6 +124,7 @@
         const requestNumber = String(fields.requestNumber ?? '').trim();
         const year = yearOf(fields.requestDate);
         if (!requestNumber || !year) return pause('Número ou ano ilegível. Não avancei para evitar perder ou duplicar a solicitação.', false);
+        if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
         const key = `${requestNumber}/${year}`;
         if (target && (normalize(requestNumber) !== normalize(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);
         if (seen.has(key)) return pause(`A solicitação ${key} se repetiu antes do total previsto. Lote pausado para conferir a navegação.`, false);
@@ -167,7 +168,7 @@
   ready.addEventListener('click', () => {
     const number = dialog.querySelector('#uel-test-number').value.trim();
     const year = dialog.querySelector('#uel-test-year').value.trim();
-    if (!/^\d{1,8}$/.test(number) || !/^\d{4}$/.test(year)) return status('Informe número e ano válidos para o teste individual.', true);
+    if (!/^\d{1,8}$/.test(number) || year !== '2026') return status('Informe um número válido. A importação automática permite somente o ano 2026.', true);
     run({ number, year });
   });
   testThree.addEventListener('click', () => run(null, 3));

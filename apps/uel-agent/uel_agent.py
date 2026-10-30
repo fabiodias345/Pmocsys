@@ -165,8 +165,8 @@ class Handler(BaseHTTPRequestHandler):
                     length = int(self.headers.get("Content-Length", "0"))
                     target = json.loads(self.rfile.read(length) or b"{}")
                     number = str(target.get("number", "")).strip()
-                    year = str(target.get("year", "")).strip()
-                    if (number or year) and (not number.isdigit() or len(year) != 4 or not year.isdigit()):
+                    year = str(target.get("year", "2026")).strip()
+                    if year != "2026" or (number and not number.isdigit()):
                         self._json(400, {"error": "invalid_request_filter"})
                         return
                     STOP.clear()
