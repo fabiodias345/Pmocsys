@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import io
 import json
 import secrets
@@ -12,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pyautogui
 import win32gui
+import win32process
 
 
 HOST = "127.0.0.1"
@@ -35,7 +37,7 @@ def active_window(expected: str) -> tuple[int, int, int]:
     return left, top, right, bottom
 
 
-def activate_window(expected: str) -> tuple[int, int, int]:
+def activate_window(expected: str) -> tuple[int, int, int, int]:
     matches: list[int] = []
     def collect(handle: int, _extra: object) -> bool:
         if expected in win32gui.GetWindowText(handle):
@@ -44,8 +46,26 @@ def activate_window(expected: str) -> tuple[int, int, int]:
     win32gui.EnumWindows(collect, None)
     if len(matches) != 1:
         raise RuntimeError(f"Esperava uma janela SistemasHU {expected}; encontrei {len(matches)}.")
-    win32gui.ShowWindow(matches[0], 3)
-    win32gui.SetForegroundWindow(matches[0])
+    target = matches[0]
+    foreground = win32gui.GetForegroundWindow()
+    current_thread = ctypes.windll.kernel32.GetCurrentThreadId()
+    foreground_thread, _ = win32process.GetWindowThreadProcessId(foreground)
+    target_thread, _ = win32process.GetWindowThreadProcessId(target)
+    attach = ctypes.windll.user32.AttachThreadInput
+    attach.argtypes = [ctypes.c_ulong, ctypes.c_ulong, ctypes.c_bool]
+    attach.restype = ctypes.c_bool
+    attached: list[int] = []
+    try:
+        win32gui.ShowWindow(target, 3)
+        for thread in set((foreground_thread, target_thread)):
+            if thread != current_thread and attach(current_thread, thread, True):
+                attached.append(thread)
+        win32gui.SetForegroundWindow(target)
+        if win32gui.GetForegroundWindow() != target:
+            raise RuntimeError("Nao consegui ativar a janela do SistemasHU.")
+    finally:
+        for thread in reversed(attached):
+            attach(current_thread, thread, False)
     time.sleep(0.3)
     return active_window(expected)
 
