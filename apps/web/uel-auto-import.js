@@ -133,7 +133,8 @@
     let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0;
     const seen = new Set();
     try {
-      await agent('/health');
+      const health = await agent('/health');
+      if (health.version !== '20261030.4') return pause('O agente local está desatualizado. Feche o agente antigo e abra iniciar-agente.bat da versão atual antes de testar novamente.');
       agentToken = (await agent('/session')).token;
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
       status('Aplicando os filtros. Se o Windows não trouxer o SistemasHU para frente, clique na janela dele em até 30 segundos; depois o robô seguirá assim que a lista carregar (até 10 segundos).');
@@ -154,7 +155,7 @@
         const years = [identity?.[2], fields.requestYear, yearOf(fields.requestDate)].filter(value => value !== null && value !== undefined && String(value).trim() !== '').map(String);
         const year = years[0] || String(filter.requestYear || '');
         if (years.some(value => value !== year)) return pause('O ano lido no número e na data não confere. Revise esta solicitação.', false);
-        if (!requestNumber || !year) return pause('Número ou ano ilegível. Não avancei para evitar perder ou duplicar a solicitação.', false);
+        if (!requestNumber || !year) return pause('A IA não retornou número ou ano nesta captura. A leitura foi pausada; nenhum cadastro foi feito para este item.', false);
         if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
         const key = `${requestNumber}/${year}`;
         if (target && (normalizeRequestNumber(requestNumber) !== normalizeRequestNumber(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);

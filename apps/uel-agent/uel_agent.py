@@ -15,10 +15,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pyautogui
 import win32gui
 import win32process
+from PIL import ImageChops
 
 
 HOST = "127.0.0.1"
 PORT = 8765
+AGENT_VERSION = "20261030.4"
 ALLOWED_ORIGINS = {"http://localhost:4173", "http://127.0.0.1:4173", "https://pmoc.vps11788.panel.icontainer.site"}
 WINDOW_SIZE = (1020, 690)
 STOP = threading.Event()
@@ -101,6 +103,38 @@ def screenshot_data(origin: tuple[int, int, int]) -> str:
 
 
 
+
+def detail_fields_visible(image) -> bool:
+    # shortcut: posições do layout 100%; recalibrar com WINDOW_SIZE em outra escala.
+    boxes = ((112, 210, 158, 225), (184, 210, 218, 225), (112, 368, 150, 383))
+    return all(sum(image.crop(box).convert("L").histogram()[:100]) >= 20 for box in boxes)
+
+
+def detail_screenshot_data(origin, timeout: float = 15) -> str:
+    deadline = time.monotonic() + timeout
+    previous = None
+    stable_since = None
+    while time.monotonic() < deadline:
+        if STOP.is_set():
+            raise RuntimeError("Captura interrompida pelo administrador.")
+        active_window("[SMCON02]")
+        frame = pyautogui.screenshot(region=(origin[0], origin[1], *WINDOW_SIZE))
+        visible = detail_fields_visible(frame)
+        stable = previous is not None and sum(ImageChops.difference(frame, previous).convert("L").histogram()[20:]) <= frame.width * frame.height * 0.005
+        if visible and stable:
+            if stable_since is None:
+                stable_since = time.monotonic()
+            if time.monotonic() - stable_since >= 0.75:
+                buffer = io.BytesIO()
+                frame.save(buffer, format="PNG")
+                return base64.b64encode(buffer.getvalue()).decode("ascii")
+        else:
+            stable_since = None
+        previous = frame
+        time.sleep(0.25)
+    raise RuntimeError("A consulta não terminou de carregar número, ano e Tipo. Nenhuma imagem foi enviada à IA.")
+
+
 def wait_for_results(window, previous: bytes, timeout: float = 10) -> None:
     deadline = time.monotonic() + timeout
     last = previous
@@ -174,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/health":
                 self._json(404, {"error": "not_found"})
             return
-        self._json(200, {"ready": True})
+        self._json(200, {"ready": True, "version": AGENT_VERSION})
 
     def do_POST(self) -> None:
         global CURRENT_INDEX
@@ -237,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
                     click_at(window, 399, 68)
                     window = wait_window("[SMCON02]")
                     CURRENT_INDEX = 0
-                    self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "detail"})
+                    self._json(200, {"imageData": detail_screenshot_data(window), "mediaType": "image/png", "step": "detail"})
                     return
                 if self.path == "/next":
                     window = activate_window("[SMCON02]")
@@ -249,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                     click_at(window, 399, 68)
                     window = wait_window("[SMCON02]")
                     CURRENT_INDEX += 1
-                    self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "detail"})
+                    self._json(200, {"imageData": detail_screenshot_data(window), "mediaType": "image/png", "step": "detail"})
                     return
                 if self.path == "/finish":
                     try:
