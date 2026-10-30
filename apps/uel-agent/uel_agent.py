@@ -201,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
                             self._json(409, {"error": "stopped"})
                             return
                         time.sleep(0.5)
-                    window = wait_window("[SMCON01]")
+                    window = activate_window("[SMCON01]")
                     CURRENT_INDEX = -1
                     self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "filter"})
                     return
