@@ -34,3 +34,10 @@ test('leitura de detalhe exige codigo Tipo separado e nunca infere patrimonio da
   assert.match(prompt('verify-uel-type'), /serviceCode and serviceTypeName only from Tipo/);
   assert.match(prompt('verify-uel-type'), /requestNumber.*requestDate.*requestYear/);
 });
+
+test('C.Custo preenche orgao solicitante e Orgao HU/AEHU permanece separado', () => {
+  assert.match(prompt(), /requestingOrg must copy only the descriptive text in C.Custo/);
+  assert.match(prompt(), /uelRequestingOrg must copy the separate Órgão field/);
+  assert.equal(uelEstablishmentCode('DIVISÃO DE FARMÁCIA'), null);
+  assert.equal(uelEstablishmentCode('80 HU'), 'HU');
+});

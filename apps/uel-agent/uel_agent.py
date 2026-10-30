@@ -100,6 +100,23 @@ def screenshot_data(origin: tuple[int, int, int]) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+
+def wait_for_results(window, previous: bytes, timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
+    last = previous
+    stable_since = time.monotonic()
+    while time.monotonic() < deadline:
+        if STOP.is_set():
+            raise RuntimeError("Consulta interrompida pelo administrador.")
+        current = pyautogui.screenshot(region=(window[0] + 675, window[1] + 500, 90, 22)).tobytes()
+        if current != last:
+            last = current
+            stable_since = time.monotonic()
+        if current != previous and time.monotonic() - stable_since >= 1:
+            return
+        time.sleep(0.25)
+
+
 def wait_window(expected: str, timeout: float = 10, min_size: bool = True) -> tuple[int, int, int, int]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -207,13 +224,9 @@ class Handler(BaseHTTPRequestHandler):
                     pyautogui.doubleClick(dialog[0] + 150, dialog[1] + 107, interval=0.1)
                     replace_at(window, 440, 206, "")
                     replace_at(window, 180, 230, "AR CONDICIONADO")
+                    previous_total = pyautogui.screenshot(region=(window[0] + 675, window[1] + 500, 90, 22)).tobytes()
                     click_at(window, 738, 221)
-                    deadline = time.monotonic() + 60
-                    while time.monotonic() < deadline:
-                        if STOP.is_set():
-                            self._json(409, {"error": "stopped"})
-                            return
-                        time.sleep(0.5)
+                    wait_for_results(window, previous_total)
                     window = activate_window("[SMCON01]")
                     CURRENT_INDEX = -1
                     self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "filter"})

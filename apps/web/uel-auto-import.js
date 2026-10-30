@@ -28,11 +28,13 @@
   let running = false;
   let stopRequested = false;
   let agentToken = null;
-  let exceptions = JSON.parse(sessionStorage.getItem(storageKey) || '[]');
+  let exceptions = JSON.parse(sessionStorage.getItem(storageKey) || '[]').map(item => ({ ...item, requestNumber: String(item.requestNumber || '').split('/')[0].trim() }));
+  exceptions = exceptions.filter((item, index, items) => items.findIndex(other => normalizeRequestNumber(other.requestNumber) === normalizeRequestNumber(item.requestNumber) && other.year === item.year) === index);
+  sessionStorage.setItem(storageKey, JSON.stringify(exceptions));
 
   function status(text, error = false) { state.textContent = text; state.dataset.error = String(error); }
   function normalize(value) { return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-  function normalizeRequestNumber(value) { return String(value ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''); }
+  function normalizeRequestNumber(value) { return String(value ?? '').split('/')[0].trim().replace(/^0+(?=\d)/, ''); }
   function renderExceptions() {
     table.replaceChildren();
     for (const item of exceptions) {
@@ -67,7 +69,7 @@
         if (mode !== 'verify-uel-filter' && (!fields.requestNumber || !fields.serviceCode)) {
           const fallback = await fetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...body, mode: 'verify-uel-type' }) });
           const fallbackResult = await fallback.json().catch(() => ({}));
-          if (fallback.ok) return { ...fields, ...fallbackResult.fields };
+          if (fallback.ok) return { ...fields, ...Object.fromEntries(Object.entries(fallbackResult.fields || {}).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '')) };
         }
         return fields;
       }
@@ -131,7 +133,7 @@
       await agent('/health');
       agentToken = (await agent('/session')).token;
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
-      status('Aplicando os filtros. Se o Windows não trouxer o SistemasHU para frente, clique na janela dele em até 30 segundos; depois o robô seguirá e aguardará até 1 minuto pela lista.');
+      status('Aplicando os filtros. Se o Windows não trouxer o SistemasHU para frente, clique na janela dele em até 30 segundos; depois o robô seguirá assim que a lista carregar (até 10 segundos).');
       const listing = await agent('/start', target || {});
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
       const filter = await parseImage(listing, 'verify-uel-filter');
@@ -144,8 +146,11 @@
       while (processed < processCount) {
         if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
         const fields = await parseImage(detail);
-        const requestNumber = String(fields.requestNumber ?? '').trim();
-        const year = yearOf(fields.requestDate) || String(fields.requestYear || filter.requestYear || '');
+        const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
+        const requestNumber = identity?.[1] || '';
+        const years = [identity?.[2], fields.requestYear, yearOf(fields.requestDate)].filter(value => value !== null && value !== undefined && String(value).trim() !== '').map(String);
+        const year = years[0] || String(filter.requestYear || '');
+        if (years.some(value => value !== year)) return pause('O ano lido no número e na data não confere. Revise esta solicitação.', false);
         if (!requestNumber || !year) return pause('Número ou ano ilegível. Não avancei para evitar perder ou duplicar a solicitação.', false);
         if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
         const key = `${requestNumber}/${year}`;
@@ -162,7 +167,7 @@
           const missing = requiredMissing(fields);
           if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) return pause(`Dados ausentes ou inválidos na solicitação ${key}: ${[...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])].join(', ')}. Lote pausado; nenhum cadastro foi feito para este item.`, false);
           try {
-            const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, serviceType: 'corrective', quantity: 1, status: 'planned', dispatchStatus: 'pending' }) });
+            const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, requestNumber: key, requestYear: year, serviceType: 'corrective', quantity: 1, status: 'planned', dispatchStatus: 'pending' }) });
             if (result.duplicate) duplicates += 1; else saved += 1;
             processed += 1;
           } catch (error) {

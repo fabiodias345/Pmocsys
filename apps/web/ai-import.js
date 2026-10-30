@@ -5,7 +5,9 @@
   const token = localStorage.getItem('pmocsys_token');
   if (!attachment || !form) return;
 
-  const fields = ['equipmentIdentifier', 'requestNumber', 'requestDate', 'serviceType', 'requestingOrg', 'requesterName', 'requesterContact', 'requesterEmail', 'executionLocation', 'serviceDescription'];
+  const fields = ['equipmentIdentifier', 'requestNumber', 'requestDate', 'serviceType', 'requestingOrg', 'uelRequestingOrg', 'requesterName', 'requesterContact', 'requesterEmail', 'executionLocation', 'serviceDescription'];
+  const uelOrg = document.createElement('input');
+  uelOrg.type = 'hidden'; uelOrg.name = 'uelRequestingOrg'; form.append(uelOrg);
   const fileInput = document.createElement('input');
   const button = document.createElement('button');
   const status = document.createElement('span');
