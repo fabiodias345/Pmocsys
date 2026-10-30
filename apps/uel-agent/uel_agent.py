@@ -9,6 +9,7 @@ import json
 import secrets
 import threading
 import time
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pyautogui
@@ -37,6 +38,14 @@ def active_window(expected: str) -> tuple[int, int, int]:
     return max(0, left), max(0, top), right, bottom
 
 
+def wait_for_foreground(target: int, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while win32gui.GetForegroundWindow() != target and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if win32gui.GetForegroundWindow() != target:
+        raise RuntimeError("O Windows bloqueou a troca de janela. Traga o SistemasHU para frente e tente novamente.")
+
+
 def activate_window(expected: str) -> tuple[int, int, int, int]:
     matches: list[int] = []
     def collect(handle: int, _extra: object) -> bool:
@@ -51,18 +60,26 @@ def activate_window(expected: str) -> tuple[int, int, int, int]:
     current_thread = ctypes.windll.kernel32.GetCurrentThreadId()
     foreground_thread, _ = win32process.GetWindowThreadProcessId(foreground)
     target_thread, _ = win32process.GetWindowThreadProcessId(target)
-    attach = ctypes.windll.user32.AttachThreadInput
-    attach.argtypes = [ctypes.c_ulong, ctypes.c_ulong, ctypes.c_bool]
-    attach.restype = ctypes.c_bool
+    user32 = ctypes.windll.user32
+    message = wintypes.MSG()
+    peek_message = user32.PeekMessageW
+    peek_message.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+    peek_message.restype = wintypes.BOOL
+    peek_message(ctypes.byref(message), None, 0, 0, 0)
+    attach = user32.AttachThreadInput
+    attach.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    attach.restype = wintypes.BOOL
+    set_foreground = user32.SetForegroundWindow
+    set_foreground.argtypes = [wintypes.HWND]
+    set_foreground.restype = wintypes.BOOL
     attached: list[int] = []
     try:
         win32gui.ShowWindow(target, 3)
         for thread in set((foreground_thread, target_thread)):
             if thread != current_thread and attach(current_thread, thread, True):
                 attached.append(thread)
-        win32gui.SetForegroundWindow(target)
-        if win32gui.GetForegroundWindow() != target:
-            raise RuntimeError("Nao consegui ativar a janela do SistemasHU.")
+        set_foreground(target)
+        wait_for_foreground(target)
     finally:
         for thread in reversed(attached):
             attach(current_thread, thread, False)

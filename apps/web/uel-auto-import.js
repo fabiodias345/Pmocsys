@@ -131,7 +131,7 @@
       await agent('/health');
       agentToken = (await agent('/session')).token;
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
-      status('Aplicando os filtros da UEL e aguardando até 1 minuto pela lista...');
+      status('Aplicando os filtros. Se o Windows não trouxer o SistemasHU para frente, clique na janela dele em até 30 segundos; depois o robô seguirá e aguardará até 1 minuto pela lista.');
       const listing = await agent('/start', target || {});
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
       const filter = await parseImage(listing, 'verify-uel-filter');
