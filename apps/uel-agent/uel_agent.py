@@ -72,17 +72,13 @@ def activate_window(expected: str) -> tuple[int, int, int, int]:
     set_foreground = user32.SetForegroundWindow
     set_foreground.argtypes = [wintypes.HWND]
     set_foreground.restype = wintypes.BOOL
-    attached: list[int] = []
-    try:
-        win32gui.ShowWindow(target, 3)
-        for thread in set((foreground_thread, target_thread)):
-            if thread != current_thread and attach(current_thread, thread, True):
-                attached.append(thread)
-        set_foreground(target)
-        wait_for_foreground(target)
-    finally:
-        for thread in reversed(attached):
-            attach(current_thread, thread, False)
+    win32gui.ShowWindow(target, 3)
+    for thread in set((foreground_thread, target_thread)):
+        if thread != current_thread:
+            attach(current_thread, thread, True)
+    set_foreground(target)
+    wait_for_foreground(target)
+    # Keep the input queues joined through this UI request; detaching here restores the previous foreground window.
     time.sleep(0.3)
     return active_window(expected)
 
