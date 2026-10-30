@@ -167,6 +167,15 @@ async function handleTeamManagement(request, response, user, url) {
     if (request.method === 'GET' && url.pathname === '/team-rotation') return json(response, 200, await rotationStatus(user.companyId), request);
     if (request.method === 'POST' && url.pathname === '/team-rotation/apply') return applyRotation(request, response, user);
     if (request.method === 'POST' && url.pathname === '/team-rotation/seed-demo') return seedDemoPeople(request, response, user);
+    if (request.method === 'POST' && url.pathname === '/team-management/restore-fixed') {
+      if (!admin(user)) return json(response, 403, { error: 'forbidden' }, request);
+      const restored = await pool.query(`UPDATE teams t SET active=true FROM establishments e
+        WHERE t.establishment_id=e.id AND t.company_id=$1 AND t.is_fixed=true AND t.active=false
+        AND ((e.code='HU' AND t.name ~* '^Equipe HU [123] [—-]')
+          OR (e.code IN ('AEHU','HE') AND t.name ~* '^Equipe AEHU [—-] Fixa$'))
+        RETURNING t.id, t.name`, [user.companyId]);
+      return json(response, 200, { restored: restored.rows }, request);
+    }
     if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user) });
     if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user.companyId, 'technicians', request) });
     if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user.companyId, 'assistants', request) });
@@ -260,9 +269,16 @@ async function handleTeamManagement(request, response, user, url) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const owner = await client.query(`SELECT t.id, t.role FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.id=$1 AND t.company_id=$2 AND t.active=true${establishmentScope(user)} FOR UPDATE OF t`, [Number(team[1]), user.companyId]);
+        const owner = await client.query(`SELECT t.id, t.role, t.is_fixed FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.id=$1 AND t.company_id=$2 AND t.active=true${establishmentScope(user)} FOR UPDATE OF t`, [Number(team[1]), user.companyId]);
         if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'team_not_found' }, request); }
         if (owner.rows[0].role === 'qai_temporary') { await client.query('ROLLBACK'); return json(response, 409, { error: 'qai_team_managed_by_campaign', message: 'Esta equipe deve ser encerrada pela campanha de qualidade do ar.' }, request); }
+        if (owner.rows[0].is_fixed) {
+          await client.query('UPDATE users SET team_id=NULL WHERE team_id=$1', [Number(team[1])]);
+          await client.query('DELETE FROM team_compositions WHERE team_id=$1', [Number(team[1])]);
+          await client.query('UPDATE app_push_installations SET active=false, updated_at=now() WHERE team_id=$1', [Number(team[1])]);
+          await client.query('COMMIT');
+          return json(response, 200, { cleared: true, id: owner.rows[0].id, teamPreserved: true }, request);
+        }
         const pending = await client.query(`SELECT 1 FROM agenda_services WHERE team_id=$1 AND status NOT IN ('completed','cancelled')
           UNION ALL SELECT 1 FROM service_orders WHERE team_id=$1 AND status NOT IN ('completed','cancelled')
           UNION ALL SELECT 1 FROM room_evaluation_tasks WHERE team_id=$1 AND status NOT IN ('completed','cancelled') LIMIT 1`, [Number(team[1])]);
