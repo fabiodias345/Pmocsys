@@ -13,8 +13,9 @@ function parseJson(content) {
   try { return JSON.parse(clean); } catch { const match = clean.match(/\{[\s\S]*\}/); return match ? JSON.parse(match[0]) : null; }
 }
 
-function prompt() {
-  return 'Read the UEL service request image. Return ONLY valid JSON with exactly these keys: requestNumber, equipmentIdentifier (only the digits after the label Patrimonio or FUEL, preserving leading zeros), requestDate (YYYY-MM-DD), serviceType (corrective|duct|exhaust|air_curtain|movement), requestingOrg, requesterName, requesterContact (requester phone), requesterEmail, executionLocation, serviceDescription. Never invent values: use null when absent or unreadable. equipmentIdentifier must be read from the Patrimonio/FUEL line, not from the equipment model or service description. requesterContact must contain the telephone/phone number, not a person name. serviceDescription must copy fully and exclusively the text after the label Descricao:. Do not use, summarize, or repeat the text from the line Servico:. Preserve the complete description, including all paragraphs. Map the service type to one of the allowed serviceType values. A request for room pressure measurement is a corrective order; staff will select its dedicated pressure checklist during triage. Air quality remains a room evaluation.';
+function prompt(mode) {
+  if (mode === 'verify-uel-filter') return 'Read this UEL service-request search screenshot. Return ONLY valid JSON with exactly these keys: situation, executionOrgCode, executionOrgNumber, serviceFilter, requestFilter, requestYear, totalResults. Copy the visible filter values exactly. requestFilter and requestYear are the N°/Ano Sol. fields; use empty string when blank. totalResults must be the visible total count as an integer, or null if unreadable. Never infer a missing value.';
+  return 'Read the UEL service request detail image. Return ONLY valid JSON with exactly these keys: requestNumber, equipmentIdentifier (only the digits in Bem Patrimonial -> Plaqueta, preserving leading zeros), requestDate (YYYY-MM-DD), priority (low|normal|high|urgent), serviceCode (numeric code in the Tipo field), serviceTypeName (copy the service name shown next to Tipo), serviceType (corrective|duct|exhaust|air_curtain|movement), requestingOrg, requesterName, requesterContact (requester phone), requesterEmail, executionLocation, serviceDescription. Never invent values: use null when absent or unreadable. equipmentIdentifier must come only from the Plaqueta field in Bem Patrimonial, never from FUEL text in the description, equipment model, or service description. serviceCode and serviceTypeName must be read from Tipo, never inferred from the service text. requesterContact must contain the telephone/phone number, not a person name. serviceDescription must copy fully and exclusively the text in Descricao. Do not use, summarize, or repeat text from Tipo or Servico. Preserve the complete description, including all paragraphs. Map serviceType to an allowed value. The automatic UEL import accepts only serviceCode 223 with serviceTypeName CONSERTO DE CONDICIONADOR DE AR; report any other code exactly as shown.';
 }
 
 async function parseServiceOrder(request, response, user) {
@@ -29,7 +30,7 @@ async function parseServiceOrder(request, response, user) {
   const imageBase64 = imageData.slice(imageData.indexOf(',') + 1);
   let upstream; let result;
   try {
-    upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt() }, { inline_data: { mime_type: mediaType, data: imageBase64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 2048 } }), signal: AbortSignal.timeout(45_000) });
+    upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt(body.mode) }, { inline_data: { mime_type: mediaType, data: imageBase64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 2048 } }), signal: AbortSignal.timeout(45_000) });
     result = await upstream.json().catch(() => ({}));
   } catch (error) { console.error('gemini_request_failed', error.name || 'network_error'); return json(response, 502, { error: 'ai_provider_error' }, request); }
   if (!upstream.ok) { console.error('gemini_parse_failed', upstream.status, result.error?.message || 'upstream_error'); return json(response, 502, { error: 'ai_provider_error' }, request); }
@@ -38,4 +39,4 @@ async function parseServiceOrder(request, response, user) {
   return json(response, 200, { fields, source: body.fileName || null, reviewedBy: user.userId || null }, request);
 }
 
-module.exports = { parseServiceOrder };
+module.exports = { parseServiceOrder, prompt };

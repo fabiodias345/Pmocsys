@@ -1,0 +1,215 @@
+"""Agente local de leitura do SistemasHU, limitado a Ordens de Servico."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pyautogui
+import win32gui
+
+
+HOST = "127.0.0.1"
+PORT = 8765
+ALLOWED_ORIGINS = {"http://localhost:4173", "http://127.0.0.1:4173", "https://pmoc.vps11788.panel.icontainer.site"}
+WINDOW_SIZE = (1020, 690)
+STOP = threading.Event()
+UI_LOCK = threading.Lock()
+SESSION_TOKEN = secrets.token_urlsafe(32)
+CURRENT_INDEX = -1
+
+
+def active_window(expected: str) -> tuple[int, int, int]:
+    handle = win32gui.GetForegroundWindow()
+    title = win32gui.GetWindowText(handle)
+    if expected not in title:
+        raise RuntimeError(f"Janela ativa inesperada: {title or 'sem titulo'}")
+    left, top, right, bottom = win32gui.GetWindowRect(handle)
+    if right - left < WINDOW_SIZE[0] or bottom - top < WINDOW_SIZE[1]:
+        raise RuntimeError("Maximize o SistemasHU antes de iniciar a automacao.")
+    return left, top, right, bottom
+
+
+def activate_window(expected: str) -> tuple[int, int, int]:
+    matches: list[int] = []
+    def collect(handle: int, _extra: object) -> bool:
+        if expected in win32gui.GetWindowText(handle):
+            matches.append(handle)
+        return True
+    win32gui.EnumWindows(collect, None)
+    if len(matches) != 1:
+        raise RuntimeError(f"Esperava uma janela SistemasHU {expected}; encontrei {len(matches)}.")
+    win32gui.ShowWindow(matches[0], 9)
+    win32gui.SetForegroundWindow(matches[0])
+    time.sleep(0.3)
+    return active_window(expected)
+
+
+def click_at(origin: tuple[int, int, int], x: int, y: int) -> None:
+    pyautogui.click(origin[0] + x, origin[1] + y)
+
+
+def replace_at(origin: tuple[int, int, int], x: int, y: int, value: str) -> None:
+    click_at(origin, x, y)
+    pyautogui.hotkey("ctrl", "a")
+    pyautogui.write(value, interval=0.025)
+
+
+def screenshot_data(origin: tuple[int, int, int]) -> str:
+    image = pyautogui.screenshot(region=(origin[0], origin[1], WINDOW_SIZE[0], WINDOW_SIZE[1]))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def wait_window(expected: str, timeout: float = 10) -> tuple[int, int, int]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        handle = win32gui.GetForegroundWindow()
+        title = win32gui.GetWindowText(handle)
+        if expected in title:
+            left, top, right, bottom = win32gui.GetWindowRect(handle)
+            if right - left >= WINDOW_SIZE[0] and bottom - top >= WINDOW_SIZE[1]:
+                return left, top, right, bottom
+        time.sleep(0.2)
+    raise RuntimeError(f"A janela {expected} nao apareceu no tempo esperado.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _json(self, status: int, body: dict) -> None:
+        encoded = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("content-type", "application/json; charset=utf-8")
+        self.send_header("content-length", str(len(encoded)))
+        self.send_header("cache-control", "no-store")
+        origin = self.headers.get("Origin", "")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("access-control-allow-origin", origin)
+            self.send_header("vary", "Origin")
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def _authorized(self, needs_session: bool = True) -> bool:
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "")
+        if origin not in ALLOWED_ORIGINS or host not in {"127.0.0.1:8765", "localhost:8765"}:
+            self._json(403, {"error": "origin_not_allowed"})
+            return False
+        if needs_session and not secrets.compare_digest(self.headers.get("X-Agent-Token", ""), SESSION_TOKEN):
+            self._json(403, {"error": "agent_session_required"})
+            return False
+        return True
+
+    def do_OPTIONS(self) -> None:
+        origin = self.headers.get("Origin", "")
+        if origin not in ALLOWED_ORIGINS:
+            self._json(403, {"error": "origin_not_allowed"})
+            return
+        self.send_response(204)
+        self.send_header("access-control-allow-origin", origin)
+        self.send_header("access-control-allow-methods", "GET, POST, OPTIONS")
+        self.send_header("access-control-allow-headers", "content-type, x-agent-token")
+        if self.headers.get("Access-Control-Request-Private-Network") == "true":
+            self.send_header("access-control-allow-private-network", "true")
+        self.send_header("vary", "Origin")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if self.path != "/health" or not self._authorized(needs_session=False):
+            if self.path != "/health":
+                self._json(404, {"error": "not_found"})
+            return
+        self._json(200, {"ready": True})
+
+    def do_POST(self) -> None:
+        global CURRENT_INDEX
+        if self.path == "/session":
+            if not self._authorized(needs_session=False):
+                return
+            self._json(200, {"token": SESSION_TOKEN})
+            return
+        if not self._authorized():
+            return
+        if self.path == "/stop":
+            STOP.set()
+            self._json(200, {"stopped": True})
+            return
+        try:
+            with UI_LOCK:
+                if self.path == "/start":
+                    length = int(self.headers.get("Content-Length", "0"))
+                    target = json.loads(self.rfile.read(length) or b"{}")
+                    number = str(target.get("number", "")).strip()
+                    year = str(target.get("year", "")).strip()
+                    if (number or year) and (not number.isdigit() or len(year) != 4 or not year.isdigit()):
+                        self._json(400, {"error": "invalid_request_filter"})
+                        return
+                    STOP.clear()
+                    window = activate_window("[SMCON01]")
+                    # shortcut: coordenadas do layout 100% atual; recalibrar antes de usar em outra escala ou PC.
+                    replace_at(window, 120, 157, number)
+                    replace_at(window, 184, 157, year)
+                    click_at(window, 180, 181)
+                    pyautogui.write("DIR. AO SETOR", interval=0.04)
+                    pyautogui.press("enter")
+                    replace_at(window, 379, 181, "80")
+                    pyautogui.press("tab")
+                    replace_at(window, 419, 181, "040700")
+                    pyautogui.press("tab")
+                    replace_at(window, 180, 230, "AR CONDICIONADO")
+                    click_at(window, 738, 221)
+                    deadline = time.monotonic() + 180
+                    while time.monotonic() < deadline:
+                        if STOP.is_set():
+                            self._json(409, {"error": "stopped"})
+                            return
+                        time.sleep(0.5)
+                    window = wait_window("[SMCON01]")
+                    CURRENT_INDEX = -1
+                    self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "filter"})
+                    return
+                if self.path == "/open-first":
+                    window = activate_window("[SMCON01]")
+                    click_at(window, 200, 288)
+                    click_at(window, 399, 68)
+                    window = wait_window("[SMCON02]")
+                    CURRENT_INDEX = 0
+                    self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "detail"})
+                    return
+                if self.path == "/next":
+                    window = activate_window("[SMCON02]")
+                    click_at(window, 670, 68)
+                    window = wait_window("[SMCON01]")
+                    row = min(max(CURRENT_INDEX, 0), 10)
+                    click_at(window, 200, 288 + row * 20)
+                    pyautogui.press("down")
+                    click_at(window, 399, 68)
+                    window = wait_window("[SMCON02]")
+                    CURRENT_INDEX += 1
+                    self._json(200, {"imageData": screenshot_data(window), "mediaType": "image/png", "step": "detail"})
+                    return
+                if self.path == "/finish":
+                    try:
+                        window = activate_window("[SMCON02]")
+                        click_at(window, 670, 68)
+                    except RuntimeError:
+                        pass
+                    self._json(200, {"finished": True})
+                    return
+                self._json(404, {"error": "not_found"})
+        except Exception as error:  # Surface UI failures so the web flow pauses safely.
+            self._json(409, {"error": "uel_window_action_failed", "message": str(error)})
+
+    def log_message(self, _format: str, *_args: object) -> None:
+        pass
+
+
+if __name__ == "__main__":
+    pyautogui.PAUSE = 0.2
+    print(f"Agente UEL pronto em http://{HOST}:{PORT}. Deixe esta janela aberta.")
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

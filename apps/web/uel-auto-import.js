@@ -1,0 +1,178 @@
+(() => {
+  const trigger = document.querySelector('#new-request');
+  if (!trigger) return;
+
+  const apiUrl = window.PMOC_API_BASE_URL || 'http://localhost:3003';
+  const agentUrl = 'http://127.0.0.1:8765';
+  const token = localStorage.getItem('pmocsys_token');
+  const storageKey = 'uel-auto-import-exceptions';
+  const style = document.createElement('style');
+  style.textContent = '.uel-auto-button{margin-left:10px;background:#17634d!important}.uel-modal[hidden]{display:none}.uel-modal{position:fixed;z-index:8;inset:0;display:grid;place-items:center;padding:24px;background:#123f348c}.uel-card{width:min(900px,100%);max-height:calc(100vh - 48px);overflow:auto;border-radius:10px;background:#fff;box-shadow:0 24px 70px #123f3440}.uel-card header,.uel-card footer{padding:16px 22px;border-bottom:1px solid #dce7e1}.uel-card footer{display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #dce7e1;border-bottom:0}.uel-card h2{margin:0;font-size:19px}.uel-card p{margin:8px 0;color:#607c70}.uel-card main{padding:18px 22px}.uel-state{padding:11px;border-left:4px solid #168e93;background:#f2faf5;color:#174e45;white-space:pre-wrap}.uel-state[data-error=true]{border-color:#c65a31;color:#914228}.uel-exceptions{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}.uel-exceptions th,.uel-exceptions td{padding:8px;border:1px solid #dce7e1;text-align:left}.uel-exceptions th{background:#07545b;color:white}.uel-actions{display:flex;gap:8px;flex-wrap:wrap}.uel-actions button{padding:9px 13px;border:1px solid #17634d;border-radius:6px;background:#17634d;color:white;font-weight:700;cursor:pointer}.uel-actions button.secondary{background:white;color:#17634d}.uel-actions button:disabled{opacity:.6;cursor:wait}.uel-warning{font-size:12px;color:#914228}';
+  document.head.append(style);
+
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'primary uel-auto-button'; button.textContent = 'Solicitação automática';
+  trigger.after(button);
+  const dialog = document.createElement('section');
+  dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p></header><main><label>Número e ano para teste individual <input id="uel-test-number" inputmode="numeric" value="029501" aria-label="Número da solicitação UEL para teste"><input id="uel-test-year" inputmode="numeric" value="2026" aria-label="Ano da solicitação para teste"></label><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Depois, inicie o teste individual ou o lote completo.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-ready">Testar uma solicitação</button><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button></div><p class="uel-warning">O teste só continua se a busca retornar exatamente o número e ano informados. Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  document.body.append(dialog);
+
+  const state = dialog.querySelector('#uel-state');
+  const ready = dialog.querySelector('#uel-ready');
+  const batch = dialog.querySelector('#uel-batch');
+  const stop = dialog.querySelector('#uel-stop');
+  const exportButton = dialog.querySelector('#uel-export');
+  const table = dialog.querySelector('#uel-exceptions');
+  let running = false;
+  let stopRequested = false;
+  let agentToken = null;
+  let exceptions = JSON.parse(sessionStorage.getItem(storageKey) || '[]');
+
+  function status(text, error = false) { state.textContent = text; state.dataset.error = String(error); }
+  function normalize(value) { return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function renderExceptions() {
+    table.replaceChildren();
+    for (const item of exceptions) {
+      const row = document.createElement('tr');
+      [item.requestNumber && item.year ? `${item.requestNumber} / ${item.year}` : item.requestNumber || '-', [item.serviceCode, item.serviceTypeName].filter(Boolean).join(' — ') || 'Tipo ilegível', item.requesterName || '-', item.requesterContact || '-', item.executionLocation || '-'].forEach(value => { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); });
+      table.append(row);
+    }
+    exportButton.hidden = exceptions.length === 0;
+  }
+  function rememberException(item) { if (!exceptions.some(existing => `${existing.requestNumber}/${existing.year}` === `${item.requestNumber}/${item.year}`)) exceptions.push(item); sessionStorage.setItem(storageKey, JSON.stringify(exceptions)); renderExceptions(); }
+  async function jsonFetch(url, options = {}) {
+    const response = await fetch(url, options);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+    return body;
+  }
+  async function agent(path, payload = {}) {
+    const response = await fetch(`${agentUrl}${path}`, { method: path === '/health' ? 'GET' : 'POST', headers: path === '/health' ? {} : { 'content-type': 'application/json', 'x-agent-token': agentToken }, body: path === '/health' ? undefined : JSON.stringify(payload) });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.message || body.error || `Agente local HTTP ${response.status}`);
+    return body;
+  }
+  async function parseImage(image, mode = '') {
+    const response = await jsonFetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ imageData: `data:${image.mediaType};base64,${image.imageData}`, mediaType: image.mediaType, fileName: 'captura-sistemahu.png', ...(mode ? { mode } : {}) }) });
+    return response.fields || {};
+  }
+  function verifyFilters(fields, target) {
+    return normalize(fields.situation) === 'DIRAOSETOR'
+      && normalize(fields.executionOrgCode) === '80'
+      && normalize(fields.executionOrgNumber) === '040700'
+      && normalize(fields.serviceFilter) === 'ARCONDICIONADO'
+      && fields.totalResults !== null && fields.totalResults !== ''
+      && Number.isInteger(Number(fields.totalResults))
+      && Number(fields.totalResults) >= 0
+      && Number(fields.totalResults) <= 500
+      && normalize(fields.requestFilter) === normalize(target?.number || '')
+      && normalize(fields.requestYear) === normalize(target?.year || '')
+      && (!target || Number(fields.totalResults) === 1);
+  }
+  function yearOf(date) { return /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date).slice(0, 4) : null; }
+  function requiredMissing(fields) {
+    return ['requestNumber', 'equipmentIdentifier', 'requestDate', 'priority', 'requestingOrg', 'executionLocation', 'serviceDescription'].filter(name => !String(fields[name] ?? '').trim());
+  }
+  function friendlyError(error) {
+    return ({
+      uel_service_type_not_supported: 'Tipo diferente de 223. A solicitação deve entrar na lista de exceções.',
+      service_type_unreadable: 'Não foi possível ler o tipo do serviço. O lote foi pausado para revisão.',
+      service_type_label_unreadable: 'O código 223 não foi confirmado junto com o nome do serviço. O lote foi pausado para revisão.',
+      equipment_not_found: 'O patrimônio não foi encontrado no PMOCSYS. O lote foi pausado.',
+      uel_equipment_establishment_mismatch: 'O patrimônio pertence a outro estabelecimento. O lote foi pausado.',
+      uel_target_team_not_unique: 'Não encontrei uma única equipe 03 (HU) ou 04 (AEHU) ativa. O lote foi pausado.',
+      active_service_price_required: 'Não há preço ativo para corretiva. O lote foi pausado.',
+      uel_request_date_required: 'A data da solicitação está ausente ou ilegível. O lote foi pausado.',
+      uel_requesting_org_required: 'Não foi possível identificar HU ou AEHU no órgão solicitante. O lote foi pausado.'
+    })[error.message] || error.message;
+  }
+  function csvEscape(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
+  function exportExceptions() {
+    const rows = [['Número', 'Ano', 'Código do tipo', 'Nome do tipo', 'Solicitante', 'Telefone', 'E-mail', 'Local'], ...exceptions.map(item => [item.requestNumber, item.year, item.serviceCode, item.serviceTypeName, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation])];
+    const blob = new Blob([rows.map(row => row.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'solicitacoes-uel-para-revisao.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  async function stopAgent() { try { await agent('/stop'); } catch {} }
+  async function closeAgentDetail() { try { await agent('/finish'); } catch {} }
+  async function pause(text, close = false) { await stopAgent(); if (close) await closeAgentDetail(); running = false; ready.disabled = false; batch.disabled = false; stop.disabled = true; status(text, true); }
+
+  async function run(target = null) {
+    if (!token) { status('Entre no PMOCSYS antes de iniciar.', true); return; }
+    if (running) return;
+    running = true; stopRequested = false; ready.disabled = true; batch.disabled = true; stop.disabled = false;
+    let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0;
+    const seen = new Set();
+    try {
+      await agent('/health');
+      agentToken = (await agent('/session')).token;
+      if (stopRequested) return pause('Lote interrompido pelo administrador.');
+      status('Aplicando os filtros da UEL e aguardando até 3 minutos pela lista...');
+      const listing = await agent('/start', target || {});
+      if (stopRequested) return pause('Lote interrompido pelo administrador.');
+      const filter = await parseImage(listing, 'verify-uel-filter');
+      if (!verifyFilters(filter, target)) return pause(`Os filtros não foram confirmados pela IA. Revise a consulta no SistemasHU e tente novamente. Total lido: ${filter.totalResults ?? 'ilegível'}.`, true);
+      const total = Number(filter.totalResults);
+      if (total === 0) return pause('A busca correta retornou zero solicitações.', true);
+      status(`Filtros confirmados. ${total} solicitação(ões) na lista. Iniciando leitura individual...`);
+      let detail = await agent('/open-first');
+      while (processed < total) {
+        if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
+        const fields = await parseImage(detail);
+        const requestNumber = String(fields.requestNumber ?? '').trim();
+        const year = yearOf(fields.requestDate);
+        if (!requestNumber || !year) return pause('Número ou ano ilegível. Não avancei para evitar perder ou duplicar a solicitação.', false);
+        const key = `${requestNumber}/${year}`;
+        if (target && (normalize(requestNumber) !== normalize(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);
+        if (seen.has(key)) return pause(`A solicitação ${key} se repetiu antes do total previsto. Lote pausado para conferir a navegação.`, false);
+        seen.add(key);
+        const serviceCode = String(fields.serviceCode ?? '').trim();
+        const match = serviceCode.match(/^(\d+)\b/);
+        if (!match) return pause(`Não foi possível ler o Tipo da solicitação ${key}. Lote pausado para revisão.`, false);
+        if (match[1] !== '223') {
+          rememberException({ requestNumber, year, serviceCode: match[1], serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation });
+          rejected += 1; processed += 1;
+        } else {
+          if (normalize(fields.serviceTypeName).replace(/^223/, '').startsWith('CONSERTODECONDICIONADORDEAR') === false) return pause(`O código 223 e o nome do tipo não conferem na solicitação ${key}. Lote pausado para revisão.`, false);
+          const missing = requiredMissing(fields);
+          if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) return pause(`Dados ausentes ou inválidos na solicitação ${key}: ${[...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])].join(', ')}. Lote pausado; nenhum cadastro foi feito para este item.`, false);
+          try {
+            const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, serviceType: 'corrective', quantity: 1, status: 'planned', dispatchStatus: 'pending' }) });
+            if (result.duplicate) duplicates += 1; else saved += 1;
+            processed += 1;
+          } catch (error) {
+            return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} Corrija o cadastro e reinicie o lote; a proteção contra duplicatas ficará ativa.`, false);
+          }
+        }
+        status(`Lidas ${processed} de ${total}. Salvas: ${saved}; duplicadas: ${duplicates}; tipo diferente de 223: ${rejected}.`);
+        if (processed < total) {
+          if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
+          detail = await agent('/next');
+        }
+      }
+      await closeAgentDetail();
+      running = false; ready.disabled = false; batch.disabled = false; stop.disabled = true;
+      status(`Lote concluído. Lidas: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; para contato com o setor: ${rejected}.`);
+    } catch (error) {
+      await stopAgent();
+      running = false; ready.disabled = false; batch.disabled = false; stop.disabled = true;
+      if (stopRequested) { await closeAgentDetail(); status('Lote interrompido pelo administrador.'); return; }
+      status(`${friendlyError(error)} Nenhuma solicitação posterior será processada.`, true);
+    }
+  }
+
+  button.addEventListener('click', () => { dialog.hidden = false; ready.focus(); });
+  ready.addEventListener('click', () => {
+    const number = dialog.querySelector('#uel-test-number').value.trim();
+    const year = dialog.querySelector('#uel-test-year').value.trim();
+    if (!/^\d{1,8}$/.test(number) || !/^\d{4}$/.test(year)) return status('Informe número e ano válidos para o teste individual.', true);
+    run({ number, year });
+  });
+  batch.addEventListener('click', () => { if (window.confirm('A consulta pode conter muitas solicitações. Iniciar o processamento da lista completa?')) run(); });
+  stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar após encerrar a etapa atual.'); });
+  dialog.querySelector('#uel-close').addEventListener('click', () => { if (!running) dialog.hidden = true; });
+  dialog.addEventListener('click', event => { if (event.target === dialog && !running) dialog.hidden = true; });
+  exportButton.addEventListener('click', exportExceptions);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !running) dialog.hidden = true; });
+  renderExceptions();
+})();
