@@ -32,6 +32,7 @@
 
   function status(text, error = false) { state.textContent = text; state.dataset.error = String(error); }
   function normalize(value) { return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function normalizeRequestNumber(value) { return String(value ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''); }
   function renderExceptions() {
     table.replaceChildren();
     for (const item of exceptions) {
@@ -67,7 +68,7 @@
       && Number.isInteger(Number(fields.totalResults))
       && Number(fields.totalResults) >= 0
       && Number(fields.totalResults) <= 500
-      && normalize(fields.requestFilter) === normalize(target?.number || '')
+      && (target ? normalizeRequestNumber(fields.requestFilter) === normalizeRequestNumber(target.number) : normalize(fields.requestFilter) === '')
       && normalize(fields.requestYear) === '2026'
       && (!target || Number(fields.totalResults) === 1);
   }
@@ -126,7 +127,7 @@
         if (!requestNumber || !year) return pause('Número ou ano ilegível. Não avancei para evitar perder ou duplicar a solicitação.', false);
         if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
         const key = `${requestNumber}/${year}`;
-        if (target && (normalize(requestNumber) !== normalize(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);
+        if (target && (normalizeRequestNumber(requestNumber) !== normalizeRequestNumber(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);
         if (seen.has(key)) return pause(`A solicitação ${key} se repetiu antes do total previsto. Lote pausado para conferir a navegação.`, false);
         seen.add(key);
         const serviceCode = String(fields.serviceCode ?? '').trim();
