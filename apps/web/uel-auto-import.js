@@ -110,12 +110,12 @@
       uel_service_type_not_supported: 'Tipo diferente de 223. A solicitação deve entrar na lista de exceções.',
       service_type_unreadable: 'Não foi possível ler o tipo do serviço. O lote foi pausado para revisão.',
       service_type_label_unreadable: 'O código 223 não foi confirmado junto com o nome do serviço. O lote foi pausado para revisão.',
-      equipment_not_found: 'O patrimônio não foi encontrado no PMOCSYS. O lote foi pausado.',
-      uel_equipment_establishment_mismatch: 'O patrimônio pertence a outro estabelecimento. O lote foi pausado.',
-      uel_target_team_not_unique: 'Não encontrei uma única equipe 03 (HU) ou 04 (AEHU) ativa. O lote foi pausado.',
-      active_service_price_required: 'Não há preço ativo para corretiva. O lote foi pausado.',
-      uel_request_date_required: 'A data da solicitação está ausente ou ilegível. O lote foi pausado.',
-      uel_requesting_org_required: 'Não foi possível identificar HU ou AEHU no órgão solicitante. O lote foi pausado.'
+      equipment_not_found: 'O patrimônio não foi encontrado no PMOCSYS.',
+      uel_equipment_establishment_mismatch: 'O patrimônio pertence a outro estabelecimento.',
+      uel_target_team_not_unique: 'Não encontrei uma única equipe 03 (HU) ou 04 (AEHU) ativa.',
+      active_service_price_required: 'Não há preço ativo para corretiva.',
+      uel_request_date_required: 'A data da solicitação está ausente ou ilegível.',
+      uel_requesting_org_required: 'Não foi possível identificar HU ou AEHU no órgão solicitante.'
     })[error.message] || error.message;
   }
   function csvEscape(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
@@ -190,7 +190,10 @@
               if (result.duplicate) duplicates += 1; else saved += 1;
               processed += 1;
             } catch (error) {
-              return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} Corrija o cadastro e reinicie o lote; a proteção contra duplicatas ficará ativa.`, false);
+              const exceptionCodes = ['equipment_not_found', 'uel_equipment_establishment_mismatch', 'uel_target_team_not_unique', 'active_service_price_required', 'uel_request_date_required', 'uel_requesting_org_required'];
+              if (!exceptionCodes.includes(error.message)) return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} O lote foi pausado para evitar perda de dados.`, false);
+              rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: friendlyError(error) });
+              rejected += 1; processed += 1;
             }
           }
         }
