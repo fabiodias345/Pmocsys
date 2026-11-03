@@ -7,6 +7,7 @@ import ctypes
 import io
 import json
 import secrets
+import socket
 import threading
 import time
 from ctypes import wintypes
@@ -20,13 +21,22 @@ from PIL import ImageChops
 
 HOST = "127.0.0.1"
 PORT = 8765
-AGENT_VERSION = "20261030.4"
+AGENT_VERSION = "20261103.1"
 ALLOWED_ORIGINS = {"http://localhost:4173", "http://127.0.0.1:4173", "https://pmoc.vps11788.panel.icontainer.site"}
 WINDOW_SIZE = (1020, 690)
 STOP = threading.Event()
 UI_LOCK = threading.Lock()
 SESSION_TOKEN = secrets.token_urlsafe(32)
 CURRENT_INDEX = -1
+
+
+class AgentHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self):
+        # Windows SO_REUSEADDR permits two agents to share one port; reject that explicitly.
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def active_window(expected: str) -> tuple[int, int, int]:
@@ -304,4 +314,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     pyautogui.PAUSE = 0.2
     print(f"Agente UEL pronto em http://{HOST}:{PORT}. Deixe esta janela aberta.")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    AgentHTTPServer((HOST, PORT), Handler).serve_forever()
