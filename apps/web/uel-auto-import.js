@@ -15,7 +15,7 @@
   trigger.after(button);
   const dialog = document.createElement('section');
   dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
-  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço.</p></header><main><label>Número e ano para teste individual <input id="uel-test-number" inputmode="numeric" value="029501" aria-label="Número da solicitação UEL para teste"><input id="uel-test-year" inputmode="numeric" value="2026" aria-label="Ano da solicitação para teste"></label><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Escolha um teste limitado ou o lote completo.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261103.1" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-ready">Testar uma solicitação</button><button type="button" id="uel-three" class="secondary">Testar até 3 solicitações</button><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar lista de exceções</button></div><p class="uel-warning">O teste individual exige exatamente o número e ano informados. O teste de até 3 processa no máximo três itens da lista. Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço.</p></header><main><label>Número e ano para teste individual <input id="uel-test-number" inputmode="numeric" value="029501" aria-label="Número da solicitação UEL para teste"><input id="uel-test-year" inputmode="numeric" value="2026" aria-label="Ano da solicitação para teste"></label><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Escolha um teste limitado ou o lote completo.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261103.1" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-ready">Testar uma solicitação</button><button type="button" id="uel-three" class="secondary">Testar até 3 solicitações</button><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar lista de exceções</button></div><p class="uel-warning">O teste individual exige exatamente o número e ano informados. O teste de até 3 processa no máximo três itens da lista. Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th><th>Motivo</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
   document.body.append(dialog);
 
   const state = dialog.querySelector('#uel-state');
@@ -49,7 +49,7 @@
     clearButton.hidden = exceptions.length === 0;
     clearButton.disabled = running;
   }
-  function rememberException(item) { if (!exceptions.some(existing => `${existing.requestNumber}/${existing.year}` === `${item.requestNumber}/${item.year}`)) exceptions.push(item); sessionStorage.setItem(storageKey, JSON.stringify(exceptions)); renderExceptions(); }
+  function rememberException(item) { const same = existing => item.requestNumber ? existing.requestNumber === item.requestNumber && existing.year === item.year : existing.reason === item.reason && existing.requesterName === item.requesterName && existing.executionLocation === item.executionLocation && existing.serviceDescription === item.serviceDescription; if (!exceptions.some(same)) exceptions.push(item); sessionStorage.setItem(storageKey, JSON.stringify(exceptions)); renderExceptions(); }
   async function jsonFetch(url, options = {}) {
     const response = await fetch(url, options);
     const body = await response.json().catch(() => ({}));
@@ -120,7 +120,7 @@
   }
   function csvEscape(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
   function exportExceptions() {
-    const rows = [['Número', 'Ano', 'Código do tipo', 'Nome do tipo', 'Solicitante', 'Telefone', 'E-mail', 'Local'], ...exceptions.map(item => [item.requestNumber, item.year, item.serviceCode, item.serviceTypeName, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation])];
+    const rows = [['Número', 'Ano', 'Código do tipo', 'Nome do tipo', 'Solicitante', 'Telefone', 'E-mail', 'Local', 'Motivo'], ...exceptions.map(item => [item.requestNumber, item.year, item.serviceCode, item.serviceTypeName, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.reason])];
     const blob = new Blob([rows.map(row => row.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'solicitacoes-uel-para-revisao.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -158,7 +158,15 @@
         const years = [identity?.[2], fields.requestYear, yearOf(fields.requestDate)].filter(value => value !== null && value !== undefined && String(value).trim() !== '').map(String);
         const year = years[0] || String(filter.requestYear || '');
         if (years.some(value => value !== year)) return pause('O ano lido no número e na data não confere. Revise esta solicitação.', false);
-        if (!requestNumber || !year) return pause('A IA não retornou número ou ano nesta captura. A leitura foi pausada; nenhum cadastro foi feito para este item.', false);
+        if (!year || year !== '2026') return pause('A IA não confirmou o ano 2026 nesta captura. A leitura foi pausada para evitar importar uma SS errada.', true);
+        if (!requestNumber) {
+          if (target) return pause('A IA não confirmou o número da solicitação de teste. Nenhum cadastro foi feito.', true);
+          rememberException({ year, reason: 'Número da solicitação ausente ou ilegível', requesterName: fields.requesterName, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription });
+          rejected += 1; processed += 1;
+          status(`Solicitação sem número registrada como exceção. Lidas ${processed} de ${total}.`);
+          if (processed < processCount) detail = await agent('/next');
+          continue;
+        }
         if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
         const key = `${requestNumber}/${year}`;
         if (target && (normalizeRequestNumber(requestNumber) !== normalizeRequestNumber(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);
@@ -172,13 +180,18 @@
           rejected += 1; processed += 1;
         } else {
           const missing = requiredMissing(fields);
-          if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) return pause(`Dados ausentes ou inválidos na solicitação ${key}: ${[...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])].join(', ')}. Lote pausado; nenhum cadastro foi feito para este item.`, false);
-          try {
+          if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) {
+            const invalid = [...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])];
+            rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: `Dados ausentes ou inválidos: ${invalid.join(', ')}` });
+            rejected += 1; processed += 1;
+          } else {
+            try {
             const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, requestNumber: key, requestYear: year, serviceType: 'corrective', quantity: 1, status: 'planned', dispatchStatus: 'pending' }) });
-            if (result.duplicate) duplicates += 1; else saved += 1;
-            processed += 1;
-          } catch (error) {
-            return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} Corrija o cadastro e reinicie o lote; a proteção contra duplicatas ficará ativa.`, false);
+              if (result.duplicate) duplicates += 1; else saved += 1;
+              processed += 1;
+            } catch (error) {
+              return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} Corrija o cadastro e reinicie o lote; a proteção contra duplicatas ficará ativa.`, false);
+            }
           }
         }
         status(`Lidas ${processed} de ${total}. Salvas: ${saved}; duplicadas: ${duplicates}; tipo diferente de 223: ${rejected}.`);
