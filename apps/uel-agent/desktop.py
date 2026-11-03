@@ -65,6 +65,7 @@ def show_application():
 
     tk.Button(root, text='Fechar robô', command=close, width=26).pack(pady=(0, 24))
     root.protocol('WM_DELETE_WINDOW', close)
+    root.iconify()
     root.mainloop()
 
 
