@@ -7,9 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./dashboard.css?v=4">
+<link rel="stylesheet" href="./dashboard.css?v=5">
 
-<link rel="stylesheet" href="./shell.css?v=6"></head>
+<link rel="stylesheet" href="./shell.css?v=7"></head>
 <body>
 <header class="top">
   <a class="brand" href="./dashboard.html"><span class="plus">+</span> PMOCSYS</a>
@@ -41,10 +41,10 @@
       <h1>Visão geral</h1>
       <p>Acompanhe a execução do PMOC e o progresso das equipes.</p>
       <div class="banner-filters">
-        <label class="filter-select">
+        <span class="filter-select">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg>
-          <span class="filter-label">Este mês</span>
-        </label>
+          <span class="filter-label">Todas as atribuições</span>
+        </span>
       </div>
     </div>
     <div class="banner-right">
@@ -57,35 +57,35 @@
     <button class="refresh-btn" id="refresh-btn" type="button"><i class="dot" aria-hidden="true"></i>Atualizar</button>
   </div>
 
-  <section class="overview-kpis" aria-label="Indicadores de ordens de serviço">
+  <section class="overview-kpis" aria-label="Indicadores dos serviços atribuídos">
       <div class="os-grid overview-stat-grid">
         <div class="os-card" style="--oc:#2f8fef;--obg:#e9f4ff">
           <span class="os-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><circle cx="12" cy="14.5" r="3.4"/><path d="M12 12.9v1.6l1.2 1.2"/></svg>
           </span>
-          <span class="os-label">O.S. pendentes</span>
-          <strong class="os-value" id="os-pendentes">—</strong>
-        </div>
-        <div class="os-card" style="--oc:#e5484d;--obg:#ffecec">
-          <span class="os-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20H2z"/><path d="M12 10v4.6"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg>
-          </span>
-          <span class="os-label">O.S. atrasadas</span>
-          <strong class="os-value" id="os-atrasadas">—</strong>
-        </div>
-        <div class="os-card" style="--oc:#e8a02c;--obg:#fff6e0">
-          <span class="os-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-          </span>
-          <span class="os-label">O.S. em andamento</span>
-          <strong class="os-value" id="os-em-andamento">—</strong>
+          <span class="os-label">Atribuídos</span>
+          <strong class="os-value" id="services-assigned">—</strong>
         </div>
         <div class="os-card" style="--oc:#22a55a;--obg:#e7f7ec">
           <span class="os-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.6-5"/></svg>
           </span>
-          <span class="os-label">O.S. concluídas</span>
-          <strong class="os-value" id="os-concluidas">—</strong>
+          <span class="os-label">Concluídos</span>
+          <strong class="os-value" id="services-completed">—</strong>
+        </div>
+        <div class="os-card" style="--oc:#e8a02c;--obg:#fff6e0">
+          <span class="os-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          </span>
+          <span class="os-label">Em execução</span>
+          <strong class="os-value" id="services-running">—</strong>
+        </div>
+        <div class="os-card" style="--oc:#e5484d;--obg:#ffecec">
+          <span class="os-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20H2z"/><path d="M12 10v4.6"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="os-label">Atrasados</span>
+          <strong class="os-value" id="services-overdue">—</strong>
         </div>
       </div>
 
@@ -100,33 +100,22 @@
     <section class="panel teams overview-panel">
       <header class="panel-head">
         <div class="panel-title">
-          <div><h2>Progresso das equipes</h2><p>O.S. concluídas / O.S. atribuídas neste período</p></div>
+          <div><h2>Serviços por equipe</h2><p>Todas as atribuições. Atrasados: serviços abertos com data agendada anterior a hoje.</p></div>
         </div>
         <div class="panel-status">
-          <span class="live"><i class="dot" aria-hidden="true"></i>Em tempo real</span>
+          <span class="live"><i class="dot" aria-hidden="true"></i>Atualização a cada minuto</span>
         </div>
       </header>
 
-      <div class="team-table-head" aria-hidden="true"><span>Equipe</span><span>Concluídas</span><span>Atribuídas</span><span>Progresso</span><span>Percentual</span></div>
-      <div class="team-list overview-team-list" id="team-list">
-        <div class="team-row" style="--tc:#0d7d8c;--tbg:#e5f4f6">
-          <span class="team-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" stroke="none"><circle cx="9" cy="8" r="3.4"/><ellipse cx="9" cy="17.5" rx="5.5" ry="3.6"/><circle cx="17.2" cy="9.2" r="2.7"/><path d="M17.2 13.6c3 0 5 1.6 5.6 4.2.1.5-.3 1-.8 1h-3.4c-.2-1.9-1.1-3.5-2.6-4.6.4-.4.8-.6 1.2-.6z"/></svg>
-          </span>
-          <b class="team-name">Equipe</b>
-          <span class="team-nums"><b class="done">0</b><i class="sep">/</i><span class="meta">0</span></span>
-          <span class="team-labels"><span>realizadas</span><span>meta</span></span>
-          <div class="team-bar"><span></span></div>
-          <span class="team-pill">0%</span>
-        </div>
-      </div>
+      <div class="team-table-head" aria-hidden="true"><span>Equipe</span><span>Atribuídos</span><span>Concluídos</span><span>Em execução</span><span>Atrasados</span><span>Progresso</span><span>Percentual</span></div>
+      <div class="team-list overview-team-list" id="team-list"><p>Carregando serviços das equipes…</p></div>
     </section>
 
 
   </div>
 </main>
 
-<script src="./dashboard.js?v=7"></script>
+<script src="./dashboard.js?v=8"></script>
 <script src="./access.js?v=7"></script>
 <script src="./shell.js?v=3"></script>
 </body>

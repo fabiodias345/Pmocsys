@@ -87,6 +87,46 @@ test('GET /dashboard/summary retorna realizadas por equipe e situação das O.S.
   assert.deepEqual(body.os, { pendentes: 1, atrasadas: 1, emAndamento: 1, concluidas: 1 });
 });
 
+test('GET /dashboard/summary inclui todas as atribuições, fora da semana e do mês', async (t) => {
+  const fixture = await seed();
+  const server = createServer();
+  t.after(async () => {
+    await cleanup(fixture);
+    await new Promise((resolve) => server.close(resolve));
+  });
+  await pool.query('UPDATE agenda_services SET scheduled_for = current_date WHERE team_id = $1', [fixture.teamId]);
+  await pool.query(`INSERT INTO service_orders
+    (establishment_id, team_id, request_number, status, scheduled_for, completed_at) VALUES
+    ($1, $2, 'ALL-OLD', 'planned', current_date - interval '2 months', NULL),
+    ($1, $2, 'ALL-FUTURE', 'scheduled', current_date + interval '2 months', NULL),
+    ($1, $2, 'ALL-RUN', 'in_progress', current_date - interval '2 months', NULL),
+    ($1, $2, 'ALL-DONE', 'completed', current_date - interval '2 months', current_date - interval '2 months'),
+    ($1, $2, 'ALL-CANCEL', 'cancelled', current_date - interval '2 months', NULL)`,
+  [fixture.huId, fixture.teamId]);
+  await pool.query(`INSERT INTO agenda_services
+    (equipment_id, team_id, service_type, status, scheduled_for, completed_at) VALUES
+    ($1, $2, 'filter_cleaning', 'completed', current_date - interval '2 months', current_date - interval '2 months'),
+    ($1, $2, 'hygienization', 'scheduled', current_date + interval '2 months', NULL)`,
+  [fixture.equipmentId, fixture.teamId]);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const token = await login(base, fixture.adminEmail, 'SenhaTeste123');
+  for (const period of ['week', 'month']) {
+    const response = await fetch(`${base}/dashboard/summary?period=${period}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.teams[0].meta, 9);
+    assert.equal(body.teams[0].realizadas, 4);
+    assert.equal(body.teams[0].percent, 44);
+    assert.equal(body.teams[0].emExecucao, 1);
+    assert.equal(body.teams[0].atrasados, 2);
+    assert.deepEqual(body.totals, { atribuidos: 9, concluidos: 4, emExecucao: 1, atrasados: 2 });
+    assert.equal(body.os.concluidas, 1);
+  }
+});
+
 test('GET /dashboard/summary exige autenticação', async (t) => {
   const server = createServer();
   t.after(() => new Promise((resolve) => server.close(resolve)));

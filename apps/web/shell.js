@@ -97,11 +97,15 @@
   toggle.setAttribute('aria-label', 'Abrir menu');
   toggle.setAttribute('aria-expanded', 'false');
   toggle.innerHTML = '<span></span><span></span><span></span>';
-  toggle.addEventListener('click', () => {
-    const open = header.classList.toggle('menu-open');
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.setAttribute('aria-label', open ? 'Fechar menu' : 'Abrir menu');
-  });
+  // access.js já controla o botão compartilhado quando ele existe.
+  if (!toggle.dataset.menuToggle) {
+    toggle.dataset.menuToggle = 'true';
+    toggle.addEventListener('click', () => {
+      const open = header.classList.toggle('menu-open');
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Fechar menu' : 'Abrir menu');
+    });
+  }
   if (!toggle.isConnected) header.insertBefore(toggle, nav);
   header.classList.add('app-sidebar');
   if (user) {

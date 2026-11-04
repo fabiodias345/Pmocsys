@@ -4,9 +4,9 @@
 
 A tela **Visão geral** é o painel operacional para desktop ou dispositivos menores. No desktop, usa a navegação lateral compartilhada com as demais telas. O conteúdo apresenta:
 
-- o banner do hospital com título, filtro de período e foto, seguido do horário e da ação para atualizar;
-- uma faixa com os quatro estados das O.S.;
-- o painel **Progresso das equipes**, com serviços concluídos, atribuídos e percentual de progresso.
+- o banner do hospital com título, indicação de todas as atribuições e foto, seguido do horário e da ação para atualizar;
+- uma faixa com os totais de serviços atribuídos, concluídos, em execução e atrasados;
+- o painel **Serviços por equipe**, com os quatro indicadores, barra de progresso e percentual.
 
 Os quatro estados das O.S. aparecem uma única vez nessa faixa; a tela não repete os mesmos dados em outro painel. Ações rápidas, Execução do mês e Próximos vencimentos não fazem parte dela.
 
@@ -15,21 +15,24 @@ Os quatro estados das O.S. aparecem uma única vez nessa faixa; a tela não repe
 O painel operacional exibe exatamente quatro equipes: Equipe 1, Equipe 2, Equipe 3 e Equipe 4. Cada linha apresenta:
 
 - nome da equipe;
-- O.S. concluídas;
-- O.S. atribuídas no período;
-- percentual de execução;
+- serviços concluídos;
+- total de serviços atribuídos, sem filtro de período;
+- serviços em execução e atrasados;
+- percentual de execução (concluídos / atribuídos);
 - barra de progresso colorida.
 
-O endpoint `GET /dashboard/summary` filtra as quatro equipes oficiais. A meta soma serviços da agenda preventiva e O.S. não canceladas atribuídas à equipe no período selecionado; realizadas soma as concluídas. As O.S. também são contabilizadas separadamente na faixa de indicadores. A API da VPS foi atualizada em 08/10/2026 para incluir O.S. no progresso por equipe.
+O endpoint `GET /dashboard/summary` filtra as quatro equipes oficiais. A meta soma todos os serviços da agenda preventiva e O.S. não canceladas atribuídas à equipe, independentemente da data; realizadas soma as respectivas conclusões. Pendências preventivas por chuva ou capacidade ficam fora da meta. O campo `totals` soma os indicadores das equipes exibidas e alimenta a faixa superior. O campo legado `os` mantém seu contrato para outros consumidores.
+
+Em execução inclui os estados `in_progress` e, na agenda preventiva, `partially_completed`. Atrasados são serviços abertos cuja data agendada é anterior ao dia atual em `America/Sao_Paulo`; serviços sem data agendada não são classificados como atrasados. Um serviço em execução também pode estar atrasado. Atribuídos inclui as conclusões; os quatro números não são categorias exclusivas.
 
 ## Faixa de indicadores das O.S.
 
-Uma faixa apresenta quatro indicadores:
+Uma faixa apresenta quatro indicadores, sem filtro de período:
 
-- O.S. pendentes;
-- O.S. atrasadas;
-- O.S. em andamento;
-- O.S. concluídas.
+- Atribuídos;
+- Concluídos;
+- Em execução;
+- Atrasados.
 
 ## Importação de solicitação por IA
 

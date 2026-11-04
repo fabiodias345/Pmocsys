@@ -1,11 +1,10 @@
 // GET /dashboard/summary?period=week|month
 // Resumo da Visão geral:
-//   teams — máquinas realizadas por equipe no período (realizadas/meta + percentual)
+//   teams — todos os serviços atribuídos por equipe (realizadas/meta + percentual)
 //   os    — situação das ordens de serviço (pendentes, atrasadas, em andamento, concluídas)
 // Acesso: qualquer usuário autenticado, sempre no escopo da própria empresa.
 const { pool } = require('./db');
 const { fullAdmin, technicalAdmin } = require('./access');
-const { nextAvailableWorkingDay } = require('./scheduler');
 
 function json(response, status, body, request) {
   response.writeHead(status, {
@@ -36,46 +35,46 @@ async function handleDashboardSummary(request, response, user, url) {
     const period = url.searchParams.get('period') === 'month' ? 'month' : 'week';
     const bounds = periodBounds(period);
     const companyId = user.companyId;
-    // A agenda usa o próximo dia útil quando hoje é domingo/feriado. Incluí-lo
-    // no resumo evita que uma agenda recém-gerada apareça como meta 0/0.
-    const operationalDate = await nextAvailableWorkingDay(companyId);
     const establishmentId = fullAdmin(user) ? null : user.establishmentId;
-    const teamScope = establishmentId ? ' AND e.id = $3' : '';
+    const teamScope = establishmentId ? ' AND e.id = $2' : '';
     const teamParams = establishmentId
-      ? [companyId, operationalDate, establishmentId]
-      : [companyId, operationalDate];
+      ? [companyId, establishmentId]
+      : [companyId];
     const osScope = establishmentId
       ? 'AND COALESCE(o.establishment_id, u.establishment_id) = $2'
       : '';
     const osParams = establishmentId ? [companyId, establishmentId] : [companyId];
 
-    // Inclui a agenda preventiva e as O.S. executadas pelas equipes no período.
+    // O progresso considera todas as atribuições, independentemente da data.
     const teamsResult = await pool.query(
       `SELECT t.id, t.name, t.role, t.sort,
               COALESCE(ag.realizadas, 0) + COALESCE(os.realizadas, 0) AS realizadas,
-              COALESCE(ag.meta, 0) + COALESCE(os.meta, 0) AS meta
+              COALESCE(ag.meta, 0) + COALESCE(os.meta, 0) AS meta,
+              COALESCE(ag.em_execucao, 0) + COALESCE(os.em_execucao, 0) AS em_execucao,
+              COALESCE(ag.atrasados, 0) + COALESCE(os.atrasados, 0) AS atrasados
        FROM teams t
        JOIN establishments e ON e.id = t.establishment_id
        LEFT JOIN (
          SELECT team_id,
                 COUNT(*) FILTER (WHERE status = 'completed')::int AS realizadas,
-                COUNT(*) FILTER (WHERE status NOT IN ('pending_weather', 'pending_capacity'))::int AS meta
+                COUNT(*) FILTER (WHERE status NOT IN ('pending_weather', 'pending_capacity', 'cancelled'))::int AS meta,
+                COUNT(*) FILTER (WHERE status IN ('in_progress', 'partially_completed'))::int AS em_execucao,
+                COUNT(*) FILTER (WHERE status NOT IN ('completed', 'cancelled', 'pending_weather', 'pending_capacity')
+                  AND scheduled_for < (current_timestamp AT TIME ZONE 'America/Sao_Paulo')::date)::int AS atrasados
          FROM agenda_services
-         WHERE (scheduled_for >= ${bounds.start} AND scheduled_for <= ${bounds.end})
-            OR scheduled_for = $2::date
          GROUP BY team_id
        ) ag ON ag.team_id = t.id
        LEFT JOIN (
          SELECT o.team_id,
                 COUNT(*) FILTER (WHERE o.status = 'completed')::int AS realizadas,
-                COUNT(*)::int AS meta
+                COUNT(*)::int AS meta,
+                COUNT(*) FILTER (WHERE o.status = 'in_progress')::int AS em_execucao,
+                COUNT(*) FILTER (WHERE o.status <> 'completed'
+                  AND o.scheduled_for < (current_timestamp AT TIME ZONE 'America/Sao_Paulo')::date)::int AS atrasados
          FROM service_orders o
          JOIN teams order_team ON order_team.id = o.team_id
          WHERE order_team.company_id = $1
            AND o.status <> 'cancelled'
-           AND (COALESCE(o.completed_at::date, o.scheduled_for, o.request_date)
-                BETWEEN ${bounds.start} AND ${bounds.end}
-             OR COALESCE(o.completed_at::date, o.scheduled_for, o.request_date) = $2::date)
          GROUP BY o.team_id
        ) os ON os.team_id = t.id
        WHERE t.company_id = $1 AND t.active = true
@@ -132,6 +131,8 @@ async function handleDashboardSummary(request, response, user, url) {
         role: team.role,
         realizadas,
         meta,
+        emExecucao: team.em_execucao || 0,
+        atrasados: team.atrasados || 0,
         percent: meta ? Math.round((realizadas / meta) * 100) : 0,
       };
     });
@@ -141,6 +142,12 @@ async function handleDashboardSummary(request, response, user, url) {
       period,
       updatedAt: new Date().toISOString(),
       teams,
+      totals: teams.reduce((total, team) => ({
+        atribuidos: total.atribuidos + team.meta,
+        concluidos: total.concluidos + team.realizadas,
+        emExecucao: total.emExecucao + team.emExecucao,
+        atrasados: total.atrasados + team.atrasados,
+      }), { atribuidos: 0, concluidos: 0, emExecucao: 0, atrasados: 0 }),
       repeatedCalls: repeatedCalls.rows,
       os: {
         pendentes: os.pendentes ?? 0,
