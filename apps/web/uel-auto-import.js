@@ -15,7 +15,7 @@
   trigger.after(button);
   const dialog = document.createElement('section');
   dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
-  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço.</p></header><main><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Clique em Processar lista completa para iniciar a importação.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261103.1" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar lista de exceções</button></div><p class="uel-warning">Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Solicitante</th><th>Telefone</th><th>Motivo</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>Buscas: REFRIGE e CONDICIONADO. O agente importa somente Tipo 223.</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço.</p></header><main><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Clique em Processar lista completa para iniciar a importação.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261105.1" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar lista de exceções</button></div><p class="uel-warning">Tipos diferentes de 223 serão ignorados. A lista de exceções mostra apenas falhas de dados ou cadastro das solicitações Tipo 223.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Solicitante</th><th>Telefone</th><th>Motivo</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
   document.body.append(dialog);
 
   const state = dialog.querySelector('#uel-state');
@@ -86,18 +86,17 @@
     }
     throw new Error('ai_invalid_result');
   }
-  function verifyFilters(fields, target) {
+  function verifyFilters(fields, serviceFilter) {
     return normalize(fields.situation) === 'DIRAOSETOR'
       && normalize(fields.executionOrgCode) === '80'
       && normalize(fields.executionOrgNumber) === '040700'
-      && normalize(fields.serviceFilter) === 'ARCONDICIONADO'
+      && normalize(fields.serviceFilter) === serviceFilter
       && fields.totalResults !== null && fields.totalResults !== ''
       && Number.isInteger(Number(fields.totalResults))
       && Number(fields.totalResults) >= 0
       && Number(fields.totalResults) <= 500
-      && (target ? normalizeRequestNumber(fields.requestFilter) === normalizeRequestNumber(target.number) : normalize(fields.requestFilter) === '')
-      && normalize(fields.requestYear) === '2026'
-      && (!target || Number(fields.totalResults) === 1);
+      && normalize(fields.requestFilter) === ''
+      && normalize(fields.requestYear) === '2026';
   }
   function yearOf(date) { return /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date).slice(0, 4) : null; }
   function requiredMissing(fields) {
@@ -126,84 +125,87 @@
   async function closeAgentDetail() { try { await agent('/finish'); } catch {} }
   async function pause(text, close = false) { await stopAgent(); if (close) await closeAgentDetail(); running = false; startRobot.disabled = false; clearButton.disabled = false; batch.disabled = false; stop.disabled = true; status(text, true); }
 
-  async function run(target = null, limit = null) {
+  async function run() {
     if (!token) { status('Entre no PMOCSYS antes de iniciar.', true); return; }
     if (running || launching) return;
     startRobot.disabled = true;
     running = true; clearButton.disabled = true; stopRequested = false; batch.disabled = true; stop.disabled = false;
-    let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0;
+    let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0; let ignored = 0;
     const seen = new Set();
     try {
       const health = await agent('/health');
-      if (health.version !== '20261103.1') return pause('O agente local está desatualizado. Feche o agente antigo, execute o instalador atual e clique em Iniciar robô.');
+      if (health.version !== '20261105.1') return pause('O agente local está desatualizado. Feche o agente antigo, execute o instalador atual e clique em Iniciar robô.');
       agentToken = (await agent('/session')).token;
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
-      status('Aplicando os filtros. Se o Windows não trouxer o SistemasHU para frente, clique na janela dele em até 30 segundos; depois o robô seguirá assim que a lista carregar (até 10 segundos).');
-      const listing = await agent('/start', target || {});
-      if (stopRequested) return pause('Lote interrompido pelo administrador.');
-      const filter = await parseImage(listing, 'verify-uel-filter');
-      if (!verifyFilters(filter, target)) return pause(`Os filtros não foram confirmados pela IA. Revise a consulta no SistemasHU e tente novamente. Total lido: ${filter.totalResults ?? 'ilegível'}.`, true);
-      const total = Number(filter.totalResults);
-      if (total === 0) return pause('A busca correta retornou zero solicitações.', true);
-      const processCount = limit ? Math.min(total, limit) : total;
-      status(`Filtros confirmados. Vou processar ${processCount} de ${total} solicitações...`);
-      let detail = await agent('/open-first');
-      while (processed < processCount) {
-        if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
-        const fields = await parseImage(detail);
-        const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
-        const requestNumber = identity?.[1] || '';
-        const years = [identity?.[2], fields.requestYear, yearOf(fields.requestDate)].filter(value => value !== null && value !== undefined && String(value).trim() !== '').map(String);
-        const year = years[0] || String(filter.requestYear || '');
-        if (years.some(value => value !== year)) return pause('O ano lido no número e na data não confere. Revise esta solicitação.', false);
-        if (!year || year !== '2026') return pause('A IA não confirmou o ano 2026 nesta captura. A leitura foi pausada para evitar importar uma SS errada.', true);
-        if (!requestNumber) {
-          if (target) return pause('A IA não confirmou o número da solicitação de teste. Nenhum cadastro foi feito.', true);
-          rememberException({ year, reason: 'Número da solicitação ausente ou ilegível', requesterName: fields.requesterName, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription });
-          rejected += 1; processed += 1;
-          status(`Solicitação sem número registrada como exceção. Lidas ${processed} de ${total}.`);
-          if (processed < processCount) detail = await agent('/next');
-          continue;
-        }
-        if (year !== '2026') return pause('A consulta abriu uma solicitação fora de 2026. Lote pausado para revisar o filtro; nenhum cadastro foi feito para este item.', true);
-        const key = `${requestNumber}/${year}`;
-        if (target && (normalizeRequestNumber(requestNumber) !== normalizeRequestNumber(target.number) || year !== target.year)) return pause(`A tela abriu ${key}, mas o teste solicita ${target.number}/${target.year}. Não salvei o item.`, false);
-        if (seen.has(key)) return pause(`A solicitação ${key} se repetiu antes do total previsto. Lote pausado para conferir a navegação.`, false);
-        seen.add(key);
-        const serviceCode = String(fields.serviceCode ?? '').trim();
-        const match = serviceCode.match(/^(\d+)\b/);
-        const supportedAirRepair = match?.[1] === '223' && normalize(fields.serviceTypeName).replace(/^223/, '').startsWith('CONSERTODECONDICIONADORDEAR');
-        if (!supportedAirRepair) {
-          rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation });
-          rejected += 1; processed += 1;
-        } else {
-          const missing = requiredMissing(fields);
-          if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) {
-            const invalid = [...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])];
-            rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: `Dados ausentes ou inválidos: ${invalid.join(', ')}` });
-            rejected += 1; processed += 1;
+      for (const serviceFilter of ['REFRIGE', 'CONDICIONADO']) {
+        if (stopRequested) return pause('Lote interrompido pelo administrador.');
+        status(`Buscando ${serviceFilter}. Se o Windows não trouxer o SistemasHU para frente, clique na janela dele em até 30 segundos; depois aguarde a lista carregar.`);
+        const listing = await agent('/start', { serviceFilter });
+        if (stopRequested) return pause('Lote interrompido pelo administrador.');
+        const filter = await parseImage(listing, 'verify-uel-filter');
+        if (!verifyFilters(filter, serviceFilter)) return pause(`Os filtros da busca ${serviceFilter} não foram confirmados pela IA. Revise a consulta no SistemasHU e tente novamente. Total lido: ${filter.totalResults ?? 'ilegível'}.`, true);
+        const total = Number(filter.totalResults);
+        if (total === 0) continue;
+        let searchProcessed = 0;
+        const searchSeen = new Set();
+        status(`Busca ${serviceFilter}: vou ler ${total} solicitações...`);
+        let detail = await agent('/open-first');
+        while (searchProcessed < total) {
+          if (stopRequested) return pause(`Interrompido. Lidas ${processed} nas duas buscas.`, true);
+          const fields = await parseImage(detail);
+          if (stopRequested) return pause(`Interrompido. Lidas ${processed} nas duas buscas.`, true);
+          const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
+          const requestNumber = identity?.[1] || '';
+          const years = [identity?.[2], fields.requestYear, yearOf(fields.requestDate)].filter(value => value !== null && value !== undefined && String(value).trim() !== '').map(String);
+          const year = years[0] || String(filter.requestYear || '');
+          if (years.some(value => value !== year)) return pause('O ano lido no número e na data não confere. Revise esta solicitação.', false);
+          if (!year || year !== '2026') return pause('A IA não confirmou o ano 2026 nesta captura. A leitura foi pausada para evitar importar uma SS errada.', true);
+          const key = `${requestNumber}/${year}`;
+          const normalizedKey = `${normalizeRequestNumber(requestNumber)}/${year}`;
+          if (requestNumber && searchSeen.has(normalizedKey)) return pause(`A solicitação ${key} se repetiu na busca ${serviceFilter}. Lote pausado para conferir a navegação.`, false);
+          if (requestNumber) searchSeen.add(normalizedKey);
+          const repeated = requestNumber && seen.has(normalizedKey);
+          if (requestNumber) seen.add(normalizedKey);
+          const serviceCode = String(fields.serviceCode ?? '').trim();
+          const match = serviceCode.match(/^(\d+)\b/);
+          const supportedAirRepair = match?.[1] === '223' && normalize(fields.serviceTypeName).replace(/^223/, '').startsWith('CONSERTODECONDICIONADORDEAR');
+          if (repeated) {
+            duplicates += 1;
+          } else if (!match) {
+            return pause('Não foi possível confirmar o Tipo da solicitação. Revise a tela antes de continuar.', false);
+          } else if (match[1] !== '223') {
+            ignored += 1;
+          } else if (!supportedAirRepair) {
+            return pause('O Tipo 223 foi lido sem confirmar CONSERTO DE CONDICIONADOR DE AR. Revise a solicitação.', false);
           } else {
-            try {
-            const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, requestNumber: key, requestYear: year, serviceType: 'corrective', quantity: 1, status: 'planned', dispatchStatus: 'pending' }) });
-              if (result.duplicate) duplicates += 1; else saved += 1;
-              processed += 1;
-            } catch (error) {
-              const exceptionCodes = ['equipment_not_found', 'uel_equipment_establishment_mismatch', 'uel_target_team_not_unique', 'active_service_price_required', 'uel_request_date_required', 'uel_requesting_org_required'];
-              if (!exceptionCodes.includes(error.message)) return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} O lote foi pausado para evitar perda de dados.`, false);
-              rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: friendlyError(error) });
-              rejected += 1; processed += 1;
+            const missing = requiredMissing(fields);
+            if (missing.length || !['low', 'normal', 'high', 'urgent'].includes(fields.priority)) {
+              const invalid = [...missing, ...(!['low', 'normal', 'high', 'urgent'].includes(fields.priority) ? ['priority'] : [])];
+              rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: `Dados ausentes ou inválidos: ${invalid.join(', ')}` });
+              rejected += 1;
+            } else {
+              try {
+                const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, requestNumber: key, requestYear: year, serviceType: 'corrective', quantity: 1, status: 'planned', dispatchStatus: 'pending' }) });
+                if (result.duplicate) duplicates += 1; else saved += 1;
+              } catch (error) {
+                const exceptionCodes = ['equipment_not_found', 'uel_equipment_establishment_mismatch', 'uel_target_team_not_unique', 'active_service_price_required', 'uel_request_date_required', 'uel_requesting_org_required'];
+                if (!exceptionCodes.includes(error.message)) return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} O lote foi pausado para evitar perda de dados.`, false);
+                rememberException({ requestNumber, year, serviceCode: match?.[1] || '', serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: friendlyError(error) });
+                rejected += 1;
+              }
             }
           }
+          processed += 1; searchProcessed += 1;
+          status(`Busca ${serviceFilter}: ${searchProcessed} de ${total}. Total lido: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; fora do Tipo 223: ${ignored}; exceções: ${rejected}.`);
+          if (searchProcessed < total) {
+            if (stopRequested) return pause(`Interrompido. Lidas ${processed} nas duas buscas.`, true);
+            detail = await agent('/next');
+          }
         }
-        status(`Lidas ${processed} de ${total}. Salvas: ${saved}; duplicadas: ${duplicates}; tipo diferente de 223: ${rejected}.`);
-        if (processed < processCount) {
-          if (stopRequested) return pause(`Interrompido. Processadas ${processed} de ${total}.`, true);
-          detail = await agent('/next');
-        }
+        await closeAgentDetail();
       }
-      await closeAgentDetail();
       running = false; startRobot.disabled = false; clearButton.disabled = false; batch.disabled = false; stop.disabled = true;
-      status(`${limit ? 'Teste limitado' : 'Lote'} concluído. Lidas: ${processed} de ${processCount}; salvas: ${saved}; duplicadas: ${duplicates}; para contato com o setor: ${rejected}.`);
+      status(`Duas buscas concluídas: REFRIGE e CONDICIONADO. Lidas: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; fora do Tipo 223: ${ignored}; exceções: ${rejected}.`);
     } catch (error) {
       await stopAgent();
       running = false; startRobot.disabled = false; clearButton.disabled = false; batch.disabled = false; stop.disabled = true;
@@ -232,7 +234,7 @@
   startRobot.addEventListener('click', () => {
     if (window.confirm('Antes de iniciar o robô, abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço. A consulta já está aberta?')) checkRobot(true);
   });
-  batch.addEventListener('click', () => { if (window.confirm('A consulta pode conter muitas solicitações. Iniciar o processamento da lista completa?')) run(); });
+  batch.addEventListener('click', () => { if (window.confirm('Iniciar as buscas REFRIGE e CONDICIONADO e processar seus resultados?')) return run(); });
   stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar após encerrar a etapa atual.'); });
   dialog.querySelector('#uel-close').addEventListener('click', () => { if (!running) dialog.hidden = true; });
   dialog.addEventListener('click', event => { if (event.target === dialog && !running) dialog.hidden = true; });

@@ -21,7 +21,7 @@ from PIL import ImageChops
 
 HOST = "127.0.0.1"
 PORT = 8765
-AGENT_VERSION = "20261103.1"
+AGENT_VERSION = "20261105.1"
 ALLOWED_ORIGINS = {"http://localhost:4173", "http://127.0.0.1:4173", "https://pmoc.vps11788.panel.icontainer.site"}
 WINDOW_SIZE = (1020, 690)
 STOP = threading.Event()
@@ -240,7 +240,8 @@ class Handler(BaseHTTPRequestHandler):
                     target = json.loads(self.rfile.read(length) or b"{}")
                     number = str(target.get("number", "")).strip()
                     year = str(target.get("year", "2026")).strip()
-                    if year != "2026" or (number and not number.isdigit()):
+                    service_filter = str(target.get("serviceFilter", "")).strip().upper()
+                    if year != "2026" or (number and not number.isdigit()) or service_filter not in {"REFRIGE", "CONDICIONADO"}:
                         self._json(400, {"error": "invalid_request_filter"})
                         return
                     STOP.clear()
@@ -267,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
                     # shortcut: 040700 is the second row in the HU execution-org list; IA verifies it before opening requests.
                     pyautogui.doubleClick(dialog[0] + 150, dialog[1] + 107, interval=0.1)
                     replace_at(window, 440, 206, "")
-                    replace_at(window, 180, 230, "AR CONDICIONADO")
+                    replace_at(window, 180, 230, service_filter)
                     previous_total = pyautogui.screenshot(region=(window[0] + 675, window[1] + 500, 90, 22)).tobytes()
                     click_at(window, 738, 221)
                     wait_for_results(window, previous_total)
