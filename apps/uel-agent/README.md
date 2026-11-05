@@ -7,11 +7,9 @@ Este agente lê a consulta do SistemasHU aberta pelo administrador. Ele só apli
 1. Execute `PMOCSYS-Robo-Instalar.exe` uma vez por usuário Windows. Não precisa instalar Python nem usar PowerShell. O instalador cria atalhos na Área de Trabalho e no menu Iniciar.
 2. **Antes de iniciar o robô**, abra o SistemasHU, faça o login e deixe maximizado em **Consulta de Solicitação de Serviço**.
 3. Abra Ordens de Serviço no PMOCSYS, entre em **Solicitação automática** e clique em **Iniciar robô**. Confirme que a consulta está aberta e autorize o navegador a abrir o programa. Aguarde a mensagem de robô conectado.
-4. Para testar uma solicitação, informe número e ano e escolha **Testar uma solicitação**.
-5. Para testar a navegação, escolha **Testar até 3 solicitações**; o sistema para após três itens.
-6. Use **Processar lista completa** só quando quiser importar todos os resultados da consulta.
+4. Use **Processar lista completa** só quando quiser importar todos os resultados da consulta.
 
-Se o Windows não ativar o SistemasHU, clique na janela dele durante os primeiros 30 segundos após iniciar o teste. O agente espera a ativação para continuar.
+Se o Windows não ativar o SistemasHU, clique na janela dele durante os primeiros 30 segundos após iniciar o processamento. O agente espera a ativação para continuar.
 
 O filtro principal é Ano `2026`, Situação `DIR. AO SETOR`, Órgão Exec. `80 / 040700` e Serviço Sol. `AR CONDICIONADO`. A IA deve confirmar o ano na busca antes de abrir qualquer SS. Anos diferentes de 2026 são recusados.
 

@@ -15,13 +15,11 @@
   trigger.after(button);
   const dialog = document.createElement('section');
   dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
-  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço.</p></header><main><label>Número e ano para teste individual <input id="uel-test-number" inputmode="numeric" value="029501" aria-label="Número da solicitação UEL para teste"><input id="uel-test-year" inputmode="numeric" value="2026" aria-label="Ano da solicitação para teste"></label><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Escolha um teste limitado ou o lote completo.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261103.1" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-ready">Testar uma solicitação</button><button type="button" id="uel-three" class="secondary">Testar até 3 solicitações</button><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar lista de exceções</button></div><p class="uel-warning">O teste individual exige exatamente o número e ano informados. O teste de até 3 processa no máximo três itens da lista. Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th><th>Motivo</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>O agente importa somente Tipo 223.</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço.</p></header><main><div class="uel-state" id="uel-state" aria-live="polite" style="margin-top:12px">Abra o SistemasHU na Consulta de Solicitação de Serviço. Clique em Processar lista completa para iniciar a importação.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261103.1" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar lista completa</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar lista de exceções</button></div><p class="uel-warning">Tipos diferentes de 223 não serão importados; o administrador deve ligar para o setor e solicitar o cancelamento manual na UEL.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Tipo UEL</th><th>Solicitante</th><th>Contato</th><th>Local</th><th>Motivo</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
   document.body.append(dialog);
 
   const state = dialog.querySelector('#uel-state');
-  const ready = dialog.querySelector('#uel-ready');
   const startRobot = dialog.querySelector('#uel-start-robot');
-  const testThree = dialog.querySelector('#uel-three');
   const batch = dialog.querySelector('#uel-batch');
   const stop = dialog.querySelector('#uel-stop');
   const exportButton = dialog.querySelector('#uel-export');
@@ -126,13 +124,13 @@
   }
   async function stopAgent() { try { await agent('/stop'); } catch {} }
   async function closeAgentDetail() { try { await agent('/finish'); } catch {} }
-  async function pause(text, close = false) { await stopAgent(); if (close) await closeAgentDetail(); running = false; startRobot.disabled = false; clearButton.disabled = false; ready.disabled = false; testThree.disabled = false; batch.disabled = false; stop.disabled = true; status(text, true); }
+  async function pause(text, close = false) { await stopAgent(); if (close) await closeAgentDetail(); running = false; startRobot.disabled = false; clearButton.disabled = false; batch.disabled = false; stop.disabled = true; status(text, true); }
 
   async function run(target = null, limit = null) {
     if (!token) { status('Entre no PMOCSYS antes de iniciar.', true); return; }
     if (running || launching) return;
     startRobot.disabled = true;
-    running = true; clearButton.disabled = true; stopRequested = false; ready.disabled = true; testThree.disabled = true; batch.disabled = true; stop.disabled = false;
+    running = true; clearButton.disabled = true; stopRequested = false; batch.disabled = true; stop.disabled = false;
     let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0;
     const seen = new Set();
     try {
@@ -204,11 +202,11 @@
         }
       }
       await closeAgentDetail();
-      running = false; startRobot.disabled = false; clearButton.disabled = false; ready.disabled = false; testThree.disabled = false; batch.disabled = false; stop.disabled = true;
+      running = false; startRobot.disabled = false; clearButton.disabled = false; batch.disabled = false; stop.disabled = true;
       status(`${limit ? 'Teste limitado' : 'Lote'} concluído. Lidas: ${processed} de ${processCount}; salvas: ${saved}; duplicadas: ${duplicates}; para contato com o setor: ${rejected}.`);
     } catch (error) {
       await stopAgent();
-      running = false; startRobot.disabled = false; clearButton.disabled = false; ready.disabled = false; testThree.disabled = false; batch.disabled = false; stop.disabled = true;
+      running = false; startRobot.disabled = false; clearButton.disabled = false; batch.disabled = false; stop.disabled = true;
       if (stopRequested) { await closeAgentDetail(); status('Lote interrompido pelo administrador.'); return; }
       status(`${friendlyError(error)} Nenhuma solicitação posterior será processada.`, true);
     }
@@ -217,13 +215,13 @@
   async function checkRobot(launch = false) {
     if (running || launching) return;
     launching = true;
-    startRobot.disabled = true; ready.disabled = true; testThree.disabled = true; batch.disabled = true;
+    startRobot.disabled = true; batch.disabled = true;
     status(launch ? 'Autorize a abertura do Robô PMOCSYS no navegador. Aguardando o programa iniciar...' : 'Verificando o robô nesta máquina...');
     try {
       if (!window.UelAgentLauncher) throw new Error('Recarregue a página para carregar o iniciador do robô.');
       const health = await window.UelAgentLauncher[launch ? 'start' : 'probe']();
-      status(`Robô conectado — versão ${health.version}. Abra o SistemasHU na Consulta de Solicitação de Serviço e escolha o teste ou lote.`);
-      ready.disabled = false; testThree.disabled = false; batch.disabled = false;
+      status(`Robô conectado — versão ${health.version}. Abra o SistemasHU na Consulta de Solicitação de Serviço e clique em Processar lista completa.`);
+      batch.disabled = false;
     } catch (error) {
       status(launch ? error.message : 'Robô indisponível ou desatualizado. Clique em Iniciar robô. No primeiro uso, baixe e execute o instalador.', true);
     } finally {
@@ -234,13 +232,6 @@
   startRobot.addEventListener('click', () => {
     if (window.confirm('Antes de iniciar o robô, abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço. A consulta já está aberta?')) checkRobot(true);
   });
-  ready.addEventListener('click', () => {
-    const number = dialog.querySelector('#uel-test-number').value.trim();
-    const year = dialog.querySelector('#uel-test-year').value.trim();
-    if (!/^\d{1,8}$/.test(number) || year !== '2026') return status('Informe um número válido. A importação automática permite somente o ano 2026.', true);
-    run({ number, year });
-  });
-  testThree.addEventListener('click', () => run(null, 3));
   batch.addEventListener('click', () => { if (window.confirm('A consulta pode conter muitas solicitações. Iniciar o processamento da lista completa?')) run(); });
   stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar após encerrar a etapa atual.'); });
   dialog.querySelector('#uel-close').addEventListener('click', () => { if (!running) dialog.hidden = true; });
