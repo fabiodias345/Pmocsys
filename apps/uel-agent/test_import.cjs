@@ -142,9 +142,11 @@ test('Tipo 223 com codigo UEL nao e ignorado quando a IA discorda', async () => 
     valid('030008', { airConditioningStatus: 'uncertain' }),
     valid('030009', { serviceCode: '', serviceTypeName: '223 - CONSERTO DE CONDICIONADOR DE AR', airConditioningStatus: 'no' }),
     valid('030010', { serviceCode: '', serviceTypeName: 'CONSERTO DE EQUIPAMENTO DE REFRIGERACAO', airConditioningStatus: 'no' }),
+    valid('030011', { serviceCode: '', serviceTypeName: '', airConditioningStatus: 'no' }),
   ]);
   await app.run();
   assert.deepEqual(app.imports.map(item => item.requestNumber), ['030007/2026', '030008/2026', '030009/2026']);
-  assert.equal(app.exceptions.length, 1);
+  assert.equal(app.exceptions.length, 2);
   assert.match(app.exceptions[0].reason, /ausente/);
+  assert.match(app.exceptions[1].reason, /n??o conseguiu confirmar/);
 });

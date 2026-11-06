@@ -239,7 +239,7 @@
         const serviceCode = String(fields.serviceCode ?? '').trim().match(/^(\d+)\b/)?.[1] || serviceLabel.match(/^(\d+)/)?.[1] || '';
         const serviceType = knownUelType(serviceCode, fields.serviceTypeName);
         const labelIndicatesAirConditioning = /INSTALACAODECONDICIONADORESDEAR|CONDICIONADORDEAR|EQUIPAMENTODEREFRIGERACAO/.test(serviceLabel);
-        const relevance = (serviceType || ['22', '223'].includes(serviceCode) || labelIndicatesAirConditioning) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
+        const relevance = !serviceCode && !serviceLabel ? 'uncertain' : (serviceType || ['22', '223'].includes(serviceCode) || labelIndicatesAirConditioning) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
         const duplicate = normalizedKey && seen.has(normalizedKey);
         if (normalizedKey) seen.add(normalizedKey);
         if (duplicate) duplicates += 1;
