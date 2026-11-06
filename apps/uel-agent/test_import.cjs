@@ -11,8 +11,10 @@ const valid = (requestNumber, fields = {}) => ({ requestNumber, requestYear: '20
 
 function load(searches, options = {}) {
   const controls = new Map();
-  const starts = []; const imports = []; const storedExceptions = [];
-  let index = 0;
+  const created = [];
+  const starts = []; const imports = []; const storedExceptions = [...(options.exceptions || [])];
+  const storage = options.storage || new Map();
+  let index = 0; let nextCalls = 0;
   const element = () => ({ dataset: {}, children: [], hidden: false, disabled: false, value: '', textContent: '',
     addEventListener(name, action) { this[`on${name}`] = action; }, click() { return this.onclick?.(); },
     setAttribute() {}, after() {}, focus() {}, replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); } });
@@ -22,17 +24,18 @@ function load(searches, options = {}) {
   const image = { imageData: 'AA==', mediaType: 'image/png' };
   const ok = body => ({ ok: true, json: async () => body });
   const context = { AbortSignal, File: class {}, Uint8Array, atob: text => Buffer.from(text, 'base64').toString('binary'),
-    window: { confirm: () => true, prepareServiceOrderImage: async () => image },
-    localStorage: { getItem: () => 'login-token' },
+    window: { confirm: () => true, addEventListener() {}, prepareServiceOrderImage: async () => image },
+    localStorage: { getItem: key => key === 'pmocsys_token' ? 'login-token' : storage.get(key) || null,
+      setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     document: { querySelector: control, head: { append() {} }, body: { append() {} }, addEventListener() {}, createTextNode: text => ({ textContent: text }),
-      createElement: () => ({ ...element(), querySelector: control }) },
+      createElement: () => { const createdElement = { ...element(), querySelector: control }; created.push(createdElement); return createdElement; } },
     fetch: async (url, init = {}) => {
       const payload = init.body ? JSON.parse(init.body) : {};
       if (url.endsWith('/health')) return ok({ version: '20261105.2' });
       if (url.endsWith('/session')) return ok({ token: 'agent-session' });
       if (url.endsWith('/start')) { starts.push(payload); index = 0; return ok(image); }
       if (url.endsWith('/open-first')) return ok(image);
-      if (url.endsWith('/next')) { index += 1; return ok(image); }
+      if (url.endsWith('/next')) { if (options.failNextOnce && nextCalls++ === 0) throw Error('simulated disconnect'); index += 1; return ok(image); }
       if (url.endsWith('/stop')) return ok({ stopped: true });
       if (url.endsWith('/finish')) { if (options.stopAfterFirst && starts.length === 1) control('#uel-stop').click(); return ok({ finished: true }); }
       if (url.endsWith('/parse')) {
@@ -46,6 +49,9 @@ function load(searches, options = {}) {
         const exception = { ...payload, id: storedExceptions.length + 1, status: 'pending', emailStatus: 'not_sent' };
         storedExceptions.push(exception); return ok({ exception });
       }
+      if (url.endsWith('/uel-import/exceptions') && init.method === 'DELETE') {
+        const deleted = storedExceptions.length; storedExceptions.length = 0; return ok({ deleted });
+      }
       if (url.endsWith('/uel-import')) {
         imports.push(payload);
         return options.importError ? { ok: false, json: async () => ({ error: options.importError }) } : ok({ duplicate: false });
@@ -54,7 +60,7 @@ function load(searches, options = {}) {
     }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/uel-auto-import.js'), 'utf8'), context);
-  return { run: () => control('#uel-batch').click(), starts, imports, exceptions: storedExceptions, state: control('#uel-state') };
+  return { run: () => control('#uel-batch').click(), open: () => created[1].click(), clear: () => control('#uel-clear').click(), starts, imports, exceptions: storedExceptions, storage, state: control('#uel-state') };
 }
 
 test('busca sem Serviço Sol. importa instalação sem FUEL, exige FUEL na corretiva e só excepciona ar-condicionado', async () => {
@@ -107,4 +113,24 @@ test('erro de cadastro vira exceção persistente e o lote continua', async () =
   assert.equal(app.exceptions.length, 2);
   assert.match(app.exceptions[0].reason, /não foi encontrado/);
   assert.match(app.state.textContent, /exceções: 2/);
+});
+
+test('interrupção salva o progresso e retomar continua após a última solicitação confirmada', async () => {
+  const storage = new Map();
+  const first = load([valid('030001'), valid('030002')], { storage, failNextOnce: true });
+  await first.run();
+  assert.deepEqual(first.imports.map(item => item.requestNumber), ['030001/2026']);
+  assert.match(first.state.textContent, /Retomar período/);
+  const resumed = load([valid('030001'), valid('030002')], { storage });
+  await resumed.run();
+  assert.deepEqual(resumed.imports.map(item => item.requestNumber), ['030002/2026']);
+  assert.equal(storage.has('uel-auto-import-checkpoint'), false);
+});
+
+test('limpar exceções persistidas pede confirmação e atualiza a lista', async () => {
+  const app = load([], { exceptions: [{ id: 1, requestNumber: '030001', year: '2026', reason: 'Teste', status: 'pending', emailStatus: 'not_sent' }] });
+  await app.open();
+  await app.clear();
+  assert.equal(app.exceptions.length, 0);
+  assert.match(app.state.textContent, /1 exceções removidas/);
 });

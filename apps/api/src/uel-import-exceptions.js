@@ -4,7 +4,7 @@ const { sendUelCancellationEmail } = require('./gmail-email');
 
 function json(response, status, body, request) {
   const origin = ['http://localhost:4173', 'http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request.headers.origin : 'http://localhost:4173';
-  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' });
+  response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' });
   response.end(JSON.stringify(body));
 }
 
@@ -53,6 +53,10 @@ async function markCancelled(request, response, user, exceptionId) {
 
 async function handleUelImportExceptions(request, response, user, url) {
   if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+  if (request.method === 'DELETE' && url.pathname === '/uel-import/exceptions') {
+    const result = await pool.query("DELETE FROM uel_import_exceptions WHERE company_id=$1 AND email_status <> 'sending' RETURNING id", [user.companyId]);
+    return json(response, 200, { deleted: result.rowCount }, request);
+  }
   if (request.method === 'GET' && url.pathname === '/uel-import/exceptions') {
     const result = await pool.query(`SELECT id, request_number AS "requestNumber", request_year AS year, service_code AS "serviceCode", service_type_name AS "serviceTypeName", requester_name AS "requesterName", requester_contact AS "requesterContact", requester_email AS "requesterEmail", execution_location AS "executionLocation", service_description AS "serviceDescription", reason, status, email_status AS "emailStatus", email_error AS "emailError", created_at AS "createdAt"
       FROM uel_import_exceptions WHERE company_id=$1 ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 1000`, [user.companyId]);

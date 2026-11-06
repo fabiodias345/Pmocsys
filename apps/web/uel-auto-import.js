@@ -14,7 +14,7 @@
   trigger.after(button);
   const dialog = document.createElement('section');
   dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
-  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>A IA revisa todas as solicitações no período. Só importa ar-condicionado Tipo 22 (instalação) ou 223 (corretiva).</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU na Consulta de Solicitação de Serviço.</p></header><main><div class="uel-dates"><label for="uel-date-start">Data inicial <input id="uel-date-start" type="date" required></label><label for="uel-date-end">Data final <input id="uel-date-end" type="date" required></label></div><div class="uel-state" id="uel-state" aria-live="polite">Informe o período. O robô deixará Serviço Sol. em branco e abrirá todos os resultados.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="https://github.com/fabiodias345/Pmocsys/releases/download/uel-agent-20261105.2/PMOCSYS-Robo-Instalar.exe" style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar período</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button></div><p class="uel-warning">Tipo 22 vira Movimentação sem FUEL. Tipo 223 vira Corretiva e exige FUEL/QR Code. Outros serviços de ar-condicionado e leituras incertas entram em exceções.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Solicitante</th><th>Telefone</th><th>Motivo</th><th>Status / ação</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>A IA revisa todas as solicitações no período. Só importa ar-condicionado Tipo 22 (instalação) ou 223 (corretiva).</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU na Consulta de Solicitação de Serviço.</p></header><main><div class="uel-dates"><label for="uel-date-start">Data inicial <input id="uel-date-start" type="date" required></label><label for="uel-date-end">Data final <input id="uel-date-end" type="date" required></label></div><div class="uel-state" id="uel-state" aria-live="polite">Informe o período. O robô deixará Serviço Sol. em branco e abrirá todos os resultados.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="https://github.com/fabiodias345/Pmocsys/releases/download/uel-agent-20261105.2/PMOCSYS-Robo-Instalar.exe" style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar período</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button><button type="button" class="secondary" id="uel-clear" hidden>Limpar exceções</button></div><p class="uel-warning">Tipo 22 vira Movimentação sem FUEL. Tipo 223 vira Corretiva e exige FUEL/QR Code. Outros serviços de ar-condicionado e leituras incertas entram em exceções.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Solicitante</th><th>Telefone</th><th>Motivo</th><th>Status / ação</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
   document.body.append(dialog);
 
   const state = dialog.querySelector('#uel-state');
@@ -22,9 +22,11 @@
   const batch = dialog.querySelector('#uel-batch');
   const stop = dialog.querySelector('#uel-stop');
   const exportButton = dialog.querySelector('#uel-export');
+  const clearButton = dialog.querySelector('#uel-clear');
   const table = dialog.querySelector('#uel-exceptions');
   const dateStartInput = dialog.querySelector('#uel-date-start');
   const dateEndInput = dialog.querySelector('#uel-date-end');
+  const checkpointKey = 'uel-auto-import-checkpoint';
   let running = false;
   let launching = false;
   let stopRequested = false;
@@ -35,6 +37,18 @@
   function normalize(value) { return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   function normalizeRequestNumber(value) { return String(value ?? '').split('/')[0].trim().replace(/^0+(?=\d)/, ''); }
   function yearOf(date) { return /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date).slice(0, 4) : null; }
+  function readCheckpoint() { try { return JSON.parse(localStorage.getItem(checkpointKey) || 'null'); } catch { return null; } }
+  function saveCheckpoint(value) { localStorage.setItem(checkpointKey, JSON.stringify(value)); updateBatchLabel(); }
+  function clearCheckpoint() { localStorage.removeItem(checkpointKey); updateBatchLabel(); }
+  function updateBatchLabel() {
+    const checkpoint = readCheckpoint();
+    batch.textContent = checkpoint?.dateStart === dateStartInput.value && checkpoint?.dateEnd === dateEndInput.value && checkpoint?.lastKey ? 'Retomar período' : 'Processar período';
+  }
+  function identityKey(fields, fallbackYear) {
+    const match = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
+    if (!match) return '';
+    return `${match[1]}/${match[2] || fields.requestYear || yearOf(fields.requestDate) || fallbackYear}`;
+  }
   function dateInRange(value, start, end) { return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) && value >= start && value <= end; }
   async function jsonFetch(url, options = {}) {
     const response = await fetch(url, options);
@@ -76,6 +90,8 @@
       row.append(action); table.append(row);
     }
     exportButton.hidden = exceptions.length === 0;
+    clearButton.hidden = exceptions.length === 0;
+    clearButton.disabled = running;
   }
   async function rememberException(item) {
     const result = await jsonFetch(`${apiUrl}/uel-import/exceptions`, apiOptions('POST', item));
@@ -171,7 +187,9 @@
     if (running || launching) return;
     startRobot.disabled = true; running = true; stopRequested = false; batch.disabled = true; stop.disabled = false;
     let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0; let ignored = 0;
+    let total = 0;
     const seen = new Set();
+    const checkpoint = readCheckpoint();
     try {
       await refreshExceptions();
       const health = await agent('/health');
@@ -183,10 +201,31 @@
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
       const filter = await parseImage(listing, 'verify-uel-filter');
       if (!verifyFilters(filter, dateStart, dateEnd)) return pause(`Os filtros da consulta não foram confirmados pela IA. Revise as datas, situação e órgão no SistemasHU. Total lido: ${filter.totalResults ?? 'ilegível'}.`, true);
-      const total = Number(filter.totalResults);
-      if (total === 0) { await closeAgentDetail(); running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true; status('Consulta concluída: nenhuma solicitação no período.'); return; }
-      status(`Vou revisar ${total} solicitações, uma por uma...`);
+      total = Number(filter.totalResults);
+      if (total === 0) { clearCheckpoint(); await closeAgentDetail(); running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true; status('Consulta concluída: nenhuma solicitação no período.'); return; }
+      const canResume = checkpoint?.dateStart === dateStart && checkpoint?.dateEnd === dateEnd && checkpoint?.total === total && checkpoint?.processed > 0 && checkpoint?.lastKey;
+      if (canResume) {
+        processed = checkpoint.processed; saved = checkpoint.saved || 0; duplicates = checkpoint.duplicates || 0; rejected = checkpoint.rejected || 0; ignored = checkpoint.ignored || 0;
+        status(`Retomando após ${processed} de ${total} solicitações...`);
+      } else status(`Vou revisar ${total} solicitações, uma por uma...`);
       let detail = await agent('/open-first');
+      if (canResume) {
+        let previous = detail;
+        for (let index = 1; index < processed; index += 1) {
+          if (stopRequested) return pause(`Retomada interrompida ao localizar a solicitação ${index + 1} de ${processed}.`, true);
+          if (index % 10 === 0) status(`Localizando o ponto de retomada: ${index + 1} de ${processed}...`);
+          previous = await agent('/next');
+        }
+        if (identityKey(await parseImage(previous), yearOf(dateStart)) === checkpoint.lastKey) {
+          detail = processed < total ? await agent('/next') : previous;
+          status(`Retomando após a solicitação ${checkpoint.lastKey}; ${processed} de ${total} já revisadas.`);
+        } else {
+          processed = 0; saved = 0; duplicates = 0; rejected = 0; ignored = 0; seen.clear();
+          await closeAgentDetail();
+          detail = await agent('/open-first');
+          status('A lista da UEL mudou desde a interrupção. Vou recomeçar; ordens já importadas serão ignoradas como duplicadas.');
+        }
+      }
       while (processed < total) {
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
         const fields = await parseImage(detail);
@@ -232,6 +271,7 @@
           }
         }
         processed += 1;
+        saveCheckpoint({ dateStart, dateEnd, total, processed, lastKey: key, saved, duplicates, rejected, ignored });
         status(`Revisadas ${processed} de ${total}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceções: ${rejected}.`);
         if (processed < total) {
           if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
@@ -239,13 +279,16 @@
         }
       }
       await closeAgentDetail();
+      clearCheckpoint();
       running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true;
       status(`Período concluído. Revisadas: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceções: ${rejected}.`);
     } catch (error) {
       await stopAgent();
       running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true;
       if (stopRequested) { await closeAgentDetail(); status('Lote interrompido pelo administrador.'); return; }
-      status(`${friendlyError(error)} Nenhuma solicitação posterior será processada.`, true);
+      const saved = readCheckpoint();
+      const action = saved?.dateStart === dateStart && saved?.dateEnd === dateEnd && saved?.lastKey ? 'Clique em Retomar período para continuar.' : 'Execute novamente o mesmo período; ordens já importadas serão ignoradas como duplicadas.';
+      status(`${friendlyError(error)} O lote parou após ${processed} de ${total || '?'} solicitações. ${action}`, true);
     }
   }
 
@@ -263,13 +306,30 @@
     } finally { launching = false; startRobot.disabled = false; }
   }
 
-  button.addEventListener('click', () => { dialog.hidden = false; startRobot.focus(); checkRobot(); refreshExceptions().catch(error => status(`Não carreguei as exceções: ${error.message}`, true)); });
+  button.addEventListener('click', () => { dialog.hidden = false; startRobot.focus(); checkRobot(); return refreshExceptions().catch(error => status(`Não carreguei as exceções: ${error.message}`, true)); });
   startRobot.addEventListener('click', () => { if (window.confirm('Antes de iniciar o robô, abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço. A consulta já está aberta?')) checkRobot(true); });
   batch.addEventListener('click', () => window.confirm('Ler todas as solicitações entre as datas informadas? O campo Serviço Sol. ficará vazio.') ? run() : undefined);
   stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar após encerrar a etapa atual.'); });
   dialog.querySelector('#uel-close').addEventListener('click', () => { if (!running) dialog.hidden = true; });
   dialog.addEventListener('click', event => { if (event.target === dialog && !running) dialog.hidden = true; });
   exportButton.addEventListener('click', exportExceptions);
+  clearButton.addEventListener('click', async () => {
+    if (!exceptions.length || !window.confirm('Apagar todas as exceções desta empresa? Esta ação não remove ordens de serviço já importadas.')) return;
+    clearButton.disabled = true;
+    try {
+      const result = await jsonFetch(`${apiUrl}/uel-import/exceptions`, apiOptions('DELETE'));
+      await refreshExceptions();
+      status(`${result.deleted} exceções removidas.`);
+    } catch (error) { status(`Não foi possível limpar as exceções: ${error.message}`, true); }
+    finally { clearButton.disabled = false; }
+  });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !running) dialog.hidden = true; });
+  const savedCheckpoint = readCheckpoint();
+  if (!dateStartInput.value && savedCheckpoint?.dateStart) dateStartInput.value = savedCheckpoint.dateStart;
+  if (!dateEndInput.value && savedCheckpoint?.dateEnd) dateEndInput.value = savedCheckpoint.dateEnd;
+  dateStartInput.addEventListener('change', updateBatchLabel);
+  dateEndInput.addEventListener('change', updateBatchLabel);
+  updateBatchLabel();
+  window.addEventListener('beforeunload', event => { if (running) { event.preventDefault(); event.returnValue = ''; } });
   renderExceptions();
 })();
