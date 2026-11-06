@@ -106,20 +106,27 @@ async function handleServiceOrders(request, response, user, url) {
   if (request.method === 'POST' && ['/service-orders', '/service-orders/uel-import'].includes(url.pathname)) {
     const uelImport = url.pathname === '/service-orders/uel-import';
     const item = input(await readBody(request));
+    let uelDecision = null;
     if (uelImport) {
-      const decision = classifyUelServiceType(item.serviceCode, item.serviceTypeName);
-      if (decision.action !== 'import') return json(response, 422, { error: decision.action === 'exception' ? 'uel_service_type_not_supported' : decision.reason, serviceCode: decision.serviceCode || null }, request);
-      item.serviceType = decision.serviceType;
+      uelDecision = classifyUelServiceType(item.serviceCode, item.serviceTypeName);
+      if (uelDecision.action !== 'import') return json(response, 422, { error: uelDecision.action === 'exception' ? 'uel_service_type_not_supported' : uelDecision.reason, serviceCode: uelDecision.serviceCode || null }, request);
+      item.serviceType = uelDecision.serviceType;
       item.status = 'planned';
       item.sourceDocumentName = 'UEL';
       if (!isValidUelDate(item.requestDate)) return json(response, 422, { error: 'uel_request_date_required' }, request);
     }
     if (!item.requestNumber || !item.serviceDescription || !item.executionLocation) return json(response, 400, { error: 'request_number_description_location_required' }, request);
-    if (!item.equipmentIdentifier) return json(response, 400, { error: 'equipment_identifier_required' }, request);
-    const equipment = await pool.query(`SELECT eq.id, eq.unit_id, COALESCE(eq.establishment_id, u.establishment_id) AS establishment_id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ((eq.tag = $2 OR eq.qr_code = $2) OR (eq.tag ~ '^[0-9]+$' AND $2 ~ '^[0-9]+$' AND ltrim(eq.tag, '0') = ltrim($2, '0'))) AND eq.active = true LIMIT 1`, [user.companyId, item.equipmentIdentifier]);
-    if (!equipment.rows[0]) return json(response, 404, { error: 'equipment_not_found' }, request);
-    if (uelImport) item.unitId = equipment.rows[0].unit_id;
-    if (!admin(user) && equipment.rows[0].establishment_id !== user.establishmentId) return json(response, 404, { error: 'equipment_not_found' }, request);
+    const requiresEquipment = !uelImport || uelDecision.requiresEquipment;
+    let equipment = { rows: [] };
+    if (requiresEquipment) {
+      if (!item.equipmentIdentifier) return json(response, 400, { error: 'equipment_identifier_required' }, request);
+      equipment = await pool.query(`SELECT eq.id, eq.unit_id, COALESCE(eq.establishment_id, u.establishment_id) AS establishment_id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ((eq.tag = $2 OR eq.qr_code = $2) OR (eq.tag ~ '^[0-9]+$' AND $2 ~ '^[0-9]+$' AND ltrim(eq.tag, '0') = ltrim($2, '0'))) AND eq.active = true LIMIT 1`, [user.companyId, item.equipmentIdentifier]);
+      if (!equipment.rows[0]) return json(response, 404, { error: 'equipment_not_found' }, request);
+      if (uelImport) item.unitId = equipment.rows[0].unit_id;
+      if (!admin(user) && equipment.rows[0].establishment_id !== user.establishmentId) return json(response, 404, { error: 'equipment_not_found' }, request);
+    } else if (uelImport) {
+      item.unitId = null;
+    }
     if (!['low', 'normal', 'high', 'urgent'].includes(item.priority)) return json(response, 400, { error: 'invalid_priority' }, request);
     if (!TYPES.includes(item.serviceType)) return json(response, 400, { error: 'billable_service_type_required' }, request);
     const price = await pool.query('SELECT id, unit_price FROM service_prices WHERE company_id=$1 AND service_type=$2 AND active=true', [user.companyId, item.serviceType]);
@@ -134,7 +141,7 @@ async function handleServiceOrders(request, response, user, url) {
     const uelEstablishment = uelImport && hintedCode ? await pool.query('SELECT id, code FROM establishments WHERE company_id=$1 AND code=ANY($2::text[]) AND active=true ORDER BY CASE WHEN code=$3 THEN 0 ELSE 1 END LIMIT 1', [user.companyId, hintedCode === 'AEHU' ? ['AEHU', 'HE'] : ['HU'], hintedCode]) : { rows: [] };
     const establishmentId = uelImport ? uelEstablishment.rows[0]?.id : equipment.rows[0].establishment_id || item.establishmentId || unit.rows[0]?.establishment_id || hinted.rows[0]?.id || (admin(user) ? (await pool.query("SELECT id FROM establishments WHERE company_id = $1 AND active = true ORDER BY CASE WHEN code = 'HU' THEN 0 ELSE 1 END, code LIMIT 1", [user.companyId])).rows[0]?.id : user.establishmentId);
     if (!establishmentId) return json(response, 400, { error: 'establishment_required' }, request);
-    if (uelImport && equipment.rows[0].establishment_id && equipment.rows[0].establishment_id !== establishmentId) return json(response, 422, { error: 'uel_equipment_establishment_mismatch' }, request);
+    if (uelImport && equipment.rows[0]?.establishment_id && equipment.rows[0].establishment_id !== establishmentId) return json(response, 422, { error: 'uel_equipment_establishment_mismatch' }, request);
     if (!admin(user) && establishmentId !== user.establishmentId) return json(response, 404, { error: 'establishment_not_found' }, request);
     let team = null;
     if (uelImport) {
@@ -149,7 +156,7 @@ async function handleServiceOrders(request, response, user, url) {
       if (!team) return json(response, 404, { error: 'team_not_found' }, request);
       if (team.role === 'qai_temporary') return json(response, 400, { error: 'qai_team_air_quality_only' }, request);
     }
-    const values = [item.unitId, establishmentId, equipment.rows[0].id, team?.id || null, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || null, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id, uelImport ? 'automatic' : team ? 'manual' : 'automatic', item.checklistType];
+    const values = [item.unitId, establishmentId, equipment.rows[0]?.id || null, team?.id || null, item.requestNumber, item.requestDate, item.priority, item.status, item.requestingOrg, item.requesterName, item.requesterContact, item.requesterEmail, item.executionLocation, item.serviceCode, item.serviceDescription, item.situation, item.paymentMode, item.budgetClassification, item.standardUnit, item.quantity, Number(price.rows[0].unit_price) * item.quantity, item.sourceDocumentName, team?.name || null, item.technicianName, item.technicianPhone, item.assignedTo, item.dispatchStatus, item.serviceType, price.rows[0].unit_price, price.rows[0].id, uelImport ? 'automatic' : team ? 'manual' : 'automatic', item.checklistType];
     const date = (await pool.query('SELECT CURRENT_DATE::text AS date')).rows[0].date;
     const additionalTeamIds = HU_CORRECTIVE_TYPES.includes(item.serviceType)
       ? await correctiveSupportTeamIds({ companyId: user.companyId, establishmentId, date })

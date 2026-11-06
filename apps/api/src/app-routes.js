@@ -121,14 +121,14 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
      SELECT o.id, o.equipment_id AS "equipmentId", o.service_type AS "serviceType",
             o.status, NULL::bigint AS "preventiveCycleId", NULL::text AS "preventiveStage", NULL::boolean AS "preventiveFinal", NULL::text AS "weatherReason",
             to_char(COALESCE(o.scheduled_for, o.request_date), 'YYYY-MM-DD') AS "scheduledFor",
-            eq.tag AS fuel, eq.location, eq.sector, eq.criticality,
+            eq.tag AS fuel, COALESCE(eq.location, o.execution_location) AS location, COALESCE(eq.sector, o.requesting_org) AS sector, eq.criticality,
             eq.qr_code AS "qrCode",
             o.service_description AS "serviceDescription",
-            COALESCE(eq.establishment_id, u.establishment_id) AS "establishmentId",
+            COALESCE(eq.establishment_id, u.establishment_id, o.establishment_id) AS "establishmentId",
             COALESCE(o.checklist_type, o.service_type) AS "checklistType"
      FROM service_orders o
-     JOIN equipment eq ON eq.id = o.equipment_id
-     JOIN units u ON u.id = eq.unit_id
+     LEFT JOIN equipment eq ON eq.id = o.equipment_id
+     LEFT JOIN units u ON u.id = eq.unit_id
        WHERE o.team_id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
        AND ($3::boolean OR COALESCE(o.scheduled_for, o.request_date) <= $2)
        AND o.status IN ('planned', 'scheduled', 'in_progress', 'partially_completed')
@@ -195,7 +195,7 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
   }
 
   // 4. Dados extras das máquinas (para o app mostrar ficha)
-  const equipmentIds = orders.map((o) => o.equipmentId);
+  const equipmentIds = orders.map((o) => o.equipmentId).filter(Boolean);
   const equipmentDetails = equipmentIds.length
     ? (await pool.query(
         `SELECT eq.id, eq.tag AS fuel, eq.model, eq.sector, eq.location,

@@ -17,6 +17,7 @@ const migrations = [
   '078_restore_filter_checklist',
   '079_restore_missing_checklists',
   '080_filter_without_sector_signature',
+  '081_uel_import_exceptions',
 ];
 
 async function main() {

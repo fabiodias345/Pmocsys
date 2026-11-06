@@ -829,8 +829,10 @@ class RealServiceDetailPage extends StatelessWidget {
             ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Para concluir o serviço é necessário preencher o checklist e registrar a foto do equipamento.',
+          Text(
+            order.serviceType == 'movement' && order.equipmentId == null
+                ? 'Para concluir a instalação, preencha o checklist e registre uma foto do local de destino.'
+                : 'Para concluir o serviço é necessário preencher o checklist e registrar a foto do equipamento.',
           ),
           const SizedBox(height: 24),
           FilledButton.icon(
@@ -845,7 +847,10 @@ class RealServiceDetailPage extends StatelessWidget {
 
   Future<void> _confirmQrAndOpenChecklist(BuildContext context) async {
     final isDuctService = order.serviceType == 'duct';
+    final isUnregisteredInstallation =
+        order.serviceType == 'movement' && order.equipmentId == null;
     if (!isDuctService &&
+        !isUnregisteredInstallation &&
         !(order.qrCode?.trim().isNotEmpty ?? false) &&
         !(order.fuel?.trim().isNotEmpty ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -855,7 +860,7 @@ class RealServiceDetailPage extends StatelessWidget {
       );
       return;
     }
-    if (!isDuctService) {
+    if (!isDuctService && !isUnregisteredInstallation) {
       final scannedQr = await Navigator.of(context).push<String>(
         MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
       );

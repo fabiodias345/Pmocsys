@@ -84,6 +84,17 @@ async function sendRobotEvidenceEmail(companyId, { orderId, code, uploadUrl }) {
   });
 }
 
+async function sendUelCancellationEmail(companyId, { requestNumber, year, requesterName, requesterEmail }) {
+  const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  const identity = `${escapeHtml(requestNumber || 'não identificado')}/${escapeHtml(year || '')}`;
+  const name = escapeHtml(requesterName || 'solicitante');
+  await sendGmailEmail(companyId, {
+    to: requesterEmail,
+    subject: `PMOCSYS: solicitação UEL ${requestNumber || ''}/${year || ''} cancelada`,
+    html: `<p>Olá, ${name}.</p><p>A solicitação UEL <strong>${identity}</strong> foi cancelada por erro ou falta de dados no preenchimento.</p><p>Ao abrir uma nova solicitação no SistemasHU, comece a descrição com <strong>Ar condicionado</strong> e informe com clareza o serviço solicitado.</p><p>Use o Tipo 22 para instalação de condicionador de ar. Para corretiva, use o Tipo 223 e informe o número FUEL ou QR Code do equipamento.</p><p>Em caso de dúvida, fale com o setor responsável antes de enviar uma nova solicitação.</p>`,
+  });
+}
+
 async function handleGmailEmail(request, response, user, url) {
   if (request.method === 'GET' && url.pathname === '/auth/google/callback') {
     try {
@@ -128,4 +139,4 @@ async function handleGmailEmail(request, response, user, url) {
   return false;
 }
 
-module.exports = { handleGmailEmail, sendGmailEmail, sendVerificationEmail, sendRobotEvidenceEmail };
+module.exports = { handleGmailEmail, sendGmailEmail, sendVerificationEmail, sendRobotEvidenceEmail, sendUelCancellationEmail };

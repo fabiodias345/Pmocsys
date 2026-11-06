@@ -3,10 +3,11 @@ function classifyUelServiceType(value, label = null) {
   if (!text) return { action: 'review', reason: 'service_type_unreadable' };
   const match = text.match(/^(\d+)\b/);
   const serviceCode = match ? match[1] : text;
-  if (serviceCode !== '223') return { action: 'exception', serviceCode };
-  const normalizedLabel = String(label ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^223/, '');
-  if (!normalizedLabel.startsWith('CONSERTODECONDICIONADORDEAR')) return { action: 'review', reason: 'service_type_label_unreadable' };
-  return { action: 'import', serviceType: 'corrective' };
+  if (!['22', '223'].includes(serviceCode)) return { action: 'exception', serviceCode };
+  const expected = serviceCode === '22' ? 'INSTALACAODECONDICIONADORESDEAR' : 'CONSERTODECONDICIONADORDEAR';
+  const cleanLabel = String(label ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(new RegExp(`^${serviceCode}`), '');
+  if (!cleanLabel.startsWith(expected)) return { action: 'review', reason: 'service_type_label_unreadable' };
+  return { action: 'import', serviceType: serviceCode === '22' ? 'movement' : 'corrective', requiresEquipment: serviceCode !== '22' };
 }
 
 function uelEstablishmentCode(requestingOrg) {

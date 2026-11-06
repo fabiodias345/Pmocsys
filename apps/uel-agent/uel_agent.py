@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+from datetime import date
 import io
 import json
 import secrets
@@ -21,7 +22,7 @@ from PIL import ImageChops
 
 HOST = "127.0.0.1"
 PORT = 8765
-AGENT_VERSION = "20261105.1"
+AGENT_VERSION = "20261105.2"
 ALLOWED_ORIGINS = {"http://localhost:4173", "http://127.0.0.1:4173", "https://pmoc.vps11788.panel.icontainer.site"}
 WINDOW_SIZE = (1020, 690)
 STOP = threading.Event()
@@ -238,10 +239,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/start":
                     length = int(self.headers.get("Content-Length", "0"))
                     target = json.loads(self.rfile.read(length) or b"{}")
-                    number = str(target.get("number", "")).strip()
-                    year = str(target.get("year", "2026")).strip()
-                    service_filter = str(target.get("serviceFilter", "")).strip().upper()
-                    if year != "2026" or (number and not number.isdigit()) or service_filter not in {"REFRIGE", "CONDICIONADO"}:
+                    try:
+                        date_start_text = str(target.get("dateStart", ""))
+                        date_end_text = str(target.get("dateEnd", ""))
+                        date_start = date.fromisoformat(date_start_text)
+                        date_end = date.fromisoformat(date_end_text)
+                    except ValueError:
+                        self._json(400, {"error": "invalid_request_filter"})
+                        return
+                    if date_start.isoformat() != date_start_text or date_end.isoformat() != date_end_text or date_start > date_end or date_start.year != date_end.year:
                         self._json(400, {"error": "invalid_request_filter"})
                         return
                     STOP.clear()
@@ -249,8 +255,8 @@ class Handler(BaseHTTPRequestHandler):
                     # shortcut: coordenadas do layout 100% atual; recalibrar antes de usar em outra escala ou PC.
                     click_at(window, 125, 68)
                     time.sleep(0.2)
-                    replace_at(window, 120, 157, number)
-                    replace_at(window, 184, 157, year)
+                    replace_at(window, 120, 157, "")
+                    replace_at(window, 184, 157, str(date_start.year))
                     controls: list[int] = []
                     win32gui.EnumChildWindows(win32gui.GetForegroundWindow(), lambda child, _extra: (controls.append(child) or True), None)
                     situation = next((child for child in controls if win32gui.GetClassName(child) == "ComboBox"), None)
@@ -268,7 +274,9 @@ class Handler(BaseHTTPRequestHandler):
                     # shortcut: 040700 is the second row in the HU execution-org list; IA verifies it before opening requests.
                     pyautogui.doubleClick(dialog[0] + 150, dialog[1] + 107, interval=0.1)
                     replace_at(window, 440, 206, "")
-                    replace_at(window, 180, 230, service_filter)
+                    replace_at(window, 130, 206, date_start.strftime("%d/%m/%Y"))
+                    replace_at(window, 235, 206, date_end.strftime("%d/%m/%Y"))
+                    replace_at(window, 180, 230, "")
                     previous_total = pyautogui.screenshot(region=(window[0] + 675, window[1] + 500, 90, 22)).tobytes()
                     click_at(window, 738, 221)
                     wait_for_results(window, previous_total)
