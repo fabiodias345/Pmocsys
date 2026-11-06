@@ -237,7 +237,7 @@
         const normalizedKey = requestNumber ? `${normalizeRequestNumber(requestNumber)}/${year}` : '';
         const serviceCode = String(fields.serviceCode ?? '').trim().match(/^(\d+)\b/)?.[1] || '';
         const serviceType = knownUelType(serviceCode, fields.serviceTypeName);
-        const relevance = fields.airConditioningStatus === 'uncertain' ? 'uncertain' : serviceType ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
+        const relevance = (serviceType || ['22', '223'].includes(serviceCode)) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
         const duplicate = normalizedKey && seen.has(normalizedKey);
         if (normalizedKey) seen.add(normalizedKey);
         if (duplicate) duplicates += 1;

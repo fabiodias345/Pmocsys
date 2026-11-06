@@ -74,12 +74,11 @@ test('busca sem Serviço Sol. importa instalação sem FUEL, exige FUEL na corre
   ]);
   await app.run();
   assert.deepEqual(app.starts, [{ dateStart: '2026-11-01', dateEnd: '2026-11-05' }]);
-  assert.deepEqual(app.imports.map(item => [item.requestNumber, item.serviceType]), [['030001/2026', 'movement'], ['030003/2026', 'corrective']], `${app.state.textContent} ${JSON.stringify(app.exceptions.map(x => x.reason))}`);
-  assert.equal(app.exceptions.length, 3);
+  assert.deepEqual(app.imports.map(item => [item.requestNumber, item.serviceType]), [['030001/2026', 'movement'], ['030003/2026', 'corrective'], ['030006/2026', 'corrective']], `${app.state.textContent} ${JSON.stringify(app.exceptions.map(x => x.reason))}`);
+  assert.equal(app.exceptions.length, 2);
   assert.match(app.exceptions[0].reason, /FUEL\/QR Code/);
   assert.match(app.exceptions[1].reason, /código UEL 231/);
-  assert.match(app.exceptions[2].reason, /não conseguiu confirmar/);
-  assert.match(app.state.textContent, /salvas: 2; duplicadas: 0; fora do escopo: 1; exceções: 3/);
+  assert.match(app.state.textContent, /salvas: 3; duplicadas: 0; fora do escopo: 1; .{8}: 2/);
 });
 
 test('nenhum resultado no período conclui sem abrir solicitações', async () => {
@@ -133,4 +132,14 @@ test('limpar exceções persistidas pede confirmação e atualiza a lista', asyn
   await app.clear();
   assert.equal(app.exceptions.length, 0);
   assert.match(app.state.textContent, /1 exceções removidas/);
+});
+
+test('Tipo 223 confirmado pelo c?digo UEL n?o ? ignorado quando a IA discorda', async () => {
+  const app = load([
+    valid('030007', { airConditioningStatus: 'no' }),
+    valid('030008', { airConditioningStatus: 'uncertain' }),
+  ]);
+  await app.run();
+  assert.deepEqual(app.imports.map(item => item.requestNumber), ['030007/2026', '030008/2026']);
+  assert.equal(app.exceptions.length, 0);
 });
