@@ -1,4 +1,4 @@
-const assert = require('node:assert/strict');
+﻿const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { test } = require('node:test');
@@ -16,7 +16,9 @@ function load(fetch) {
 test('health exige versão compatível e agente pronto', async () => {
   const { launcher } = load(async () => ({ ok: true, json: async () => ({ ready: true, version: 'old' }) }));
   await assert.rejects(launcher.probe(), /desatualizado/);
-  const current = load(async () => ({ ok: true, json: async () => ({ ready: true, version: '20261105.1' }) }));
+  const previous = load(async () => ({ ok: true, json: async () => ({ ready: true, version: '20261105.1' }) }));
+  await assert.rejects(previous.launcher.probe(), /desatualizado/);
+  const current = load(async () => ({ ok: true, json: async () => ({ ready: true, version: '20261105.2' }) }));
   assert.equal((await current.launcher.probe()).ready, true);
 });
 
@@ -24,7 +26,7 @@ test('iniciar só abre o protocolo fixo e verifica health; não chama importaç�
   const urls = [];
   const { launcher, links } = load(async url => {
     urls.push(url);
-    return { ok: true, json: async () => ({ ready: true, version: '20261105.1' }) };
+    return { ok: true, json: async () => ({ ready: true, version: '20261105.2' }) };
   });
   await launcher.start();
   assert.deepEqual(links, ['pmocsys-robot://start']);
@@ -41,7 +43,7 @@ test('a tela exige confirmação da consulta UEL antes de abrir o robô', () => 
   const element = () => ({ dataset: {}, addEventListener(name, action) { this[name] = action; }, setAttribute() {}, after() {}, focus() {}, replaceChildren() {}, append() {} });
   const control = name => { if (!controls.has(name)) controls.set(name, element()); return controls.get(name); };
   let starts = 0;
-  const context = { window: { confirm: () => false, UelAgentLauncher: { start() { starts += 1; return Promise.resolve({ version: '20261105.1' }); } } },
+  const context = { window: { confirm: () => false, UelAgentLauncher: { start() { starts += 1; return Promise.resolve({ version: '20261105.2' }); } } },
     localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null, setItem() {} },
     document: { querySelector: control, head: { append() {} }, body: { append() {} }, addEventListener() {}, createElement() { return { ...element(), querySelector: control }; } }
   };

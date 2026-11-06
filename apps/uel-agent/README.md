@@ -37,6 +37,6 @@ python -m venv output/uel-build-env
 .\output\uel-build-env\Scripts\python.exe apps/uel-agent/build.py
 ```
 
-Saída: `output/uel-agent/dist/PMOCSYS-Robo-Instalar.exe` e cópia em `apps/web/downloads/PMOCSYS-Robo-Instalar.exe`. O SHA256 fica em `output/uel-agent/SHA256.txt`. Os binários não são versionados no Git. Ao publicar o botão, publique também o instalador na pasta de downloads servida pela web.
+Saída: `output/uel-agent/dist/PMOCSYS-Robo-Instalar.exe` e cópia local em `apps/web/downloads/PMOCSYS-Robo-Instalar.exe`. O SHA256 fica em `output/uel-agent/SHA256.txt`. Os binários não são versionados no Git. Para publicar, crie um GitHub Release com a tag `uel-agent-<versão>` e anexe `PMOCSYS-Robo-Instalar.exe`; o botão do PMOCSYS aponta para esse ativo.
 
 O build empacota apenas o executável e suas dependências, sem credenciais, capturas ou arquivos do projeto. O BAT antigo fica disponível apenas para desenvolvimento.

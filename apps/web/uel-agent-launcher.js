@@ -1,5 +1,5 @@
-(() => {
-  const version = '20261105.1';
+﻿(() => {
+  const version = '20261105.2';
   async function probe() {
     const response = await fetch('http://127.0.0.1:8765/health', { signal: AbortSignal.timeout(2000), cache: 'no-store' });
     if (!response.ok) throw new Error('Não foi possível verificar o robô nesta máquina.');
