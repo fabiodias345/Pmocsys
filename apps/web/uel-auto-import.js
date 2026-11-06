@@ -235,9 +235,11 @@
         const year = identity?.[2] || fields.requestYear || yearOf(fields.requestDate) || yearOf(dateStart);
         const key = requestNumber ? `${requestNumber}/${year}` : '';
         const normalizedKey = requestNumber ? `${normalizeRequestNumber(requestNumber)}/${year}` : '';
-        const serviceCode = String(fields.serviceCode ?? '').trim().match(/^(\d+)\b/)?.[1] || '';
+        const serviceLabel = normalize(fields.serviceTypeName);
+        const serviceCode = String(fields.serviceCode ?? '').trim().match(/^(\d+)\b/)?.[1] || serviceLabel.match(/^(\d+)/)?.[1] || '';
         const serviceType = knownUelType(serviceCode, fields.serviceTypeName);
-        const relevance = (serviceType || ['22', '223'].includes(serviceCode)) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
+        const labelIndicatesAirConditioning = /INSTALACAODECONDICIONADORESDEAR|CONDICIONADORDEAR|EQUIPAMENTODEREFRIGERACAO/.test(serviceLabel);
+        const relevance = (serviceType || ['22', '223'].includes(serviceCode) || labelIndicatesAirConditioning) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
         const duplicate = normalizedKey && seen.has(normalizedKey);
         if (normalizedKey) seen.add(normalizedKey);
         if (duplicate) duplicates += 1;

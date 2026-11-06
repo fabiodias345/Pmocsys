@@ -134,12 +134,17 @@ test('limpar exceções persistidas pede confirmação e atualiza a lista', asyn
   assert.match(app.state.textContent, /1 exceções removidas/);
 });
 
-test('Tipo 223 confirmado pelo c?digo UEL n?o ? ignorado quando a IA discorda', async () => {
+
+
+test('Tipo 223 com codigo UEL nao e ignorado quando a IA discorda', async () => {
   const app = load([
     valid('030007', { airConditioningStatus: 'no' }),
     valid('030008', { airConditioningStatus: 'uncertain' }),
+    valid('030009', { serviceCode: '', serviceTypeName: '223 - CONSERTO DE CONDICIONADOR DE AR', airConditioningStatus: 'no' }),
+    valid('030010', { serviceCode: '', serviceTypeName: 'CONSERTO DE EQUIPAMENTO DE REFRIGERACAO', airConditioningStatus: 'no' }),
   ]);
   await app.run();
-  assert.deepEqual(app.imports.map(item => item.requestNumber), ['030007/2026', '030008/2026']);
-  assert.equal(app.exceptions.length, 0);
+  assert.deepEqual(app.imports.map(item => item.requestNumber), ['030007/2026', '030008/2026', '030009/2026']);
+  assert.equal(app.exceptions.length, 1);
+  assert.match(app.exceptions[0].reason, /ausente/);
 });
