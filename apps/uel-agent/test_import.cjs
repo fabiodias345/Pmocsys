@@ -57,7 +57,7 @@ function load(searches, options = {}) {
   return { run: () => control('#uel-batch').click(), starts, imports, exceptions: storedExceptions, state: control('#uel-state') };
 }
 
-test('busca sem ServiÃ§o Sol. importa instalaÃ§Ã£o sem FUEL, exige FUEL na corretiva e sÃ³ excepciona ar-condicionado', async () => {
+test('busca sem Serviço Sol. importa instalação sem FUEL, exige FUEL na corretiva e só excepciona ar-condicionado', async () => {
   const app = load([
     valid('030001', { serviceCode: '22', serviceTypeName: '22 - INSTALACAO DE CONDICIONADORES DE AR', equipmentIdentifier: '' }),
     valid('030002', { equipmentIdentifier: '' }),
@@ -71,40 +71,40 @@ test('busca sem ServiÃ§o Sol. importa instalaÃ§Ã£o sem FUEL, exige FUEL na
   assert.deepEqual(app.imports.map(item => [item.requestNumber, item.serviceType]), [['030001/2026', 'movement'], ['030003/2026', 'corrective']], `${app.state.textContent} ${JSON.stringify(app.exceptions.map(x => x.reason))}`);
   assert.equal(app.exceptions.length, 3);
   assert.match(app.exceptions[0].reason, /FUEL\/QR Code/);
-  assert.match(app.exceptions[1].reason, /cÃ³digo UEL 231/);
-  assert.match(app.exceptions[2].reason, /nÃ£o conseguiu confirmar/);
-  assert.match(app.state.textContent, /salvas: 2; duplicadas: 0; fora do escopo: 1; exceÃ§Ãµes: 3/);
+  assert.match(app.exceptions[1].reason, /código UEL 231/);
+  assert.match(app.exceptions[2].reason, /não conseguiu confirmar/);
+  assert.match(app.state.textContent, /salvas: 2; duplicadas: 0; fora do escopo: 1; exceções: 3/);
 });
 
-test('nenhum resultado no perÃ­odo conclui sem abrir solicitaÃ§Ãµes', async () => {
+test('nenhum resultado no período conclui sem abrir solicitações', async () => {
   const app = load([]);
   await app.run();
   assert.equal(app.starts.length, 1);
   assert.equal(app.imports.length, 0);
-  assert.match(app.state.textContent, /nenhuma solicitaÃ§Ã£o no perÃ­odo/);
+  assert.match(app.state.textContent, /nenhuma solicitação no período/);
 });
 
-test('datas invÃ¡lidas impedem iniciar o agente', async () => {
+test('datas inválidas impedem iniciar o agente', async () => {
   const app = load([valid('030001')], { dateStart: '2026-11-05', dateEnd: '2026-11-01' });
   await app.run();
   assert.equal(app.starts.length, 0);
-  assert.match(app.state.textContent, /duas datas vÃ¡lidas/);
+  assert.match(app.state.textContent, /duas datas válidas/);
 });
 
-test('filtro diferente das datas ou com ServiÃ§o Sol. preenchido impede a leitura', async () => {
+test('filtro diferente das datas ou com Serviço Sol. preenchido impede a leitura', async () => {
   for (const option of [{ dateStart: '2026-10-31' }, { nonemptyServiceFilter: '223' }]) {
     const app = load([valid('030001')], option);
     await app.run();
     assert.equal(app.imports.length, 0);
-    assert.match(app.state.textContent, /nÃ£o foram confirmados/);
+    assert.match(app.state.textContent, /não foram confirmados/);
   }
 });
 
-test('erro de cadastro vira exceÃ§Ã£o persistente e o lote continua', async () => {
+test('erro de cadastro vira exceção persistente e o lote continua', async () => {
   const app = load([valid('030001'), valid('030002')], { importError: 'equipment_not_found' });
   await app.run();
   assert.equal(app.imports.length, 2);
   assert.equal(app.exceptions.length, 2);
-  assert.match(app.exceptions[0].reason, /nÃ£o foi encontrado/);
-  assert.match(app.state.textContent, /exceÃ§Ãµes: 2/);
+  assert.match(app.exceptions[0].reason, /não foi encontrado/);
+  assert.match(app.state.textContent, /exceções: 2/);
 });

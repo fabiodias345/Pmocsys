@@ -10,11 +10,11 @@
   document.head.append(style);
 
   const button = document.createElement('button');
-  button.type = 'button'; button.className = 'primary uel-auto-button'; button.textContent = 'SolicitaÃ§Ã£o automÃ¡tica';
+  button.type = 'button'; button.className = 'primary uel-auto-button'; button.textContent = 'Solicitação automática';
   trigger.after(button);
   const dialog = document.createElement('section');
   dialog.className = 'uel-modal'; dialog.hidden = true; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'uel-title');
-  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">ImportaÃ§Ã£o automÃ¡tica da UEL</h2><p>A IA revisa todas as solicitaÃ§Ãµes no perÃ­odo. SÃ³ importa ar-condicionado Tipo 22 (instalaÃ§Ã£o) ou 223 (corretiva).</p><p><strong>Antes de iniciar o robÃ´:</strong> abra o SistemasHU na Consulta de SolicitaÃ§Ã£o de ServiÃ§o.</p></header><main><div class="uel-dates"><label for="uel-date-start">Data inicial <input id="uel-date-start" type="date" required></label><label for="uel-date-end">Data final <input id="uel-date-end" type="date" required></label></div><div class="uel-state" id="uel-state" aria-live="polite">Informe o perÃ­odo. O robÃ´ deixarÃ¡ ServiÃ§o Sol. em branco e abrirÃ¡ todos os resultados.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robÃ´</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261105.2" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar perÃ­odo</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceÃ§Ãµes</button></div><p class="uel-warning">Tipo 22 vira MovimentaÃ§Ã£o sem FUEL. Tipo 223 vira Corretiva e exige FUEL/QR Code. Outros serviÃ§os de ar-condicionado e leituras incertas entram em exceÃ§Ãµes.</p><table class="uel-exceptions"><thead><tr><th>NÂº / ano</th><th>Solicitante</th><th>Telefone</th><th>Motivo</th><th>Status / aÃ§Ã£o</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
+  dialog.innerHTML = '<div class="uel-card"><header><h2 id="uel-title">Importação automática da UEL</h2><p>A IA revisa todas as solicitações no período. Só importa ar-condicionado Tipo 22 (instalação) ou 223 (corretiva).</p><p><strong>Antes de iniciar o robô:</strong> abra o SistemasHU na Consulta de Solicitação de Serviço.</p></header><main><div class="uel-dates"><label for="uel-date-start">Data inicial <input id="uel-date-start" type="date" required></label><label for="uel-date-end">Data final <input id="uel-date-end" type="date" required></label></div><div class="uel-state" id="uel-state" aria-live="polite">Informe o período. O robô deixará Serviço Sol. em branco e abrirá todos os resultados.</div><div class="uel-actions" style="margin-top:12px"><button type="button" id="uel-start-robot" class="secondary">Iniciar robô</button><a class="secondary" href="./downloads/PMOCSYS-Robo-Instalar.exe?v=20261105.2" download style="padding:9px 13px">Baixar instalador</a><button type="button" id="uel-batch" class="secondary">Processar período</button><button type="button" class="secondary" id="uel-stop" disabled>Parar</button><button type="button" class="secondary" id="uel-export" hidden>Baixar lista de exceções</button></div><p class="uel-warning">Tipo 22 vira Movimentação sem FUEL. Tipo 223 vira Corretiva e exige FUEL/QR Code. Outros serviços de ar-condicionado e leituras incertas entram em exceções.</p><table class="uel-exceptions"><thead><tr><th>Nº / ano</th><th>Solicitante</th><th>Telefone</th><th>Motivo</th><th>Status / ação</th></tr></thead><tbody id="uel-exceptions"></tbody></table></main><footer><button type="button" class="secondary" id="uel-close">Fechar</button></footer></div>';
   document.body.append(dialog);
 
   const state = dialog.querySelector('#uel-state');
@@ -57,8 +57,8 @@
       const row = document.createElement('tr');
       [item.requestNumber && item.year ? `${item.requestNumber} / ${item.year}` : item.requestNumber || '-', item.requesterName || '-', item.requesterContact || '-', item.reason || '-'].forEach(value => { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); });
       const action = document.createElement('td');
-      const statusText = { pending: 'Pendente', cancelled: 'Cancelada', sent: 'E-mail enviado', failed: 'Falha no e-mail', no_recipient: 'Sem e-mail do solicitante', sending: 'Enviando e-mail', not_sent: 'NÃ£o enviado' }[item.emailStatus] || item.status || 'Pendente';
-      action.className = 'uel-status'; action.append(document.createTextNode(`${item.status === 'cancelled' ? 'Cancelada Â· ' : ''}${statusText}`));
+      const statusText = { pending: 'Pendente', cancelled: 'Cancelada', sent: 'E-mail enviado', failed: 'Falha no e-mail', no_recipient: 'Sem e-mail do solicitante', sending: 'Enviando e-mail', not_sent: 'Não enviado' }[item.emailStatus] || item.status || 'Pendente';
+      action.className = 'uel-status'; action.append(document.createTextNode(`${item.status === 'cancelled' ? 'Cancelada · ' : ''}${statusText}`));
       if (item.status !== 'cancelled') {
         const mark = document.createElement('button'); mark.type = 'button'; mark.textContent = 'Marcar cancelada e enviar aviso'; mark.disabled = running;
         mark.addEventListener('click', async () => {
@@ -66,8 +66,8 @@
           try {
             const result = await jsonFetch(`${apiUrl}/uel-import/exceptions/${item.id}/cancelled`, apiOptions('POST', {}));
             await refreshExceptions();
-            status(result.message === 'requester_email_unavailable' ? 'SolicitaÃ§Ã£o marcada como cancelada, mas nÃ£o hÃ¡ e-mail vÃ¡lido do solicitante.' : result.message ? 'SolicitaÃ§Ã£o marcada como cancelada. Falha no envio do e-mail; confira a integraÃ§Ã£o Gmail.' : 'SolicitaÃ§Ã£o marcada como cancelada e aviso processado.');
-          } catch (error) { status(`NÃ£o foi possÃ­vel marcar a solicitaÃ§Ã£o: ${error.message}`, true); mark.disabled = false; }
+            status(result.message === 'requester_email_unavailable' ? 'Solicitação marcada como cancelada, mas não há e-mail válido do solicitante.' : result.message ? 'Solicitação marcada como cancelada. Falha no envio do e-mail; confira a integração Gmail.' : 'Solicitação marcada como cancelada e aviso processado.');
+          } catch (error) { status(`Não foi possível marcar a solicitação: ${error.message}`, true); mark.disabled = false; }
         });
         action.append(document.createElement('br'), mark);
       } else if (item.emailError) {
@@ -141,16 +141,16 @@
   }
   function friendlyError(error) {
     return ({
-      uel_service_type_not_supported: 'CÃ³digo de serviÃ§o diferente de 22 ou 223.',
-      service_type_unreadable: 'NÃ£o foi possÃ­vel ler o tipo do serviÃ§o.',
-      service_type_label_unreadable: 'O cÃ³digo nÃ£o foi confirmado junto com o nome do serviÃ§o.',
-      equipment_identifier_required: 'Falta o FUEL ou QR Code obrigatÃ³rio para corretiva.',
-      equipment_not_found: 'O FUEL/QR Code nÃ£o foi encontrado no PMOCSYS.',
-      uel_equipment_establishment_mismatch: 'O patrimÃ´nio pertence a outro estabelecimento.',
-      uel_target_team_not_unique: 'NÃ£o encontrei uma Ãºnica equipe 03 (HU) ou 04 (AEHU) ativa.',
-      active_service_price_required: 'NÃ£o hÃ¡ preÃ§o ativo para este tipo de serviÃ§o.',
-      uel_request_date_required: 'A data da solicitaÃ§Ã£o estÃ¡ ausente ou ilegÃ­vel.',
-      uel_requesting_org_required: 'NÃ£o foi possÃ­vel identificar HU ou AEHU no Ã³rgÃ£o solicitante.'
+      uel_service_type_not_supported: 'Código de serviço diferente de 22 ou 223.',
+      service_type_unreadable: 'Não foi possível ler o tipo do serviço.',
+      service_type_label_unreadable: 'O código não foi confirmado junto com o nome do serviço.',
+      equipment_identifier_required: 'Falta o FUEL ou QR Code obrigatório para corretiva.',
+      equipment_not_found: 'O FUEL/QR Code não foi encontrado no PMOCSYS.',
+      uel_equipment_establishment_mismatch: 'O patrimônio pertence a outro estabelecimento.',
+      uel_target_team_not_unique: 'Não encontrei uma única equipe 03 (HU) ou 04 (AEHU) ativa.',
+      active_service_price_required: 'Não há preço ativo para este tipo de serviço.',
+      uel_request_date_required: 'A data da solicitação está ausente ou ilegível.',
+      uel_requesting_org_required: 'Não foi possível identificar HU ou AEHU no órgão solicitante.'
     })[error.message] || error.message;
   }
   function csvEscape(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
@@ -167,7 +167,7 @@
     if (!token) { status('Entre no PMOCSYS antes de iniciar.', true); return; }
     const dateStart = dateStartInput.value;
     const dateEnd = dateEndInput.value;
-    if (!dateStart || !dateEnd || dateStart > dateEnd || yearOf(dateStart) !== yearOf(dateEnd)) { status('Informe duas datas vÃ¡lidas no mesmo ano, em ordem crescente.', true); return; }
+    if (!dateStart || !dateEnd || dateStart > dateEnd || yearOf(dateStart) !== yearOf(dateEnd)) { status('Informe duas datas válidas no mesmo ano, em ordem crescente.', true); return; }
     if (running || launching) return;
     startRobot.disabled = true; running = true; stopRequested = false; batch.disabled = true; stop.disabled = false;
     let processed = 0; let saved = 0; let duplicates = 0; let rejected = 0; let ignored = 0;
@@ -175,22 +175,22 @@
     try {
       await refreshExceptions();
       const health = await agent('/health');
-      if (health.version !== '20261105.2') return pause('O agente local estÃ¡ desatualizado. Feche o agente antigo, execute o instalador atual e clique em Iniciar robÃ´.');
+      if (health.version !== '20261105.2') return pause('O agente local está desatualizado. Feche o agente antigo, execute o instalador atual e clique em Iniciar robô.');
       agentToken = (await agent('/session')).token;
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
-      status(`Buscando todas as solicitaÃ§Ãµes de ${displayDate(dateStart)} a ${displayDate(dateEnd)}. ServiÃ§o Sol. ficarÃ¡ vazio.`);
+      status(`Buscando todas as solicitações de ${displayDate(dateStart)} a ${displayDate(dateEnd)}. Serviço Sol. ficará vazio.`);
       const listing = await agent('/start', { dateStart, dateEnd });
       if (stopRequested) return pause('Lote interrompido pelo administrador.');
       const filter = await parseImage(listing, 'verify-uel-filter');
-      if (!verifyFilters(filter, dateStart, dateEnd)) return pause(`Os filtros da consulta nÃ£o foram confirmados pela IA. Revise as datas, situaÃ§Ã£o e Ã³rgÃ£o no SistemasHU. Total lido: ${filter.totalResults ?? 'ilegÃ­vel'}.`, true);
+      if (!verifyFilters(filter, dateStart, dateEnd)) return pause(`Os filtros da consulta não foram confirmados pela IA. Revise as datas, situação e órgão no SistemasHU. Total lido: ${filter.totalResults ?? 'ilegível'}.`, true);
       const total = Number(filter.totalResults);
-      if (total === 0) { await closeAgentDetail(); running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true; status('Consulta concluÃ­da: nenhuma solicitaÃ§Ã£o no perÃ­odo.'); return; }
-      status(`Vou revisar ${total} solicitaÃ§Ãµes, uma por uma...`);
+      if (total === 0) { await closeAgentDetail(); running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true; status('Consulta concluída: nenhuma solicitação no período.'); return; }
+      status(`Vou revisar ${total} solicitações, uma por uma...`);
       let detail = await agent('/open-first');
       while (processed < total) {
-        if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitaÃ§Ãµes.`, true);
+        if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
         const fields = await parseImage(detail);
-        if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitaÃ§Ãµes.`, true);
+        if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
         const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
         const requestNumber = identity?.[1] || '';
         const year = identity?.[2] || fields.requestYear || yearOf(fields.requestDate) || yearOf(dateStart);
@@ -204,20 +204,20 @@
         if (duplicate) duplicates += 1;
         else if (relevance === 'no') ignored += 1;
         else if (relevance === 'uncertain') {
-          await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: 'A IA nÃ£o conseguiu confirmar se a solicitaÃ§Ã£o Ã© de ar-condicionado.' });
+          await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: 'A IA não conseguiu confirmar se a solicitação é de ar-condicionado.' });
           rejected += 1;
         } else if (!serviceType) {
-          await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: serviceCode ? `SolicitaÃ§Ã£o de ar-condicionado usa o cÃ³digo UEL ${serviceCode}; somente 22 e 223 sÃ£o aceitos.` : 'SolicitaÃ§Ã£o de ar-condicionado com cÃ³digo UEL ausente ou ilegÃ­vel.' });
+          await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: serviceCode ? `Solicitação de ar-condicionado usa o código UEL ${serviceCode}; somente 22 e 223 são aceitos.` : 'Solicitação de ar-condicionado com código UEL ausente ou ilegível.' });
           rejected += 1;
         } else {
           const missing = requiredMissing({ ...fields, requestNumber }, serviceType);
           const dateMatches = dateInRange(fields.requestDate, dateStart, dateEnd);
           if (!requestNumber) missing.push('requestNumber');
           if (year !== yearOf(dateStart)) missing.push('requestYear');
-          if (!dateMatches) missing.push('requestDate dentro do perÃ­odo');
+          if (!dateMatches) missing.push('requestDate dentro do período');
           if (!['low', 'normal', 'high', 'urgent'].includes(fields.priority)) missing.push('priority');
           if (missing.length) {
-            await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: `Dados ausentes, invÃ¡lidos ou fora do perÃ­odo: ${[...new Set(missing)].join(', ')}` });
+            await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: `Dados ausentes, inválidos ou fora do período: ${[...new Set(missing)].join(', ')}` });
             rejected += 1;
           } else {
             try {
@@ -225,48 +225,48 @@
               if (result.duplicate) duplicates += 1; else saved += 1;
             } catch (error) {
               const exceptionCodes = ['equipment_identifier_required', 'equipment_not_found', 'uel_equipment_establishment_mismatch', 'uel_target_team_not_unique', 'active_service_price_required', 'uel_request_date_required', 'uel_requesting_org_required', 'service_type_label_unreadable', 'uel_service_type_not_supported'];
-              if (!exceptionCodes.includes(error.message)) return pause(`NÃ£o salvei a solicitaÃ§Ã£o ${key}. ${friendlyError(error)} O lote foi pausado para revisÃ£o.`, false);
+              if (!exceptionCodes.includes(error.message)) return pause(`Não salvei a solicitação ${key}. ${friendlyError(error)} O lote foi pausado para revisão.`, false);
               await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: friendlyError(error) });
               rejected += 1;
             }
           }
         }
         processed += 1;
-        status(`Revisadas ${processed} de ${total}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceÃ§Ãµes: ${rejected}.`);
+        status(`Revisadas ${processed} de ${total}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceções: ${rejected}.`);
         if (processed < total) {
-          if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitaÃ§Ãµes.`, true);
+          if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
           detail = await agent('/next');
         }
       }
       await closeAgentDetail();
       running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true;
-      status(`PerÃ­odo concluÃ­do. Revisadas: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceÃ§Ãµes: ${rejected}.`);
+      status(`Período concluído. Revisadas: ${processed}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceções: ${rejected}.`);
     } catch (error) {
       await stopAgent();
       running = false; startRobot.disabled = false; batch.disabled = false; stop.disabled = true;
       if (stopRequested) { await closeAgentDetail(); status('Lote interrompido pelo administrador.'); return; }
-      status(`${friendlyError(error)} Nenhuma solicitaÃ§Ã£o posterior serÃ¡ processada.`, true);
+      status(`${friendlyError(error)} Nenhuma solicitação posterior será processada.`, true);
     }
   }
 
   async function checkRobot(launch = false) {
     if (running || launching) return;
     launching = true; startRobot.disabled = true; batch.disabled = true;
-    status(launch ? 'Autorize a abertura do RobÃ´ PMOCSYS no navegador. Aguardando o programa iniciar...' : 'Verificando o robÃ´ nesta mÃ¡quina...');
+    status(launch ? 'Autorize a abertura do Robô PMOCSYS no navegador. Aguardando o programa iniciar...' : 'Verificando o robô nesta máquina...');
     try {
-      if (!window.UelAgentLauncher) throw new Error('Recarregue a pÃ¡gina para carregar o iniciador do robÃ´.');
+      if (!window.UelAgentLauncher) throw new Error('Recarregue a página para carregar o iniciador do robô.');
       const health = await window.UelAgentLauncher[launch ? 'start' : 'probe']();
-      status(`RobÃ´ conectado â€” versÃ£o ${health.version}. Abra o SistemasHU na Consulta de SolicitaÃ§Ã£o de ServiÃ§o.`);
+      status(`Robô conectado â€” versão ${health.version}. Abra o SistemasHU na Consulta de Solicitação de Serviço.`);
       batch.disabled = false;
     } catch (error) {
-      status(launch ? error.message : 'RobÃ´ indisponÃ­vel ou desatualizado. Clique em Iniciar robÃ´. No primeiro uso, baixe e execute o instalador.', true);
+      status(launch ? error.message : 'Robô indisponível ou desatualizado. Clique em Iniciar robô. No primeiro uso, baixe e execute o instalador.', true);
     } finally { launching = false; startRobot.disabled = false; }
   }
 
-  button.addEventListener('click', () => { dialog.hidden = false; startRobot.focus(); checkRobot(); refreshExceptions().catch(error => status(`NÃ£o carreguei as exceÃ§Ãµes: ${error.message}`, true)); });
-  startRobot.addEventListener('click', () => { if (window.confirm('Antes de iniciar o robÃ´, abra o SistemasHU e deixe na tela Consulta de SolicitaÃ§Ã£o de ServiÃ§o. A consulta jÃ¡ estÃ¡ aberta?')) checkRobot(true); });
-  batch.addEventListener('click', () => window.confirm('Ler todas as solicitaÃ§Ãµes entre as datas informadas? O campo ServiÃ§o Sol. ficarÃ¡ vazio.') ? run() : undefined);
-  stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar apÃ³s encerrar a etapa atual.'); });
+  button.addEventListener('click', () => { dialog.hidden = false; startRobot.focus(); checkRobot(); refreshExceptions().catch(error => status(`Não carreguei as exceções: ${error.message}`, true)); });
+  startRobot.addEventListener('click', () => { if (window.confirm('Antes de iniciar o robô, abra o SistemasHU e deixe na tela Consulta de Solicitação de Serviço. A consulta já está aberta?')) checkRobot(true); });
+  batch.addEventListener('click', () => window.confirm('Ler todas as solicitações entre as datas informadas? O campo Serviço Sol. ficará vazio.') ? run() : undefined);
+  stop.addEventListener('click', () => { stopRequested = true; stopAgent(); status('Parada solicitada. O agente vai parar após encerrar a etapa atual.'); });
   dialog.querySelector('#uel-close').addEventListener('click', () => { if (!running) dialog.hidden = true; });
   dialog.addEventListener('click', event => { if (event.target === dialog && !running) dialog.hidden = true; });
   exportButton.addEventListener('click', exportExceptions);
