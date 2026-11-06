@@ -15,7 +15,9 @@ function load(searches, options = {}) {
   const starts = []; const imports = []; const storedExceptions = [...(options.exceptions || [])];
   const storage = options.storage || new Map();
   let index = 0; let nextCalls = 0;
+  let exported;
   const element = () => ({ dataset: {}, children: [], hidden: false, disabled: false, value: '', textContent: '',
+    getContext() { return { drawImage() {} }; }, toDataURL() { return 'data:image/png;base64,AA=='; },
     addEventListener(name, action) { this[`on${name}`] = action; }, click() { return this.onclick?.(); },
     setAttribute() {}, after() {}, focus() {}, replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); } });
   const control = name => { if (!controls.has(name)) controls.set(name, element()); return controls.get(name); };
@@ -23,7 +25,8 @@ function load(searches, options = {}) {
   control('#uel-date-end').value = options.dateEnd || '2026-11-05';
   const image = { imageData: 'AA==', mediaType: 'image/png' };
   const ok = body => ({ ok: true, json: async () => body });
-  const context = { AbortSignal, File: class {}, Uint8Array, atob: text => Buffer.from(text, 'base64').toString('binary'),
+  const context = { AbortSignal, Blob, File: class {}, Uint8Array, createImageBitmap: async () => ({ close() {} }), atob: text => Buffer.from(text, 'base64').toString('binary'),
+    URL: { createObjectURL(blob) { exported = blob; return 'blob:test'; }, revokeObjectURL() {} }, setTimeout() {},
     window: { confirm: () => true, addEventListener() {}, prepareServiceOrderImage: async () => image },
     localStorage: { getItem: key => key === 'pmocsys_token' ? 'login-token' : storage.get(key) || null,
       setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
@@ -39,6 +42,12 @@ function load(searches, options = {}) {
       if (url.endsWith('/stop')) return ok({ stopped: true });
       if (url.endsWith('/finish')) { if (options.stopAfterFirst && starts.length === 1) control('#uel-stop').click(); return ok({ finished: true }); }
       if (url.endsWith('/parse')) {
+        if (payload.mode === 'verify-uel-identity') {
+          const fields = options.identityReads?.[index] || searches[index];
+          const [year, month, day] = String(fields.requestDate || '').split('-');
+          return ok({ fields: { requestNumber: fields.requestNumber, requestYear: fields.requestYear, requestDateText: `${day}/${month}/${year}` } });
+        }
+        if (payload.mode === 'verify-uel-type' && options.typeReads) return ok({ fields: options.typeReads[index] });
         if (payload.mode === 'verify-uel-filter') return ok({ fields: { situation: 'DIR. AO SETOR', executionOrgCode: '80',
           executionOrgNumber: '040700', serviceFilter: options.nonemptyServiceFilter || '', requestFilter: '', requestYear: '2026',
           dateStart: '01/11/2026', dateEnd: '05/11/2026', totalResults: searches.length } });
@@ -60,8 +69,39 @@ function load(searches, options = {}) {
     }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/uel-auto-import.js'), 'utf8'), context);
-  return { run: () => control('#uel-batch').click(), open: () => created[1].click(), clear: () => control('#uel-clear').click(), starts, imports, exceptions: storedExceptions, storage, state: control('#uel-state') };
+  return { run: () => control('#uel-batch').click(), open: () => created[1].click(), clear: () => control('#uel-clear').click(), export: () => control('#uel-export').click(), get csvBlob() { return exported; }, starts, imports, exceptions: storedExceptions, storage, state: control('#uel-state') };
 }
+
+test('leituras divergentes de numero ou data nao salvam dados com identificacao errada', async () => {
+  for (const fields of [valid('029708'), valid('029709', { requestDate: '2026-01-11' })]) {
+    const app = load([fields], { identityReads: [valid('029709', { requestDate: '2026-11-01' })] });
+    await app.run();
+    assert.equal(app.imports.length, 0);
+    assert.equal(app.exceptions.length, 0);
+    assert.match(app.state.textContent, /leituras do/);
+    assert.equal(app.storage.has('uel-auto-import-checkpoint'), false);
+  }
+});
+
+test('segunda leitura nao mistura identidade de outra solicitacao com os dados atuais', async () => {
+  const app = load([valid('029709', { serviceCode: '' })], { typeReads: [valid('029708')] });
+  await app.run();
+  assert.equal(app.imports.length, 0);
+  assert.equal(app.exceptions.length, 0);
+  assert.match(app.state.textContent, /leituras do/);
+});
+
+test('CSV identifica UTF-8 para o Excel e textos da tela mantem acentos corretos', async () => {
+  const app = load([], { exceptions: [{ id: 1, requestNumber: '029708', year: '2026', requesterName: 'João', reason: 'Patrimônio não encontrado' }] });
+  await app.open(); app.export();
+  const bytes = new Uint8Array(await app.csvBlob.arrayBuffer());
+  assert.deepEqual([...bytes.slice(0, 3)], [239, 187, 191]);
+  assert.match(await app.csvBlob.text(), /Patrimônio não encontrado/);
+  for (const file of ['ordens-servico-mockup.html', 'uel-auto-import.js']) {
+    const source = fs.readFileSync(path.join(__dirname, '../web', file), 'utf8');
+    assert.doesNotMatch(source, /\u00c3[\u0080-\u00bf\u0192\u2021]|\u00e2[\u20ac\u2020\u2021]/);
+  }
+});
 
 test('busca sem Serviço Sol. importa instalação sem FUEL, exige FUEL na corretiva e só excepciona ar-condicionado', async () => {
   const app = load([

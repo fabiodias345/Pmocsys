@@ -107,8 +107,7 @@
     return body;
   }
   async function parseImage(image, mode = '') {
-    const file = new File([Uint8Array.from(atob(image.imageData), character => character.charCodeAt(0))], 'captura-sistemahu.png', { type: image.mediaType });
-    const prepared = window.prepareServiceOrderImage ? await window.prepareServiceOrderImage(file) : { imageData: `data:${image.mediaType};base64,${image.imageData}`, mediaType: image.mediaType };
+    const prepared = { imageData: `data:${image.mediaType};base64,${image.imageData}`, mediaType: image.mediaType };
     const body = { ...prepared, fileName: 'captura-sistemahu.png', ...(mode ? { mode } : {}) };
     const parse = async payload => {
       const response = await fetch(`${apiUrl}/service-orders/parse`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(payload) });
@@ -117,10 +116,31 @@
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const { response, result } = await parse(body);
       if (response.ok) {
-        const fields = result.fields || {};
-        if (mode !== 'verify-uel-filter' && (!fields.requestNumber || !fields.serviceCode)) {
+        let fields = result.fields || {};
+        if (!mode && (!fields.requestNumber || !fields.serviceCode)) {
           const fallback = await parse({ ...body, mode: 'verify-uel-type' });
-          return { ...fields, ...Object.fromEntries(Object.entries(fallback.result.fields || {}).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '')) };
+          if (!fallback.response.ok) throw new Error(fallback.result.error || 'ai_invalid_result');
+          const retry = fallback.result.fields || {};
+          if (fields.requestNumber && retry.requestNumber && normalizeRequestNumber(fields.requestNumber) !== normalizeRequestNumber(retry.requestNumber)) throw new Error('uel_identity_mismatch');
+          fields = { ...fields, ...Object.fromEntries(Object.entries(retry).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '')) };
+        }
+        if (!mode) {
+          const bytes = Uint8Array.from(atob(image.imageData), character => character.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: image.mediaType }));
+          const canvas = document.createElement('canvas'); canvas.width = 2100; canvas.height = 255;
+          // shortcut: cabeçalho do agente em 1020x690; recalibrar junto com WINDOW_SIZE.
+          canvas.getContext('2d').drawImage(bitmap, 20, 175, 700, 85, 0, 0, canvas.width, canvas.height);
+          bitmap.close();
+          const verified = await parse({ imageData: canvas.toDataURL('image/png'), mediaType: 'image/png', fileName: 'cabecalho-sistemahu.png', mode: 'verify-uel-identity' });
+          if (!verified.response.ok) throw new Error(verified.result.error || 'ai_invalid_result');
+          const header = verified.result.fields || {};
+          const date = String(header.requestDateText || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+          const isoDate = date ? `${date[3]}-${date[2]}-${date[1]}` : '';
+          if (!/^\d{1,8}$/.test(String(header.requestNumber || '')) || !/^\d{4}$/.test(String(header.requestYear || '')) || !isoDate
+            || (fields.requestNumber && normalizeRequestNumber(fields.requestNumber) !== normalizeRequestNumber(header.requestNumber))
+            || (fields.requestYear && String(fields.requestYear) !== String(header.requestYear))
+            || (fields.requestDate && fields.requestDate !== isoDate)) throw new Error('uel_identity_mismatch');
+          fields = { ...fields, requestNumber: String(header.requestNumber), requestYear: String(header.requestYear), requestDate: isoDate };
         }
         return fields;
       }
@@ -150,13 +170,14 @@
     return null;
   }
   function requiredMissing(fields, serviceType) {
-    const required = ['requestNumber', 'requestDate', 'priority', 'requestingOrg', 'executionLocation', 'serviceDescription'];
-    const missing = required.filter(name => !String(fields[name] ?? '').trim());
+    const required = { requestNumber: 'número da solicitação', requestDate: 'data da solicitação', priority: 'prioridade', requestingOrg: 'órgão solicitante', executionLocation: 'local de execução', serviceDescription: 'descrição do serviço' };
+    const missing = Object.entries(required).filter(([name]) => !String(fields[name] ?? '').trim()).map(([, label]) => label);
     if (serviceType === 'corrective' && !String(fields.equipmentIdentifier ?? '').trim()) missing.push('FUEL/QR Code');
     return missing;
   }
   function friendlyError(error) {
     return ({
+      uel_identity_mismatch: 'As leituras do número, ano ou data da solicitação não conferem. Nenhuma O.S. ou exceção foi salva para esta leitura. Confira a solicitação aberta na UEL.',
       uel_service_type_not_supported: 'Código de serviço diferente de 22 ou 223.',
       service_type_unreadable: 'Não foi possível ler o tipo do serviço.',
       service_type_label_unreadable: 'O código não foi confirmado junto com o nome do serviço.',
@@ -172,7 +193,7 @@
   function csvEscape(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
   function exportExceptions() {
     const rows = [['Nº / ano', 'Solicitante', 'Telefone', 'Motivo'], ...exceptions.map(item => [item.requestNumber && item.year ? `${item.requestNumber} / ${item.year}` : item.requestNumber || '', item.requesterName, item.requesterContact, item.reason])];
-    const blob = new Blob([rows.map(row => row.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['\ufeff', rows.map(row => row.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'solicitacoes-uel-para-revisao.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
   async function stopAgent() { try { await agent('/stop'); } catch {} }
@@ -253,16 +274,16 @@
         } else {
           const missing = requiredMissing({ ...fields, requestNumber }, serviceType);
           const dateMatches = dateInRange(fields.requestDate, dateStart, dateEnd);
-          if (!requestNumber) missing.push('requestNumber');
-          if (year !== yearOf(dateStart)) missing.push('requestYear');
-          if (!dateMatches) missing.push('requestDate dentro do período');
-          if (!['low', 'normal', 'high', 'urgent'].includes(fields.priority)) missing.push('priority');
+          if (!requestNumber) missing.push('número da solicitação');
+          if (year !== yearOf(dateStart)) missing.push('ano da solicitação');
+          if (!dateMatches) missing.push('data da solicitação dentro do período');
+          if (!['low', 'normal', 'high', 'urgent'].includes(fields.priority)) missing.push('prioridade');
           if (missing.length) {
             await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: `Dados ausentes, inválidos ou fora do período: ${[...new Set(missing)].join(', ')}` });
             rejected += 1;
           } else {
             try {
-              const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, apiOptions('POST', { ...fields, requestNumber: key, requestYear: year, serviceType, quantity: 1, status: 'planned', dispatchStatus: 'pending' }));
+              const result = await jsonFetch(`${apiUrl}/service-orders/uel-import`, apiOptions('POST', { ...fields, serviceCode, requestNumber: key, requestYear: year, serviceType, quantity: 1, status: 'planned', dispatchStatus: 'pending' }));
               if (result.duplicate) duplicates += 1; else saved += 1;
             } catch (error) {
               const exceptionCodes = ['equipment_identifier_required', 'equipment_not_found', 'uel_equipment_establishment_mismatch', 'uel_target_team_not_unique', 'active_service_price_required', 'uel_request_date_required', 'uel_requesting_org_required', 'service_type_label_unreadable', 'uel_service_type_not_supported'];
@@ -301,7 +322,7 @@
     try {
       if (!window.UelAgentLauncher) throw new Error('Recarregue a página para carregar o iniciador do robô.');
       const health = await window.UelAgentLauncher[launch ? 'start' : 'probe']();
-      status(`Robô conectado â€” versão ${health.version}. Abra o SistemasHU na Consulta de Solicitação de Serviço.`);
+      status(`Robô conectado — versão ${health.version}. Abra o SistemasHU na Consulta de Solicitação de Serviço.`);
       batch.disabled = false;
     } catch (error) {
       status(launch ? error.message : 'Robô indisponível ou desatualizado. Clique em Iniciar robô. No primeiro uso, baixe e execute o instalador.', true);
