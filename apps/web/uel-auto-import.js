@@ -45,7 +45,7 @@
     batch.textContent = checkpoint?.dateStart === dateStartInput.value && checkpoint?.dateEnd === dateEndInput.value && checkpoint?.lastKey ? 'Retomar período' : 'Processar período';
   }
   function identityKey(fields, fallbackYear) {
-    const match = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
+    const match = String(fields?.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
     if (!match) return '';
     return `${match[1]}/${match[2] || fields.requestYear || yearOf(fields.requestDate) || fallbackYear}`;
   }
@@ -73,7 +73,7 @@
       const action = document.createElement('td');
       const statusText = { pending: 'Pendente', cancelled: 'Cancelada', sent: 'E-mail enviado', failed: 'Falha no e-mail', no_recipient: 'Sem e-mail do solicitante', sending: 'Enviando e-mail', not_sent: 'Não enviado' }[item.emailStatus] || item.status || 'Pendente';
       action.className = 'uel-status'; action.append(document.createTextNode(`${item.status === 'cancelled' ? 'Cancelada · ' : ''}${statusText}`));
-      if (item.status !== 'cancelled') {
+      if (item.status !== 'cancelled' && item.requestNumber && item.year) {
         const mark = document.createElement('button'); mark.type = 'button'; mark.textContent = 'Marcar cancelada e enviar aviso'; mark.disabled = running;
         mark.addEventListener('click', async () => {
           mark.disabled = true;
@@ -151,12 +151,14 @@
     throw new Error('ai_invalid_result');
   }
   async function readDetail(image) {
-    try {
-      return await parseImage(image);
-    } catch (error) {
-      if (error.message !== 'uel_identity_mismatch' || stopRequested) throw error;
-      return parseImage(image);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await parseImage(image);
+      } catch (error) {
+        if (error.message !== 'uel_identity_mismatch' || stopRequested) throw error;
+      }
     }
+    return null;
   }
   function displayDate(value) { const [year, month, day] = value.split('-'); return `${day}/${month}/${year}`; }
   function verifyFilters(fields, start, end) {
@@ -257,8 +259,9 @@
       }
       while (processed < total) {
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
-        const fields = await readDetail(detail);
+        const detailFields = await readDetail(detail);
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
+        const fields = detailFields || {};
         const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
         const requestNumber = identity?.[1] || '';
         const year = identity?.[2] || fields.requestYear || yearOf(fields.requestDate) || yearOf(dateStart);
@@ -271,7 +274,10 @@
         const relevance = !serviceCode && !serviceLabel ? 'uncertain' : (serviceType || ['22', '223'].includes(serviceCode) || labelIndicatesAirConditioning) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
         const duplicate = normalizedKey && seen.has(normalizedKey);
         if (normalizedKey) seen.add(normalizedKey);
-        if (duplicate) duplicates += 1;
+        if (!detailFields) {
+          await rememberException({ reason: `Identidade não confirmada após duas leituras. Confira a posição ${processed + 1} de ${total} na consulta UEL de ${displayDate(dateStart)} a ${displayDate(dateEnd)}.` });
+          rejected += 1;
+        } else if (duplicate) duplicates += 1;
         else if (relevance === 'no') ignored += 1;
         else if (relevance === 'uncertain') {
           await rememberException({ requestNumber, year, serviceCode, serviceTypeName: fields.serviceTypeName, requesterName: fields.requesterName, requesterContact: fields.requesterContact, requesterEmail: fields.requesterEmail, executionLocation: fields.executionLocation, serviceDescription: fields.serviceDescription, reason: 'A IA não conseguiu confirmar se a solicitação é de ar-condicionado.' });
@@ -302,7 +308,7 @@
           }
         }
         processed += 1;
-        saveCheckpoint({ dateStart, dateEnd, total, processed, lastKey: key, saved, duplicates, rejected, ignored });
+        if (detailFields) saveCheckpoint({ dateStart, dateEnd, total, processed, lastKey: key, saved, duplicates, rejected, ignored });
         status(`Revisadas ${processed} de ${total}; salvas: ${saved}; duplicadas: ${duplicates}; fora do escopo: ${ignored}; exceções: ${rejected}.`);
         if (processed < total) {
           if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
