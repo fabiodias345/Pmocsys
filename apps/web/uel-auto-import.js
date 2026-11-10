@@ -150,6 +150,14 @@
     }
     throw new Error('ai_invalid_result');
   }
+  async function readDetail(image) {
+    try {
+      return await parseImage(image);
+    } catch (error) {
+      if (error.message !== 'uel_identity_mismatch' || stopRequested) throw error;
+      return parseImage(image);
+    }
+  }
   function displayDate(value) { const [year, month, day] = value.split('-'); return `${day}/${month}/${year}`; }
   function verifyFilters(fields, start, end) {
     return normalize(fields.situation) === 'DIRAOSETOR'
@@ -237,7 +245,7 @@
           if (index % 10 === 0) status(`Localizando o ponto de retomada: ${index + 1} de ${processed}...`);
           previous = await agent('/next');
         }
-        if (identityKey(await parseImage(previous), yearOf(dateStart)) === checkpoint.lastKey) {
+        if (identityKey(await readDetail(previous), yearOf(dateStart)) === checkpoint.lastKey) {
           detail = processed < total ? await agent('/next') : previous;
           status(`Retomando após a solicitação ${checkpoint.lastKey}; ${processed} de ${total} já revisadas.`);
         } else {
@@ -249,7 +257,7 @@
       }
       while (processed < total) {
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
-        const fields = await parseImage(detail);
+        const fields = await readDetail(detail);
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
         const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
         const requestNumber = identity?.[1] || '';

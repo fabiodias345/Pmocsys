@@ -15,6 +15,7 @@ function load(searches, options = {}) {
   const starts = []; const imports = []; const storedExceptions = [...(options.exceptions || [])];
   const storage = options.storage || new Map();
   let index = 0; let nextCalls = 0;
+  let identityReads = 0;
   let exported;
   const element = () => ({ dataset: {}, children: [], hidden: false, disabled: false, value: '', textContent: '',
     getContext() { return { drawImage() {} }; }, toDataURL() { return 'data:image/png;base64,AA=='; },
@@ -43,7 +44,8 @@ function load(searches, options = {}) {
       if (url.endsWith('/finish')) { if (options.stopAfterFirst && starts.length === 1) control('#uel-stop').click(); return ok({ finished: true }); }
       if (url.endsWith('/parse')) {
         if (payload.mode === 'verify-uel-identity') {
-          const fields = options.identityReads?.[index] || searches[index];
+          const fields = options.firstIdentityRead && identityReads++ === 0
+            ? options.firstIdentityRead : options.identityReads?.[index] || searches[index];
           const [year, month, day] = String(fields.requestDate || '').split('-');
           return ok({ fields: { requestNumber: fields.requestNumber, requestYear: fields.requestYear, requestDateText: `${day}/${month}/${year}` } });
         }
@@ -89,6 +91,17 @@ test('segunda leitura nao mistura identidade de outra solicitacao com os dados a
   assert.equal(app.imports.length, 0);
   assert.equal(app.exceptions.length, 0);
   assert.match(app.state.textContent, /leituras do/);
+});
+
+test('repete uma leitura divergente e ignora o Tipo 148 sem relação com ar-condicionado', async () => {
+  const app = load([
+    valid('030519', { serviceCode: '148', serviceTypeName: 'OUTROS SERVIÇOS', airConditioningStatus: 'no' }),
+    valid('030520'),
+  ], { firstIdentityRead: valid('030518') });
+  await app.run();
+  assert.deepEqual(app.imports.map(item => item.requestNumber), ['030520/2026']);
+  assert.equal(app.exceptions.length, 0);
+  assert.match(app.state.textContent, /fora do escopo: 1/);
 });
 
 test('CSV identifica UTF-8 para o Excel e textos da tela mantem acentos corretos', async () => {
