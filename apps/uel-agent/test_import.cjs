@@ -75,16 +75,24 @@ function load(searches, options = {}) {
 }
 
 test('leituras divergentes de numero ou data nao salvam dados com identificacao errada', async () => {
-  for (const fields of [valid('029708'), valid('029709', { requestDate: '2026-01-11' })]) {
+  for (const [fields, field] of [[valid('029708', { requestDate: '2026-11-01' }), 'número'], [valid('029709', { requestDate: '2026-01-11' }), 'data']]) {
     const app = load([fields], { identityReads: [valid('029709', { requestDate: '2026-11-01' })] });
     await app.run();
     assert.equal(app.imports.length, 0);
     assert.equal(app.exceptions.length, 1);
-    assert.match(app.exceptions[0].reason, /Identidade não confirmada/);
+    assert.match(app.exceptions[0].reason, new RegExp(`Campos diferentes entre a ficha e o cabeçalho: ${field}\\.`));
     assert.equal(app.exceptions[0].requestNumber, undefined);
     assert.equal(app.exceptions[0].requesterEmail, undefined);
     assert.equal(app.storage.has('uel-auto-import-checkpoint'), false);
   }
+});
+
+test('exceção distingue campo ausente no cabeçalho de campo divergente', async () => {
+  const app = load([valid('029709')], { identityReads: [valid('029709', { requestYear: null, requestDate: '2026-11-03' })] });
+  await app.run();
+  assert.equal(app.imports.length, 0);
+  assert.match(app.exceptions[0].reason, /ausentes ou inválidos no recorte do cabeçalho: ano\./);
+  assert.match(app.exceptions[0].reason, /diferentes entre a ficha e o cabeçalho: data\./);
 });
 
 test('segunda leitura nao mistura identidade de outra solicitacao com os dados atuais', async () => {
@@ -93,12 +101,13 @@ test('segunda leitura nao mistura identidade de outra solicitacao com os dados a
   assert.equal(app.imports.length, 0);
   assert.equal(app.exceptions.length, 1);
   assert.equal(app.exceptions[0].requestNumber, undefined);
+  assert.match(app.exceptions[0].reason, /Número diferente na leitura complementar/);
   assert.match(app.state.textContent, /Período concluído/);
 });
 
 test('divergência persistente na terceira ficha vira exceção sem dados e o lote continua', async () => {
   const unrelated = number => valid(number, { serviceCode: '148', serviceTypeName: 'OUTROS SERVIÇOS', airConditioningStatus: 'no' });
-  const app = load([unrelated('030517'), unrelated('030518'), unrelated('030519'), valid('030520')], {
+  const app = load([unrelated('030517'), unrelated('030518'), { ...unrelated('030519'), airConditioningStatus: 'uncertain' }, valid('030520')], {
     identityReads: [null, null, valid('030518')],
   });
   await app.run();
@@ -108,6 +117,20 @@ test('divergência persistente na terceira ficha vira exceção sem dados e o lo
   assert.deepEqual(Object.keys(submitted), ['reason']);
   assert.match(submitted.reason, /posição 3 de 4.*01\/11\/2026 a 05\/11\/2026/);
   assert.match(app.state.textContent, /Período concluído.*fora do escopo: 2; exceções: 1/);
+});
+
+test('ignora três fichas claramente fora do escopo mesmo com divergência de identidade', async () => {
+  const unrelated = ['CONSERTO DE ARMÁRIO', 'ALARME DA BOMBA DE INFUSÃO', 'SUPORTE PARA EQUIPAMENTO DE ORTOPEDIA']
+    .map((serviceDescription, index) => valid(`03051${index}`, {
+      serviceCode: '148', serviceTypeName: 'OUTROS SERVIÇOS', airConditioningStatus: 'no', serviceDescription,
+    }));
+  const app = load([...unrelated, valid('030520')], {
+    identityReads: unrelated.map(() => valid('030599')),
+  });
+  await app.run();
+  assert.deepEqual(app.imports.map(item => item.requestNumber), ['030520/2026']);
+  assert.equal(app.exceptions.length, 0);
+  assert.match(app.state.textContent, /Período concluído.*fora do escopo: 3; exceções: 0/);
 });
 
 test('repete uma leitura divergente e ignora o Tipo 148 sem relação com ar-condicionado', async () => {

@@ -121,7 +121,9 @@
           const fallback = await parse({ ...body, mode: 'verify-uel-type' });
           if (!fallback.response.ok) throw new Error(fallback.result.error || 'ai_invalid_result');
           const retry = fallback.result.fields || {};
-          if (fields.requestNumber && retry.requestNumber && normalizeRequestNumber(fields.requestNumber) !== normalizeRequestNumber(retry.requestNumber)) throw new Error('uel_identity_mismatch');
+          if (fields.requestNumber && retry.requestNumber && normalizeRequestNumber(fields.requestNumber) !== normalizeRequestNumber(retry.requestNumber)) {
+            throw new Error('uel_identity_mismatch', { cause: { issue: 'Número diferente na leitura complementar da ficha.' } });
+          }
           fields = { ...fields, ...Object.fromEntries(Object.entries(retry).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '')) };
         }
         if (!mode) {
@@ -136,10 +138,23 @@
           const header = verified.result.fields || {};
           const date = String(header.requestDateText || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
           const isoDate = date ? `${date[3]}-${date[2]}-${date[1]}` : '';
-          if (!/^\d{1,8}$/.test(String(header.requestNumber || '')) || !/^\d{4}$/.test(String(header.requestYear || '')) || !isoDate
-            || (fields.requestNumber && normalizeRequestNumber(fields.requestNumber) !== normalizeRequestNumber(header.requestNumber))
-            || (fields.requestYear && String(fields.requestYear) !== String(header.requestYear))
-            || (fields.requestDate && fields.requestDate !== isoDate)) throw new Error('uel_identity_mismatch');
+          const unreadable = [];
+          const different = [];
+          if (!/^\d{1,8}$/.test(String(header.requestNumber || ''))) unreadable.push('número');
+          else if (fields.requestNumber && normalizeRequestNumber(fields.requestNumber) !== normalizeRequestNumber(header.requestNumber)) different.push('número');
+          if (!/^\d{4}$/.test(String(header.requestYear || ''))) unreadable.push('ano');
+          else if (fields.requestYear && String(fields.requestYear) !== String(header.requestYear)) different.push('ano');
+          if (!isoDate) unreadable.push('data');
+          else if (fields.requestDate && fields.requestDate !== isoDate) different.push('data');
+          if (unreadable.length || different.length) {
+            const issue = [
+              unreadable.length && `Campos ausentes ou inválidos no recorte do cabeçalho: ${unreadable.join(', ')}.`,
+              different.length && `Campos diferentes entre a ficha e o cabeçalho: ${different.join(', ')}.`
+            ].filter(Boolean).join(' ');
+            const { serviceCode, relevance } = classifyService(fields);
+            const outsideType = relevance === 'no' && normalize(fields.serviceTypeName) && String(fields.serviceDescription ?? '').trim() ? serviceCode : '';
+            throw new Error('uel_identity_mismatch', { cause: { issue, outsideType } });
+          }
           fields = { ...fields, requestNumber: String(header.requestNumber), requestYear: String(header.requestYear), requestDate: isoDate };
         }
         return fields;
@@ -151,14 +166,18 @@
     throw new Error('ai_invalid_result');
   }
   async function readDetail(image) {
+    const failures = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        return await parseImage(image);
+        return { fields: await parseImage(image) };
       } catch (error) {
         if (error.message !== 'uel_identity_mismatch' || stopRequested) throw error;
+        failures.push(error.cause);
       }
     }
-    return null;
+    const [first, second] = failures;
+    const outsideScope = Boolean(first.outsideType && first.outsideType === second.outsideType);
+    return { outsideScope, issue: [...new Set(failures.map(failure => failure.issue))].join(' ') };
   }
   function displayDate(value) { const [year, month, day] = value.split('-'); return `${day}/${month}/${year}`; }
   function verifyFilters(fields, start, end) {
@@ -178,6 +197,14 @@
     if (code === '22' && name.startsWith('INSTALACAODECONDICIONADORESDEAR')) return 'movement';
     if (code === '223' && name.startsWith('CONSERTODECONDICIONADORDEAR')) return 'corrective';
     return null;
+  }
+  function classifyService(fields) {
+    const serviceLabel = normalize(fields.serviceTypeName);
+    const serviceCode = String(fields.serviceCode ?? '').trim().match(/^(\d+)\b/)?.[1] || serviceLabel.match(/^(\d+)/)?.[1] || '';
+    const serviceType = knownUelType(serviceCode, fields.serviceTypeName);
+    const labelIndicatesAirConditioning = /INSTALACAODECONDICIONADORESDEAR|CONDICIONADORDEAR|EQUIPAMENTODEREFRIGERACAO/.test(serviceLabel);
+    const relevance = !serviceCode && !serviceLabel ? 'uncertain' : (serviceType || ['22', '223'].includes(serviceCode) || labelIndicatesAirConditioning) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
+    return { serviceCode, serviceType, relevance };
   }
   function requiredMissing(fields, serviceType) {
     const required = { requestNumber: 'número da solicitação', requestDate: 'data da solicitação', priority: 'prioridade', requestingOrg: 'órgão solicitante', executionLocation: 'local de execução', serviceDescription: 'descrição do serviço' };
@@ -247,7 +274,7 @@
           if (index % 10 === 0) status(`Localizando o ponto de retomada: ${index + 1} de ${processed}...`);
           previous = await agent('/next');
         }
-        if (identityKey(await readDetail(previous), yearOf(dateStart)) === checkpoint.lastKey) {
+        if (identityKey((await readDetail(previous)).fields, yearOf(dateStart)) === checkpoint.lastKey) {
           detail = processed < total ? await agent('/next') : previous;
           status(`Retomando após a solicitação ${checkpoint.lastKey}; ${processed} de ${total} já revisadas.`);
         } else {
@@ -259,7 +286,7 @@
       }
       while (processed < total) {
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
-        const detailFields = await readDetail(detail);
+        const { fields: detailFields, issue, outsideScope } = await readDetail(detail);
         if (stopRequested) return pause(`Interrompido. Revisadas ${processed} solicitações.`, true);
         const fields = detailFields || {};
         const identity = String(fields.requestNumber ?? '').trim().match(/^(\d{1,8})(?:\s*\/\s*(\d{4}))?$/);
@@ -267,15 +294,12 @@
         const year = identity?.[2] || fields.requestYear || yearOf(fields.requestDate) || yearOf(dateStart);
         const key = requestNumber ? `${requestNumber}/${year}` : '';
         const normalizedKey = requestNumber ? `${normalizeRequestNumber(requestNumber)}/${year}` : '';
-        const serviceLabel = normalize(fields.serviceTypeName);
-        const serviceCode = String(fields.serviceCode ?? '').trim().match(/^(\d+)\b/)?.[1] || serviceLabel.match(/^(\d+)/)?.[1] || '';
-        const serviceType = knownUelType(serviceCode, fields.serviceTypeName);
-        const labelIndicatesAirConditioning = /INSTALACAODECONDICIONADORESDEAR|CONDICIONADORDEAR|EQUIPAMENTODEREFRIGERACAO/.test(serviceLabel);
-        const relevance = !serviceCode && !serviceLabel ? 'uncertain' : (serviceType || ['22', '223'].includes(serviceCode) || labelIndicatesAirConditioning) ? 'yes' : ['yes', 'no'].includes(fields.airConditioningStatus) ? fields.airConditioningStatus : 'uncertain';
+        const { serviceCode, serviceType, relevance } = classifyService(fields);
         const duplicate = normalizedKey && seen.has(normalizedKey);
         if (normalizedKey) seen.add(normalizedKey);
-        if (!detailFields) {
-          await rememberException({ reason: `Identidade não confirmada após duas leituras. Confira a posição ${processed + 1} de ${total} na consulta UEL de ${displayDate(dateStart)} a ${displayDate(dateEnd)}.` });
+        if (outsideScope) ignored += 1;
+        else if (!detailFields) {
+          await rememberException({ reason: `Identidade não confirmada após duas leituras. ${issue} Confira a posição ${processed + 1} de ${total} na consulta UEL de ${displayDate(dateStart)} a ${displayDate(dateEnd)}.` });
           rejected += 1;
         } else if (duplicate) duplicates += 1;
         else if (relevance === 'no') ignored += 1;
