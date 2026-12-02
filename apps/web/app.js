@@ -56,6 +56,28 @@ function showError(text) {
   panel.classList.add('shake');
 }
 
+const loginVideo = document.querySelector('#login-background-video');
+const skipLoginVideo = document.querySelector('#skip-login-video');
+const allowLoginMotion = window.matchMedia('(width > 700px) and (prefers-reduced-motion: no-preference)');
+if (loginVideo && skipLoginVideo && allowLoginMotion.matches) {
+  const showLoginPoster = () => {
+    if (document.activeElement === skipLoginVideo) form.elements.email.focus();
+    loginVideo.pause();
+    loginVideo.hidden = true;
+    skipLoginVideo.hidden = true;
+  };
+  allowLoginMotion.addEventListener('change', showLoginPoster, { once: true });
+  skipLoginVideo.addEventListener('click', showLoginPoster);
+  loginVideo.addEventListener('playing', () => {
+    loginVideo.hidden = false;
+    skipLoginVideo.hidden = false;
+  }, { once: true });
+  loginVideo.addEventListener('ended', showLoginPoster, { once: true });
+  loginVideo.addEventListener('error', showLoginPoster, { once: true });
+  loginVideo.src = loginVideo.dataset.src;
+  loginVideo.play().catch(showLoginPoster);
+}
+
 const snowCanvas = document.querySelector('#login-snow');
 if (snowCanvas) {
   const canvasContext = snowCanvas.getContext('2d');
