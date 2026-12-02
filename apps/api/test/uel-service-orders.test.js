@@ -50,6 +50,9 @@ test('leitura de detalhe exige codigo Tipo separado e identifica relevancia de a
   assert.match(prompt('verify-uel-type'), /serviceCode and serviceTypeName only from Tipo/);
   assert.match(prompt('verify-uel-type'), /airConditioningStatus/);
   assert.match(prompt(), /airConditioningStatus must be yes only/);
+  for (const mode of [undefined, 'verify-uel-type']) {
+    assert.match(prompt(mode), /no if the work is only on.*freezer.*geladeira.*Indrel.*bebedouro/i);
+  }
   assert.match(prompt(), /Codes 22 .* and 223/);
   assert.match(prompt('verify-uel-type'), /requestNumber.*requestDate.*requestYear/);
 });

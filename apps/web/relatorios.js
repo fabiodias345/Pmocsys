@@ -28,7 +28,8 @@ const serviceTypeFilter = document.querySelector('select[name="serviceType"]');
 if (serviceTypeFilter && !serviceTypeFilter.querySelector('option[value="air_curtain"]')) serviceTypeFilter.append(new Option('Cortina de ar', 'air_curtain'));
 let reportType = new URLSearchParams(location.search).get('reportType') || 'monthly'; let currentData = null; let loadedReportQuery = '';
 const esc = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
-async function request(path) { const response = await fetch(`${reportApi}${path}`, { headers: { authorization: `Bearer ${reportToken || ''}` } }); const data = await response.json().catch(() => ({})); if (!response.ok) throw Error(data.error || 'Não foi possível consultar o relatório.'); return data; }
+function reportFetch(path) { return fetch(`${reportApi}${path}`, { headers: { authorization: `Bearer ${reportToken || ''}` } }); }
+async function request(path) { const response = await reportFetch(path); const data = await response.json().catch(() => ({})); if (!response.ok) throw Error(data.error || 'Não foi possível consultar o relatório.'); return data; }
 function query() { const params = new URLSearchParams(new FormData(document.querySelector('#filters'))); const equipmentId = new URLSearchParams(location.search).get('equipmentId'); if (equipmentId) params.set('equipmentId', equipmentId); params.set('reportType', reportType); return params; }
 function evidence(row) { const items = [['checklist', row.has_checklist], ['foto', row.has_photos], ['assinatura', row.has_signature], ['GPS', row.has_gps]]; const result = items.map(([name, present]) => present ? `OK ${name}` : `-- ${name}`); if (row.temperature_summary) result.push(row.temperature_summary); return result.join(' | '); }
 function detailValue(value) { return value === null || value === undefined || value === '' ? '-' : esc(value); }
@@ -85,7 +86,31 @@ function setType(type) { reportType = type; document.querySelectorAll('.report-c
 function applyUrlFilters() { const params = new URLSearchParams(location.search); ['from', 'to', 'qrCode', 'fuel', 'sector', 'location', 'status', 'serviceType'].forEach((name) => { const value = params.get(name); if (value && document.querySelector(`[name="${name}"]`)) document.querySelector(`[name="${name}"]`).value = value; }); }
 document.querySelector('#report-cards').innerHTML = Object.entries(reportNames).map(([type, value]) => `<button class="report-card ${type === reportType ? 'active' : ''}" data-type="${type}">${value[0]}<small>${value[1]}</small></button>`).join('');
 document.querySelector('#report-cards').addEventListener('click', (event) => { const button = event.target.closest('[data-type]'); if (button) setType(button.dataset.type); }); document.querySelector('#rows').addEventListener('click', (event) => { const button = event.target.closest('[data-audit-index]'); if (button) loadAudit(Number(button.dataset.auditIndex), button); });
-const now = new Date(); document.querySelector('[name=from]').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10); document.querySelector('[name=to]').value = now.toISOString().slice(0, 10); applyUrlFilters(); document.querySelector('#filters').onsubmit = (event) => { event.preventDefault(); load(); }; document.querySelector('#print').onclick = () => window.print(); document.querySelector('#pdf').onclick = () => { window.location.href = `${reportApi}/reports/${reportType}/pdf?${query()}`; };
+const now = new Date(); document.querySelector('[name=from]').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10); document.querySelector('[name=to]').value = now.toISOString().slice(0, 10); applyUrlFilters(); document.querySelector('#filters').onsubmit = (event) => { event.preventDefault(); load(); }; document.querySelector('#print').onclick = () => window.print();
+document.querySelector('#pdf').onclick = async ({ currentTarget: button }) => {
+  button.disabled = true;
+  const type = reportType;
+  try {
+    const params = query();
+    const response = await reportFetch(`/reports/${type}/pdf?${params}`);
+    if (response.status === 401) {
+      alert('Sessão inválida ou expirada. Entre novamente para gerar o PDF.');
+      return;
+    }
+    if (!response.ok) throw Error('Não foi possível gerar o PDF.');
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    const from = params.get('from');
+    link.href = url;
+    link.download = `PMOCSYS_relatorio_${type}${from ? `_${from}` : ''}.pdf`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    alert('Não foi possível gerar o PDF.');
+  } finally {
+    button.disabled = false;
+  }
+};
 document.querySelector('#csv').onclick = () => { if (!currentData) return; const head = ['Data', 'Serviço', 'FUEL', 'QR Code', 'Local', 'Equipe', 'Status', 'Evidências']; const lines = [head, ...currentData.rows.filter((row) => reportType !== 'monthly' || !(currentData.pendingRows || []).some((item) => item.source_type === row.source_type && String(item.source_id) === String(row.source_id))).map((row) => [new Date(row.performed_at).toLocaleDateString('pt-BR'), labels[row.service_type] || row.service_type, row.fuel, row.qr_code, row.location || row.unit_name, row.resolved_team_name || row.team_name, statusLabel(row.status), evidence(row)])].map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(';')); const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })); link.download = `PMOCSYS_relatorio_${reportType}.csv`; link.click(); };
 function renderSignature(details) { const raw = details?.signature; const responsible = details?.responsible || {}; if (!raw || typeof raw !== 'string') return ''; const src = raw.startsWith('data:') ? raw : `data:image/png;base64,${raw}`; return `<h3>Assinatura do encarregado</h3><div class="audit-signature"><img style="max-width:360px;max-height:160px" src="${esc(src)}" alt="Assinatura do encarregado"><div class="audit-signature-meta" style="display:grid;gap:4px;margin-top:8px;color:#19382d;font-size:13px"><strong style="color:#145f4b;font-size:14px">Encarregado responsável</strong><span><b style="color:#60766b">Nome:</b> ${detailValue(responsible.name)}</span><span><b style="color:#60766b">Chapa:</b> ${detailValue(responsible.badge)}</span></div></div>`; }
 function compactChecklistTable() { const table = document.querySelector('.audit-answers'); if (!table || table.dataset.compact === 'true') return; table.dataset.compact = 'true'; table.querySelectorAll('tr').forEach((row) => { const cells = row.children; if (cells.length < 3) return; if (row.parentElement.tagName !== 'THEAD' && cells[2].textContent.trim() && cells[2].textContent.trim() !== '-') cells[1].textContent = `${cells[1].textContent.trim()} · ${cells[2].textContent.trim()}`; cells[2].remove(); }); }

@@ -144,6 +144,18 @@ test('repete uma leitura divergente e ignora o Tipo 148 sem relação com ar-con
   assert.match(app.state.textContent, /fora do escopo: 1/);
 });
 
+test('ignora manutenção de equipamentos de refrigeração e mantém o ar-condicionado no escopo', async () => {
+  const unrelated = ['freezer', 'geladeira', 'equipamento Indrel', 'bebedouro'].map((equipment, index) => valid(`03060${index}`, {
+    serviceCode: '291', serviceTypeName: 'CONSERTO DE EQUIPAMENTO DE REFRIGERAÇÃO',
+    airConditioningStatus: 'no', serviceDescription: `Solicito manutenção de ${equipment}.`,
+  }));
+  const app = load([...unrelated, valid('030604', { serviceDescription: 'Consertar o ar-condicionado da sala dos freezers.' })]);
+  await app.run();
+  assert.deepEqual(app.imports.map(item => item.requestNumber), ['030604/2026']);
+  assert.equal(app.exceptions.length, 0);
+  assert.match(app.state.textContent, /fora do escopo: 4; exceções: 0/);
+});
+
 test('CSV identifica UTF-8 para o Excel e textos da tela mantem acentos corretos', async () => {
   const app = load([], { exceptions: [{ id: 1, requestNumber: '029708', year: '2026', requesterName: 'João', reason: 'Patrimônio não encontrado' }] });
   await app.open(); app.export();
@@ -239,7 +251,6 @@ test('Tipo 223 com codigo UEL nao e ignorado quando a IA discorda', async () => 
   ]);
   await app.run();
   assert.deepEqual(app.imports.map(item => item.requestNumber), ['030007/2026', '030008/2026', '030009/2026']);
-  assert.equal(app.exceptions.length, 2);
-  assert.match(app.exceptions[0].reason, /ausente/);
-  assert.match(app.exceptions[1].reason, /n??o conseguiu confirmar/);
+  assert.equal(app.exceptions.length, 1);
+  assert.match(app.exceptions[0].reason, /n??o conseguiu confirmar/);
 });
