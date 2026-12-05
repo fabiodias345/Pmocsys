@@ -1,27 +1,33 @@
-# ADR 0003: Integrações futuras isoladas
+# ADR 0003: Integrações externas isoladas
 
-- Status: aceito
+- Status: parcialmente substituído
 - Data: 2026-09-01
+
+## Contexto
+
+Integrações com provedores externos podem introduzir credenciais, indisponibilidade,
+custos e mudanças fora do controle do sistema.
 
 ## Decisão
 
-IA, dados climáticos e Meta/WhatsApp ficam reservados como módulos e contratos futuros.
-Nenhuma credencial, chamada externa ou automação dessas áreas entra na Fase 0.
+Integrações externas devem ficar atrás de módulos e contratos explícitos, com configuração
+por ambiente. A indisponibilidade de um provedor não deve substituir as regras
+determinísticas do domínio.
 
-A leitura de imagens de solicitações é a capacidade de IA já implementada, sujeita à
-configuração do provedor e à homologação. Novas aplicações de IA serão avaliadas após a
-coleta de dados reais de campo suficientes. Entre as possibilidades estão apoio à triagem
-de solicitações, identificação de reincidências no histórico dos equipamentos e resumo de
-pendências de auditoria. Essas funções devem produzir sugestões para revisão humana; não
-aprovam evidências, não liberam faturamento e não decidem substituições de equipamentos.
-
-## Motivo
-
-Evitar dependências prematuras e manter a fundação determinística, testável e segura.
+Recursos de IA devem produzir sugestões para revisão humana. Não aprovam evidências, não
+liberam faturamento e não decidem substituições de equipamentos.
 
 ## Consequências
 
-Quando priorizadas, as integrações deverão ter configuração por ambiente, limites, logs
-redigidos, testes de contrato e estratégia de indisponibilidade. As aplicações de IA
-deverão usar dados operacionais validados, registrar sugestões e decisões humanas e manter
-as regras determinísticas como referência para decisões operacionais.
+Integrações devem prever limites, tratamento de falhas e proteção de credenciais. Chamadas
+externas e dados sensíveis devem ser tratados de forma controlada. Testes de contrato devem
+cobrir o comportamento esperado quando o provedor falha.
+
+## Estado atual
+
+A restrição original de manter IA e clima apenas no futuro foi superada: há leitura
+assistida de solicitações e integração de clima no sistema. E-mail institucional e push
+também dependem de provedores externos. O princípio de isolamento e revisão humana para IA
+continua válido; ver [estado atual](../estado-atual.md) e [PRD](../../prd.md) para limites
+e pendências. Mudanças de provedor ou de política devem gerar novo ADR quando alterarem a
+arquitetura.

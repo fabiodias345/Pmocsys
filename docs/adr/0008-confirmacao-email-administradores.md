@@ -1,26 +1,30 @@
-# ADR 0008: Confirma??o de e-mail dos administradores
+# ADR 0008: Confirmação de e-mail dos administradores
 
 - Status: aceito
 - Data: 2026-09-06
 
 ## Contexto
 
-O acesso administrativo deve ser associado a um endere?o institucional da UEL e n?o
-pode ser liberado apenas porque algu?m informou um e-mail no formul?rio.
+O cadastro administrativo deve ser associado a um endereço institucional da UEL e não
+pode liberar acesso somente com base no endereço informado no formulário.
 
-## Decis?o
+## Decisão
 
-O cadastro aceita somente e-mails com dom?nio exato `@uel.br`. A conta nasce inativa,
-recebe um token aleat?rio armazenado apenas em hash e v?lido por 24 horas. O endpoint
-`GET /auth/verify-email?token=...` consome o token uma ?nica vez, marca
-`email_verified_at` e ativa a conta. O login retorna `email_not_verified` enquanto a
-confirma??o n?o ocorrer.
+O cadastro administrativo aceita apenas endereços com domínio exato `@uel.br`. A conta
+permanece inativa até a confirmação. O sistema emite um token de uso único, armazena seu
+hash e aplica validade de 24 horas. A confirmação marca `email_verified_at` e ativa a
+conta; o login bloqueia contas sem e-mail verificado.
 
-O envio utiliza Gmail API com OAuth 2.0. Somente um Admin pode conectar a conta
-institucional; o token de renovação é armazenado criptografado e pode ser renovado.
+O envio usa Gmail API com OAuth 2.0. Um administrador conecta a conta institucional e o
+token de renovação é armazenado criptografado.
 
-## Consequ?ncias
+## Consequências
 
-As migrações `database/migrations/019_confirmacao_email.sql` e
-`database/migrations/034_gmail_oauth.sql` são obrigatórias. O reenvio da confirmação
-está disponível para contas administrativas inativas.
+O fluxo depende das migrações `019_confirmacao_email.sql` e `034_gmail_oauth.sql`, da
+configuração OAuth e do reenvio para contas ainda inativas. Falhas de envio não devem
+equivaler à confirmação do endereço.
+
+## Estado atual
+
+O fluxo está implementado; sua disponibilidade de envio depende da configuração Gmail.
+Consulte [configuração do Gmail](../gmail-oauth.md) e [estado atual](../estado-atual.md).

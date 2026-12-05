@@ -1,78 +1,36 @@
-# ADR 0007: Agenda operacional (gerador di&aacute;rio de limpeza)
-
-> Atualização em 19/09/2026: a API amplia `service_orders` para
-> corretiva, duto, exaustão, cortina de ar, pressão, qualidade do ar e movimentação.
-> A distribuição oficial das Equipes 01–04 está em
-> [Regras da Agenda Operacional](../regras-agenda-operacional.md). A exclusividade
-> corretiva abaixo é histórica. Preventivas seguem em `agenda_services`.
-> Preços não constituem faturamento completo; ver [PRD](../../prd.md).
+# ADR 0007: Separação do planejamento preventivo e das ordens de serviço
 
 - Status: aceito
-
-## Atualização operacional consolidada
-
-Consulte a referência canônica para as prioridades atuais das quatro equipes.
-
-A limpeza anual da condensadora é um serviço preventivo independente, em visita
-separada da higienização da evaporadora. Chuva bloqueia somente essa visita externa.
-Dutos, movimentação, exaustão, cortina de ar, pressão e QAI seguem como O.S. e não entram no
-planejador automático desta fase.
 - Data: 2026-09-03
+- Atualizado: 2026-12-05 (referências e escopo documental)
+- Substitui parcialmente: [ADR 0006](0006-planejamento-operacional.md)
 
 ## Contexto
 
-A opera&ccedil;&atilde;o preventiva precisa de um roteiro di&aacute;rio sem duplicar servi&ccedil;os. Esta ADR implementa o motor de agenda e mant&eacute;m o APK (QR Code, fotos, checklist e assinatura) para fase futura.
+O planejamento preventivo recorrente e as ordens de serviço operacionais têm ciclos de
+vida e regras diferentes. A agenda precisa gerar tarefas sem perder o histórico de execução
+ou misturar solicitações especializadas com a programação preventiva.
 
-## Servi&ccedil;os e periodicidade
+## Decisão
 
-| Servi&ccedil;o | Escopo | Periodicidade |
-|---|---|---|
-| Limpeza de filtro | Todas as m&aacute;quinas | 30 dias |
-| Higieniza&ccedil;&atilde;o | Criticidade ALTA | 90 dias |
-| Higieniza&ccedil;&atilde;o | Criticidade MEDIA | 180 dias |
-| Higieniza&ccedil;&atilde;o | Criticidade BAIXA | 365 dias |
+As preventivas planejadas são persistidas em `agenda_services`; solicitações e serviços
+operacionais são representados em `service_orders`. A geração da agenda é explícita e
+idempotente para evitar duplicação. A execução concluída mantém histórico.
 
-Equipamentos sem criticidade s&atilde;o tratados como BAIXA na agenda (higieniza&ccedil;&atilde;o anual); a classifica&ccedil;&atilde;o administrativa apenas ajusta a periodicidade.
+A distribuição, capacidade, periodicidades, dias não úteis e exceções operacionais ficam
+na documentação canônica da [Agenda Operacional](../regras-agenda-operacional.md), e não
+neste registro de arquitetura.
 
-## Decis&otilde;es
+## Consequências
 
-- Gera&ccedil;&atilde;o sob demanda para dias &uacute;teis.
-- Fechamento pela tela web; `completed_at` baseia o pr&oacute;ximo ciclo.
-- Capacidade configur&aacute;vel por equipe: filtro 9,6 min (meta de 100 filtros/dia
-  no HU: 50 por equipe de filtro com jornada de 480 min) e higieniza&ccedil;&atilde;o 90 min.
-- Quatro equipes operacionais, com a Equipe 4 baseada no AEHU, cada uma com papel (`role`):
-  - `filter` (Equipes 1 e 2): limpeza de filtro primeiro; s&oacute; fazem higieniza&ccedil;&atilde;o quando n&atilde;o sobrar filtro no estabelecimento (excedente da reserva mensal vai para elas nos &uacute;ltimos dias &uacute;teis do m&ecirc;s).
-  - `hygienization` (Equipe 3): apenas higieniza&ccedil;&atilde;o.
-  - `corrective` (Equipe 4): corretiva; entra na agenda preventiva (higieniza&ccedil;&atilde;o) apenas quando n&atilde;o houver ordem corretiva aberta no estabelecimento.
-  - `general` (Equipe 4 do AEHU): limpeza + higieniza&ccedil;&atilde;o em fases (higieniza&ccedil;&otilde;es do m&ecirc;s primeiro; limpezas de filtro depois).
-- &Iacute;ndice &uacute;nico parcial impede duas tarefas abertas para a mesma m&aacute;quina e tipo.
-- Limpeza da agenda pelo admin: remover uma ordem (DELETE `/agenda/services/:id`) ou limpar um dia / a agenda inteira (DELETE `/agenda?date=` ou sem data). Servi&ccedil;os conclu&iacute;dos n&atilde;o s&atilde;o removidos (hist&oacute;rico para faturamento).
-- Modo da equipe no dia (se&ccedil;&atilde;o 9 do doc de regras): o admin envia `modes: {teamId: auto|filter|hygienization|disabled}` no POST `/agenda/generate`. O modo vale s&oacute; para a data informada e n&atilde;o &eacute; persistido. Antes de reservar, o motor reequilibra as ordens do dia cuja equipe n&atilde;o pode executar o tipo (absor&ccedil;&atilde;o por equipe ativa capaz ou rolagem para o pr&oacute;ximo dia &uacute;til, sem duplicar); a reserva mensal e os filtros do dia respeitam o bloqueio da data.
-- Alerta sugere apoio do HU quando a demanda AEHU exceder o limite configurado; a transfer&ecirc;ncia depende de aprova&ccedil;&atilde;o administrativa.
-- Motor determin&iacute;stico prioriza atraso e criticidade, agrupando por setor e respeitando a capacidade.
-- Planejamento mensal (m&oacute;dulo `planner.js` puro): na 1&ordf; gera&ccedil;&atilde;o do m&ecirc;s o motor reserva as higieniza&ccedil;&otilde;es devidas do m&ecirc;s inteiro (vencidas, vencendo no m&ecirc;s ou sem hist&oacute;rico), espalhando pelos dias &uacute;teis dentro da capacidade di&aacute;ria de cada equipe (ex.: 5 higieniza&ccedil;&otilde;es/dia com 90 min e jornada de 480 min). O dia a dia executa a fatia agendada; regenerar a mesma data n&atilde;o duplica (contexto p&oacute;s-reserva + `ON CONFLICT DO NOTHING`).
-- Anti-duplica&ccedil;&atilde;o mensal por m&aacute;quina: m&aacute;quina reservada para higieniza&ccedil;&atilde;o no m&ecirc;s (ou j&aacute; higienizada nele) fica fora das limpezas de filtro — 1 visita e 1 servi&ccedil;o por m&ecirc;s.
-- M&aacute;quina sem hist&oacute;rico mant&eacute;m o filtro mensal at&eacute; a 1&ordf; higieniza&ccedil;&atilde;o ser agendada (o filtro s&oacute; &eacute; suprimido no m&ecirc;s em que a higieniza&ccedil;&atilde;o entra na reserva).
-- Estabelecimento com equipe `general` (AEHU): enquanto houver higieniza&ccedil;&atilde;o aberta no m&ecirc;s, o dia fica dedicado a ela; as limpezas de filtro s&oacute; entram depois que a fase mensal termina.
-- Reserva em dois n&iacute;veis (HU): as equipes de higieniza&ccedil;&atilde;o (3 e 4 quando livre) recebem as higieniza&ccedil;&otilde;es do m&ecirc;s primeiro; o excedente vai para as equipes `filter` (1&ndash;2) apenas nos &uacute;ltimos dias &uacute;teis do m&ecirc;s, quando a fase de filtro terminou. O dia de filtro desconta os minutos j&aacute; reservados de cada equipe para n&atilde;o estourar a jornada.
-- Alerta de apoio ao AEHU dispara quando a reserva mensal n&atilde;o comporta as higieniza&ccedil;&otilde;es devidas (overflow por estabelecimento), sugerindo a equipe do HU cujo papel cobre o servi&ccedil;o; a transfer&ecirc;ncia depende de aprova&ccedil;&atilde;o administrativa.
-- Dias n&atilde;o &uacute;teis (se&ccedil;&atilde;o 10 das regras): feriados nacionais s&atilde;o calculados em c&oacute;digo puro (`packages/shared/src/holidays.js` — fixos + m&oacute;veis via P&aacute;scoa) e bloqueios manuais por empresa ficam na tabela `non_working_days` (migra&ccedil;&atilde;o 016). O motor pulam essas datas na valida&ccedil;&atilde;o de gera&ccedil;&atilde;o, na reserva mensal (`workingDaysFrom`) e na rolagem (`nextWorkingDayKey`); GET `/agenda` devolve `blocked` com o motivo para a tela; CRUD em `/agenda/non-working` gerencia os bloqueios manuais.
+Os fluxos podem evoluir separadamente, mantendo vínculos com equipamento, estabelecimento,
+equipe e evidências quando aplicável. Alterações na arquitetura de persistência ou na
+fronteira entre os dois domínios devem ser registradas em novo ADR. Ajustes de rotina e
+parâmetros operacionais atualizam a documentação da agenda e o PRD.
 
-## Modelo de dados
+## Estado atual
 
-- `teams`: equipe, estabelecimento, capacidade e papel (`general`, `filter`, `hygienization`, `corrective`).
-- `agenda_services`: servi&ccedil;os preventivos, com equipe, situa&ccedil;&atilde;o e datas de execu&ccedil;&atilde;o.
-- `agenda_alerts`: alertas de apoio entre estabelecimentos.
-- `service_orders`: solicitações corretivas e serviços operacionais especializados;
-  o tipo é preservado e o administrador escolhe a equipe no cadastro.
-- O administrador escolhe a equipe no cadastro da O.S.; o tipo `corrective` não
-  dispara mais uma atribuição automática à Equipe 3. O roteamento preserva o tipo
-  informado e o checklist correspondente. Preventivas já abertas não são
-  redistribuídas por uma nova O.S. sem uma decisão explícita na agenda.
-
-## Consequ&ecirc;ncias
-
-- A agenda cria base audit&aacute;vel para o faturamento por servi&ccedil;o conclu&iacute;do.
-- O APK complementa a execu&ccedil;&atilde;o com leitura de QR Code, fotos, GPS,
-  checklist e assinatura quando aplicável. A homologação em aparelho real continua
-  pendente.
+O sistema também roteia ordens especializadas, incluindo corretivas, dutos, exaustão,
+cortina de ar, pressão, qualidade do ar e movimentação. As regras vigentes e limites de
+homologação estão em [regras da agenda](../regras-agenda-operacional.md), [estado atual](../estado-atual.md)
+e [PRD](../../prd.md). Preços e resumos financeiros não equivalem a faturamento completo.

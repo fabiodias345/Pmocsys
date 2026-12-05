@@ -115,7 +115,7 @@ O deploy documentado usa Docker Compose na VPS e atualização de `origin/master
 - [Visão do projeto](MAIN/PROJECT.md) e [visão geral para apresentação](docs/visao-geral-para-apresentacao.md).
 - [Dashboard](docs/visao-geral-dashboard.md) e [sistema visual](DESIGN.md).
 - [Regras da agenda](docs/regras-agenda-operacional.md) e [checklists](docs/checklist/).
-- [ADRs](docs/adr/): decisões de arquitetura e histórico.
+- [ADRs](docs/adr/README.md): decisões de arquitetura, índice e convenções de manutenção.
 - [Contratos e ETP](docs/contratos/README.md): documentos de referência, não especificação do estado implementado.
 - [Planos e especificações](docs/superpowers/): trabalho planejado ou registrado por fase; a presença do documento não atesta implementação.
 

@@ -1,14 +1,30 @@
-# ADR 0005: segregação de acesso por estabelecimento
+# ADR 0005: Segregação de acesso por estabelecimento
 
 - Status: aceito
 - Data: 2026-09-02
 
+## Contexto
+
+O sistema atende o Hospital Universitário (HU) e o Ambulatório de Especialidades do
+Hospital Universitário (AEHU). Dados e ações precisam respeitar o estabelecimento ao qual
+pertencem.
+
 ## Decisão
 
-O PMOCSYS separa a frota por estabelecimento: Hospital Universitário (HU) e Ambulatório de Especialidades do Hospital Universitário (AEHU). Cada equipamento pertence a um estabelecimento e pode ser identificado também pelo setor interno, como Centro Cirúrgico, UTI ou Farmácia.
+Equipamentos, unidades, equipes e usuários administrativos são associados a um
+estabelecimento quando aplicável. A API é responsável por aplicar o escopo de acesso; os
+filtros da interface não são controle de autorização.
 
-Usuários comuns recebem um estabelecimento de escopo e só podem consultar, criar ou editar equipamentos vinculados a ele. O administrador não possui restrição de estabelecimento e pode consultar os dois. A API aplica essa regra; filtros da interface são apenas uma conveniência visual.
+O administrador geral pode operar os dois estabelecimentos. Os perfis administrativos
+restritos operam dentro de seu escopo: `admin_technical` no HU e `admin_financial` no AEHU.
 
 ## Consequências
 
-A tela de equipamentos exibe estabelecimento e setor, oferece filtros HU/AEHU ao administrador e mantém o setor homônimo separado dentro de cada estabelecimento. A tabela `users` passa a referenciar `establishments`, enquanto `units` e `equipment` preservam o mesmo escopo para impedir mistura entre HU e AEHU. A tabela exibe a criticidade entre setor/local e ações; `ALTA` permanece em vermelho, `MEDIA` em azul e `BAIXA` em verde.
+Consultas e mutações da API devem validar empresa e estabelecimento. Setores com o mesmo
+nome em estabelecimentos distintos permanecem separados pelo vínculo de estabelecimento.
+
+## Estado atual
+
+A segregação continua vigente. Os perfis e seus limites funcionais atuais estão descritos
+no [PRD](../../prd.md); este ADR registra o limite arquitetural de autorização, não o
+catálogo completo de permissões de cada tela.

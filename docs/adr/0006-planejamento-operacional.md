@@ -1,47 +1,27 @@
-# ADR 0006: planejamento operacional e execução rastreável
+# ADR 0006: Planejamento operacional e execução rastreável
 
-> Atualização em 06/09/2026: planejamento histórico parcialmente sucedido pelo
-> [ADR 0007](0007-agenda-operacional.md) e pelo [PRD](../../prd.md).
-> Agenda, clima, leitura assistida e preços já possuem código. Intervalos atuais:
-> filtro 30 dias; higienização ALTA 90, MEDIA 180 e BAIXA/ausente 365 dias.
-> APK e bloqueio financeiro por evidências seguem pendentes.
-
-- Status: planejado
+- Status: substituído parcialmente pelo [ADR 0007](0007-agenda-operacional.md) e pela
+  documentação operacional vigente
 - Data: 2026-09-02
 
-## Contexto
+## Contexto histórico
 
-O PMOCSYS possui 877 equipamentos cadastrados: 786 no HU e 91 no AEHU. A próxima fase será desenvolvida em outra máquina e não será implementada neste ciclo.
+Este documento registrou propostas de uma fase futura para planejamento de serviços e
+execução por técnicos. Seus números, papéis de equipe e requisitos de evidência eram
+propostas iniciais, não compromissos permanentes do sistema.
 
-## Diretrizes planejadas
+## Decisões e propostas originais
 
-- O administrador gera às 8h uma proposta diária de serviços.
-- A proposta considera periodicidade, criticidade, histórico, setor e capacidade das equipes.
-- A Equipe 4 permanece dedicada ao AEHU; apoio do HU exige aprovação administrativa.
-- A Equipe 1 e 2 atendem limpeza de filtros por setores fixos; Equipe 3 atua em preventivas e Equipe 4 em corretivas.
-- A mesma máquina não pode receber duas cobranças do mesmo tipo de serviço no mesmo ciclo mensal.
-- A IA apenas recomenda prioridades, rotas e redistribuições; o administrador aprova e libera a agenda.
+O planejamento deveria considerar periodicidade, criticidade, histórico, setor e
+capacidade. A IA seria apenas apoio à decisão administrativa. A execução em campo deveria
+ser rastreável por checklist e evidências associadas ao técnico e à ordem.
 
-## Execução obrigatória no APK
+As periodicidades e os requisitos detalhados de conclusão/faturamento anotados na versão
+original foram substituídos ou refinados por decisões posteriores e pelo PRD. Não devem ser
+usados como regras atuais.
 
-Um serviço só poderá ser concluído e faturado após o técnico:
+## Estado atual
 
-1. Ler o QR Code do equipamento.
-2. Registrar foto inicial.
-3. Executar o serviço.
-4. Registrar foto final com o equipamento funcionando.
-5. Preencher o checklist.
-6. Coletar a assinatura do responsável.
-
-Sem qualquer evidência obrigatória, o serviço permanece pendente ou em andamento e não gera cobrança.
-
-## Periodicidade inicial
-
-- Criticidade ALTA: limpeza mensal.
-- Criticidade MEDIA: limpeza semestral.
-- Criticidade BAIXA: limpeza anual.
-- Equipamentos sem criticidade: classificação administrativa antes da programação.
-
-## Fora deste ciclo
-
-Este documento registra a especificação para a próxima fase. Não serão criados agora o motor de agenda, o APK do técnico, o faturamento ou a integração de IA.
+O motor de agenda e o aplicativo já possuem implementação; homologação em aparelho real e
+partes do fluxo financeiro permanecem pendentes. Use [regras da agenda](../regras-agenda-operacional.md),
+[estado atual](../estado-atual.md) e [PRD](../../prd.md) como referências operacionais.
