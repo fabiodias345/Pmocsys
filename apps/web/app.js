@@ -57,25 +57,68 @@ function showError(text) {
 }
 
 const loginVideo = document.querySelector('#login-background-video');
-const skipLoginVideo = document.querySelector('#skip-login-video');
-const allowLoginMotion = window.matchMedia('(width > 700px) and (prefers-reduced-motion: no-preference)');
-if (loginVideo && skipLoginVideo && allowLoginMotion.matches) {
-  const showLoginPoster = () => {
-    if (document.activeElement === skipLoginVideo) form.elements.email.focus();
-    loginVideo.pause();
-    loginVideo.hidden = true;
-    skipLoginVideo.hidden = true;
+const loginVideoProgress = document.querySelector('#login-video-progress');
+
+if (loginVideo && loginVideoProgress) {
+  const media = loginVideo.closest('.login-media');
+  const controls = loginVideoProgress.closest('.login-video-controls');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const scrollDistance = 1400;
+  let ready = false;
+  let targetTime = 0;
+  let seekFrame = 0;
+
+  const scheduleSeek = () => {
+    if (!ready || seekFrame || loginVideo.seeking) return;
+    seekFrame = window.requestAnimationFrame(() => {
+      seekFrame = 0;
+      if (ready && Math.abs(loginVideo.currentTime - targetTime) >= 0.01) {
+        loginVideo.currentTime = targetTime;
+      }
+    });
   };
-  allowLoginMotion.addEventListener('change', showLoginPoster, { once: true });
-  skipLoginVideo.addEventListener('click', showLoginPoster);
-  loginVideo.addEventListener('playing', () => {
+
+  const setProgress = (value) => {
+    loginVideoProgress.value = Math.max(0, Math.min(100, value));
+    // Stop just before the end so the last decoded frame stays visible.
+    targetTime = (Number(loginVideoProgress.value) / 100) * Math.max(0, loginVideo.duration - 0.04);
+    scheduleSeek();
+  };
+
+  const syncMotionPreference = () => {
+    controls.hidden = !ready || reduceMotion.matches;
+    if (ready && reduceMotion.matches) setProgress(0);
+  };
+
+  loginVideo.addEventListener('loadeddata', () => {
+    if (!Number.isFinite(loginVideo.duration) || loginVideo.duration <= 0) return;
+    ready = true;
+    media.classList.add('has-video');
     loginVideo.hidden = false;
-    skipLoginVideo.hidden = false;
-  }, { once: true });
-  loginVideo.addEventListener('ended', showLoginPoster, { once: true });
-  loginVideo.addEventListener('error', showLoginPoster, { once: true });
+    syncMotionPreference();
+  });
+  loginVideo.addEventListener('seeked', scheduleSeek);
+  loginVideo.addEventListener('error', () => {
+    ready = false;
+    media.classList.remove('has-video');
+    loginVideo.hidden = true;
+    syncMotionPreference();
+  });
+  reduceMotion.addEventListener('change', syncMotionPreference);
+  loginVideoProgress.addEventListener('input', () => {
+    setProgress(Number(loginVideoProgress.value));
+  });
+  media.addEventListener('wheel', (event) => {
+    if (controls.hidden || event.ctrlKey || !event.deltaY || !event.cancelable) return;
+    const currentProgress = Number(loginVideoProgress.value);
+    const pixelsPerUnit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? media.clientHeight : 1;
+    const nextProgress = currentProgress + (event.deltaY * pixelsPerUnit * 100) / scrollDistance;
+    if ((currentProgress === 0 && nextProgress < 0) || (currentProgress === 100 && nextProgress > 100)) return;
+    event.preventDefault();
+    setProgress(nextProgress);
+  }, { passive: false });
+
   loginVideo.src = loginVideo.dataset.src;
-  loginVideo.play().catch(showLoginPoster);
 }
 
 const snowCanvas = document.querySelector('#login-snow');

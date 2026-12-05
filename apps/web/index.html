@@ -48,8 +48,18 @@
     <style>
       body:has(.login-shell) .login-shell { display: block !important; padding: 0 !important; }
       .login-media { position: absolute; z-index: 1; inset: 0 0 0 40%; background: #03191d url("./assets/login-hospital.jpg") center / cover no-repeat; }
-      #login-background-video { width: 100%; height: 100%; object-fit: cover; }
-      #skip-login-video { position: absolute; right: 20px; bottom: 20px; min-height: 44px; padding: 0 16px; border: 1px solid #c8e6e4; border-radius: 8px; color: #fff; background: #031b1f; font: inherit; cursor: pointer; }
+      .login-media.has-video { background: #15191c; }
+      #login-background-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+      .login-video-controls { position: absolute; right: 0; bottom: 0; left: 0; padding: 24px clamp(20px, 4vw, 64px) 18px; color: #f5fbff; background: linear-gradient(transparent, rgba(9, 14, 18, .96) 45%); }
+      .login-video-controls label { display: block; font-weight: 700; }
+      #login-video-progress { display: block; width: 100%; min-height: 32px; margin: 4px 0 0; accent-color: #b7ed3a; cursor: pointer; }
+      #login-video-progress:focus-visible { outline: 2px solid #f5fbff; outline-offset: 3px; }
+      #login-video-hint { margin: 0; color: #d8e3e5; font-size: .875rem; }
+      #login-video-hint .touch-hint { display: none; }
+      @media (pointer: coarse) {
+        #login-video-hint .wheel-hint { display: none; }
+        #login-video-hint .touch-hint { display: inline; }
+      }
       body:has(.login-shell) .login-shell::before { content: "" !important; display: block !important; position: absolute !important; z-index: 2 !important; top: 0 !important; right: auto !important; bottom: 0 !important; left: 0 !important; width: 40% !important; height: auto !important; border: 0 !important; border-radius: 0 !important; background: #031b1f !important; }
       body:has(.login-shell) .login-panel { position: absolute !important; z-index: 3 !important; top: 8.3% !important; left: 5.6% !important; width: 31.9% !important; min-height: 81.9% !important; height: auto !important; padding: clamp(28px, 3.2vw, 52px) !important; border: 1px solid rgba(132, 226, 215, .42) !important; border-radius: 18px !important; background: #031b1f !important; }
       body:has(.login-shell) .login-panel > .company-name, body:has(.login-shell) .login-panel > .divider { display: none !important; }
@@ -61,8 +71,20 @@
       body:has(.login-shell) .login-panel form button { color: #062126 !important; background: #b7ed3a !important; box-shadow: 0 4px 0 #719a24 !important; }
       body:has(.login-shell) .login-panel .field span { display: block !important; color: #dcefed !important; }
       body:has(.login-shell) .forgot-link, body:has(.login-shell) .login-hospital { display: block !important; }
+      @media (min-width: 701px) and (max-height: 760px) {
+        body:has(.login-shell) { overflow: auto !important; }
+        body:has(.login-shell) .login-shell { display: grid !important; grid-template-columns: 40% 60%; align-items: center; width: 100% !important; height: auto !important; padding-block: 16px !important; }
+        body:has(.login-shell) .login-panel { position: relative !important; top: auto !important; left: auto !important; width: 86% !important; min-height: 0 !important; margin: 0 auto !important; padding: 20px 24px !important; }
+        body:has(.login-shell) .login-brand, body:has(.login-shell) .login-subtitle { margin-bottom: 16px !important; }
+        body:has(.login-shell) .login-panel .field { margin-bottom: 12px !important; }
+        body:has(.login-shell) .login-panel input { height: 48px !important; }
+        body:has(.login-shell) .login-hospital { margin-top: 14px !important; padding-top: 10px !important; }
+      }
       @media (max-width: 700px) {
-        .login-media { left: 0; }
+        .login-media { position: relative; inset: auto; }
+        .login-media:not(.has-video) { aspect-ratio: 16 / 9; }
+        #login-background-video { position: static; height: auto; aspect-ratio: 16 / 9; }
+        .login-video-controls { position: static; padding-top: 14px; background: #090e12; }
         body:has(.login-shell) .login-shell::before { display: none !important; }
         body:has(.login-shell) .login-panel { position: relative !important; top: auto !important; left: auto !important; width: min(440px, calc(100% - 44px)) !important; min-height: 0 !important; margin: 22px auto !important; }
       }
@@ -128,10 +150,14 @@
         </div>
       </section>
       <div class="login-media">
-        <video id="login-background-video" data-src="./assets/login-hospital.mp4" width="1280" height="720" playsinline muted aria-hidden="true" hidden></video>
-        <button id="skip-login-video" type="button" hidden>Pular vídeo</button>
+        <video id="login-background-video" data-src="./assets/login-ar-condicionado.mp4" width="1280" height="720" preload="auto" playsinline muted aria-hidden="true" hidden></video>
+        <div class="login-video-controls" hidden>
+          <label for="login-video-progress">Explore o ar-condicionado</label>
+          <input id="login-video-progress" type="range" min="0" max="100" step="0.1" value="0" aria-describedby="login-video-hint" />
+          <p id="login-video-hint"><span class="wheel-hint">Role sobre o vídeo ou use a barra para avançar e voltar.</span><span class="touch-hint">Arraste a barra para avançar e voltar.</span></p>
+        </div>
       </div>
     </main>
-    <script src="./app.js?v=login-video"></script>
+    <script src="./app.js?v=login-video-scroll"></script>
   </body>
 </html>
