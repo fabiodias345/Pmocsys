@@ -9,6 +9,7 @@ const sceneTitle = document.querySelector('#scene-title');
 const sceneCaption = document.querySelector('.scene-caption');
 const recordTitle = document.querySelector('#record-title');
 const recordDetail = document.querySelector('#record-detail');
+const embedded = document.documentElement.classList.contains('login-embed');
 const progressFill = document.querySelector('#progress-fill');
 const chapters = [...document.querySelectorAll('.chapters a')];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -19,6 +20,14 @@ const scenes = [
   { start: 13.5, kicker: 'INSPEÇÃO', title: 'Por dentro dos dutos', caption: 'Um robô percorre o interior do duto para apoiar a inspeção e a limpeza.', record: 'Inspeção de dutos', detail: 'Relatório e imagens vinculados ao equipamento.' },
   { start: 20, kicker: 'DISTRIBUIÇÃO', title: 'Ventilador e rede de dutos', caption: 'O ar segue pelo ventilador, pela condensadora e avança pela rede até os ambientes.', record: 'Componentes em operação', detail: 'Acompanhamento e histórico da manutenção.' },
   { start: 32.5, kicker: 'DESTINO', title: 'Sala cirúrgica', caption: 'O percurso termina em um ambiente crítico, onde o tratamento do ar e o controle precisam ser acompanhados.', record: 'Rotina documentada', detail: 'Registros ajudam a equipe a acompanhar o plano de manutenção.' }
+];
+
+const shortCaptions = [
+  'A central prepara o ar para os ambientes do hospital.',
+  'Os filtros retêm partículas do ar.',
+  'Um robô ajuda a inspecionar e limpar os dutos.',
+  'O ar segue pela rede de dutos até os ambientes.',
+  'O tratamento do ar exige controle contínuo.'
 ];
 
 let renderFrame = 0;
@@ -36,10 +45,11 @@ function setChapter(active) {
 function setScene(index) {
   if (index === activeScene) return;
   activeScene = index;
+  journey.classList.toggle('past-intro', index > 0);
   const scene = scenes[index];
   sceneKicker.innerHTML = `ETAPA ${String(index + 1).padStart(2, '0')} / 05 <span>·</span> ${scene.kicker}`;
   sceneTitle.textContent = scene.title;
-  sceneCaption.textContent = scene.caption;
+  sceneCaption.textContent = embedded ? shortCaptions[index] : scene.caption;
   recordTitle.textContent = scene.record;
   recordDetail.textContent = scene.detail;
   filterCard.hidden = false;
@@ -102,22 +112,56 @@ function goToChapter(index) {
   window.scrollTo({ top: distance * (index / scenes.length), behavior: 'smooth' });
 }
 
-chapters.forEach((chapter, index) => {
-  chapter.addEventListener('click', (event) => {
-    if (!ready) { setChapter(index); return; }
-    event.preventDefault();
-    goToChapter(index);
-  });
-});
+function startPlayback() {
+  video.hidden = false;
+  video.removeAttribute('aria-hidden');
+  video.setAttribute('aria-label', 'Vídeo Caminho do Ar');
+  video.poster = './01-fancoil-fechado.png';
+  video.controls = true;
+  video.preload = 'metadata';
+  video.autoplay = !reducedMotion.matches;
+  setScene(0);
 
-window.addEventListener('scroll', scheduleRender, { passive: true });
-window.addEventListener('resize', scheduleRender);
-video.addEventListener('loadedmetadata', () => { if (ready) scheduleRender(); });
-video.addEventListener('loadeddata', activate, { once: true });
-video.addEventListener('seeked', scheduleRender);
-video.addEventListener('error', useStaticView);
-reducedMotion.addEventListener('change', () => reducedMotion.matches ? useStaticView() : activate());
+  const syncPlayback = () => {
+    const index = scenes.findLastIndex((scene) => scene.start <= video.currentTime);
+    setScene(Math.max(0, index));
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      progressFill.style.transform = `scaleX(${video.currentTime / video.duration})`;
+    }
+  };
+
+  video.addEventListener('timeupdate', syncPlayback);
+  video.addEventListener('loadedmetadata', syncPlayback);
+  chapters.forEach((chapter, index) => {
+    chapter.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (Number.isFinite(video.duration)) video.currentTime = scenes[index].start;
+    });
+  });
+  video.load();
+}
+
+function startScrollJourney() {
+  chapters.forEach((chapter, index) => {
+    chapter.addEventListener('click', (event) => {
+      if (!ready) { setChapter(index); return; }
+      event.preventDefault();
+      goToChapter(index);
+    });
+  });
+
+  window.addEventListener('scroll', scheduleRender, { passive: true });
+  window.addEventListener('resize', scheduleRender);
+  video.addEventListener('loadedmetadata', () => { if (ready) scheduleRender(); });
+  video.addEventListener('loadeddata', activate, { once: true });
+  video.addEventListener('seeked', scheduleRender);
+  video.addEventListener('error', useStaticView);
+  reducedMotion.addEventListener('change', () => reducedMotion.matches ? useStaticView() : activate());
+
+  video.preload = 'auto';
+  video.load();
+}
 
 video.muted = true;
-video.preload = 'auto';
-video.load();
+if (embedded) startPlayback();
+else startScrollJourney();
