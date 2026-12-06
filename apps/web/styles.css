@@ -171,8 +171,6 @@ body:has(.login-shell) { overflow: auto; background: #0a2d33; }
 .login-panel form button { height: 54px; margin-top: 8px; color: #062328; background: #b7ed3a; box-shadow: 0 4px 0 #7fae27; }
 .login-panel form button:hover { color: #062328; background: #c9f36b; }
 .login-panel .forgot-link { color: #0b7376; }
-.login-panel .journey-link { display: block; margin-top: 14px; color: #0b7376; text-align: center; font-size: 14px; font-weight: 600; text-decoration: none; }
-.login-panel .journey-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .login-hospital-visual { display: grid; place-items: center; grid-column: 2; grid-row: 1; min-height: calc(100vh - 96px); padding: 20px; overflow: hidden; background: #0a2d33 !important; }
 .hospital-visual-copy, .hospital-status-card, .audit-map { display: none; }
 .login-illustration { width: min(760px, 100%); height: auto; overflow: visible; opacity: .9; }

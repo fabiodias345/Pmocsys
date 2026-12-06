@@ -47,11 +47,13 @@
     </style>
     <style>
       body:has(.login-shell) .login-shell { display: block !important; padding: 0 !important; }
-      .login-media { position: absolute; z-index: 1; inset: 0 0 0 40%; background: #03191d url("./assets/login-hospital.jpg") center / cover no-repeat; }
-      .login-media.has-video { background: #15191c; }
-      #login-background-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+      .login-media { position: absolute; z-index: 1; inset: 0 0 0 40%; isolation: isolate; background: #092125; }
+      .login-journey-poster, #login-background-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 40% center; }
+      .login-media.has-video .login-journey-poster { visibility: hidden; }
       .login-video-controls { position: absolute; right: 0; bottom: 0; left: 0; padding: 24px clamp(20px, 4vw, 64px) 18px; color: #f5fbff; background: linear-gradient(transparent, rgba(9, 14, 18, .96) 45%); }
-      .login-video-controls label { display: block; font-weight: 700; }
+      .login-journey-link { display: inline-block; color: #f5fbff; font-size: clamp(1.2rem, 2vw, 1.75rem); font-weight: 700; text-underline-offset: .2em; }
+      .login-journey-link span { color: #b7ed3a; }
+      .login-journey-link:focus-visible { outline: 2px solid #f5fbff; outline-offset: 5px; }
       #login-video-progress { display: block; width: 100%; min-height: 32px; margin: 4px 0 0; accent-color: #b7ed3a; cursor: pointer; }
       #login-video-progress:focus-visible { outline: 2px solid #f5fbff; outline-offset: 3px; }
       #login-video-hint { margin: 0; color: #d8e3e5; font-size: .875rem; }
@@ -79,12 +81,10 @@
         body:has(.login-shell) .login-panel .field { margin-bottom: 12px !important; }
         body:has(.login-shell) .login-panel input { height: 48px !important; }
         body:has(.login-shell) .login-hospital { margin-top: 14px !important; padding-top: 10px !important; }
+        .login-media { position: relative; inset: auto; align-self: stretch; }
       }
       @media (max-width: 700px) {
-        .login-media { position: relative; inset: auto; }
-        .login-media:not(.has-video) { aspect-ratio: 16 / 9; }
-        #login-background-video { position: static; height: auto; aspect-ratio: 16 / 9; }
-        .login-video-controls { position: static; padding-top: 14px; background: #090e12; }
+        .login-media { position: relative; inset: auto; min-height: 290px; aspect-ratio: 4 / 3; }
         body:has(.login-shell) .login-shell::before { display: none !important; }
         body:has(.login-shell) .login-panel { position: relative !important; top: auto !important; left: auto !important; width: min(440px, calc(100% - 44px)) !important; min-height: 0 !important; margin: 22px auto !important; }
       }
@@ -114,7 +114,6 @@
         </form>
 
         <a class="forgot-link" href="#forgot">Esqueceu a senha?</a>
-        <a class="journey-link" href="/caminho-do-ar/">Conheça o caminho do ar <span aria-hidden="true">→</span></a>
         <p class="login-hospital">Hospital Universitário de Londrina</p>
       </section>
       <section class="login-hospital-visual" aria-label="Hospital Universitário de Londrina">
@@ -150,15 +149,18 @@
           </div>
         </div>
       </section>
-      <div class="login-media">
-        <video id="login-background-video" data-src="./assets/login-ar-condicionado.mp4" width="1280" height="720" preload="auto" playsinline muted aria-hidden="true" hidden></video>
-        <div class="login-video-controls" hidden>
-          <label for="login-video-progress">Explore o ar-condicionado</label>
-          <input id="login-video-progress" type="range" min="0" max="100" step="0.1" value="0" aria-describedby="login-video-hint" />
-          <p id="login-video-hint"><span class="wheel-hint">Role sobre o vídeo ou use a barra para avançar e voltar.</span><span class="touch-hint">Arraste a barra para avançar e voltar.</span></p>
+      <section class="login-media" aria-labelledby="login-journey-title">
+        <img class="login-journey-poster" src="./caminho-do-ar/01-fancoil-fechado.png" width="1672" height="941" alt="" />
+        <video id="login-background-video" data-src="./caminho-do-ar/caminho-do-ar.mp4" width="1280" height="720" preload="none" playsinline muted aria-hidden="true" hidden></video>
+        <div class="login-video-controls">
+          <a class="login-journey-link" id="login-journey-title" href="/caminho-do-ar/">Caminho do Ar <span aria-hidden="true">↗</span></a>
+          <div class="login-video-scrubber" hidden>
+            <input id="login-video-progress" type="range" min="0" max="100" step="0.1" value="0" aria-label="Progresso do vídeo Caminho do Ar" aria-describedby="login-video-hint" />
+            <p id="login-video-hint"><span class="wheel-hint">Role sobre o vídeo ou use a barra para avançar e voltar.</span><span class="touch-hint">Arraste a barra para avançar e voltar.</span></p>
+          </div>
         </div>
-      </div>
+      </section>
     </main>
-    <script src="./app.js?v=login-video-scroll"></script>
+    <script src="./app.js?v=login-caminho-do-ar"></script>
   </body>
 </html>

@@ -61,7 +61,7 @@ const loginVideoProgress = document.querySelector('#login-video-progress');
 
 if (loginVideo && loginVideoProgress) {
   const media = loginVideo.closest('.login-media');
-  const controls = loginVideoProgress.closest('.login-video-controls');
+  const controls = loginVideoProgress.closest('.login-video-scrubber');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const scrollDistance = 1400;
   let ready = false;
@@ -86,6 +86,10 @@ if (loginVideo && loginVideoProgress) {
   };
 
   const syncMotionPreference = () => {
+    if (!reduceMotion.matches && !loginVideo.hasAttribute('src')) {
+      loginVideo.preload = 'auto';
+      loginVideo.src = loginVideo.dataset.src;
+    }
     controls.hidden = !ready || reduceMotion.matches;
     if (ready && reduceMotion.matches) setProgress(0);
   };
@@ -118,7 +122,7 @@ if (loginVideo && loginVideoProgress) {
     setProgress(nextProgress);
   }, { passive: false });
 
-  loginVideo.src = loginVideo.dataset.src;
+  syncMotionPreference();
 }
 
 const snowCanvas = document.querySelector('#login-snow');
