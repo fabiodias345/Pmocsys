@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101819">
+  <title>O caminho do ar no hospital | PMOCSYS</title>
+  <link rel="stylesheet" href="./prova.css">
+  <script src="./prova.js" defer></script>
+</head>
+<body>
+  <main class="journey" id="inicio">
+    <div class="stage">
+      <header class="masthead">
+        <a class="brand" href="#inicio" aria-label="PMOCSYS, início da visita">PMOC<span>SYS</span></a>
+        <a class="login-link" href="/index.html">Voltar ao login <span aria-hidden="true">↗</span></a>
+      </header>
+
+      <figure class="media" aria-label="Fancoil hospitalar ilustrativo em uma casa de máquinas">
+        <div class="camera">
+          <img class="poster" src="./01-fancoil-fechado.png" alt="" width="1672" height="941">
+          <video id="fancoil" src="./caminho-do-ar.mp4"
+                 width="1280" height="720" preload="none" playsinline muted aria-hidden="true" hidden></video>
+        </div>
+      </figure>
+
+      <div class="caption">
+        <div class="caption-copy">
+          <p class="eyebrow">PMOCSYS <span>·</span> JORNADA DO AR</p>
+          <h1>O ar que cuida<br>de cada ambiente.</h1>
+          <p class="intro-hint" hidden>Role para acompanhar o percurso <span aria-hidden="true">↓</span></p>
+          <p class="fallback-copy">Da central de tratamento até a sala cirúrgica.</p>
+        </div>
+        <article class="filter-card" id="filtros">
+          <p class="scene-kicker" id="scene-kicker">ETAPA 01 / 05 <span>·</span> CENTRAL</p>
+          <h2 id="scene-title">Unidade de tratamento de ar</h2>
+          <p class="scene-caption">A jornada começa na central que prepara o ar para os ambientes do hospital.</p>
+          <p class="work-record"><span>NO PMOCSYS</span><strong id="record-title">Equipamento identificado</strong><span id="record-detail">Plano, histórico e serviços em um só lugar.</span></p>
+        </article>
+      </div>
+
+      <div class="journey-progress" aria-hidden="true"><span id="progress-fill"></span></div>
+      <nav class="chapters" aria-label="Etapas da visita">
+        <a href="#inicio" aria-current="location">01 <span>Central</span></a>
+        <a href="#filtros">02 <span>Filtros</span></a>
+        <a href="#robo">03 <span>Robô no duto</span></a>
+        <a href="#ventilador">04 <span>Ventilador e duto</span></a>
+        <a href="#sala">05 <span>Sala cirúrgica</span></a>
+      </nav>
+    </div>
+    <noscript><p class="static-note">A versão estática da visita está disponível nesta página.</p></noscript>
+    <figure class="static-filters">
+      <img src="./03-ultimo-quadro-abertura-gemini.png" alt="A primeira porta do fancoil está aberta e mostra três painéis filtrantes." width="1280" height="720" loading="lazy">
+    </figure>
+  </main>
+</body>
+</html>
