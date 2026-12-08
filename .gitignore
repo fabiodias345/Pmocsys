@@ -6,6 +6,9 @@ apps/pmoc_app/android/app/google-services.json
 coverage/
 dist/
 .worktrees/
+/.claude/
+/.codex/
+/.cursor/
 *.log
 __pycache__/
 *.py[cod]
@@ -13,3 +16,6 @@ tmp/
 output/
 outputs/
 apps/web/downloads/*.exe
+/docs/caminho-do-ar/*.mp4
+/apps/web/assets/login-ar-condicionado.mp4
+/apps/web/assets/login-hospital.mp4
