@@ -18,6 +18,7 @@ const migrations = [
   '079_restore_missing_checklists',
   '080_filter_without_sector_signature',
   '081_uel_import_exceptions',
+  '082_frota_aehu',
 ];
 
 async function main() {

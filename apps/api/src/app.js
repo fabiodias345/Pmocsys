@@ -168,7 +168,7 @@ async function handle(request, response) {
       return json(response, 200, { updated: true }, request);
     }
     if (request.method === 'GET' && url.pathname === '/equipment') {
-      const filters = ['c.company_id = $1'];
+      const filters = ['c.company_id = $1', 'e.active = true'];
       const params = [user.companyId];
       const establishmentId = url.searchParams.get('establishmentId');
       const sector = nullable(url.searchParams.get('sector'));
