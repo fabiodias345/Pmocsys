@@ -19,6 +19,7 @@ const migrations = [
   '080_filter_without_sector_signature',
   '081_uel_import_exceptions',
   '082_frota_aehu',
+  '083_criticidade_hu',
 ];
 
 async function main() {
