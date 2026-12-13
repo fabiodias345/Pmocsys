@@ -32,10 +32,11 @@ class ApiSession {
   static String _roleFromToken(String token) {
     try {
       final parts = token.split('.');
-      if (parts.length != 3) return 'technician';
+      if (parts.length != 2 && parts.length != 3) return 'technician';
+      final payloadPart = parts.length == 2 ? parts.first : parts[1];
       final payload =
           jsonDecode(
-                utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+                utf8.decode(base64Url.decode(base64Url.normalize(payloadPart))),
               )
               as Map<String, dynamic>;
       return payload['role'] as String? ?? 'technician';

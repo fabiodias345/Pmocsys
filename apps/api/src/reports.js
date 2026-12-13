@@ -47,13 +47,6 @@ function json(response, status, body, request) {
   response.end(JSON.stringify(body));
 }
 
-async function visibleEstablishment(user) {
-  if (fullAdmin(user)) return null;
-  if (user.role === 'technician') return null;
-  const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
-  return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
-}
-
 function filters(url, user, establishmentId) {
   const from = iso(url.searchParams.get('from'), today());
   const to = iso(url.searchParams.get('to'), from);
@@ -78,7 +71,8 @@ function filters(url, user, establishmentId) {
 }
 
 async function queryReport(user, url, { teamId = null } = {}) {
-  const visible = await visibleEstablishment(user);
+  const visible = fullAdmin(user) || user.role === 'technician' ? null : user.establishmentId;
+  if (webAdmin(user) && !fullAdmin(user) && !visible) throw new Error('establishment_scope_required');
   const f = filters(url, user, visible);
   if (teamId != null) {
     f.params.push(teamId);
@@ -92,8 +86,9 @@ async function queryReport(user, url, { teamId = null } = {}) {
       rs.session_code AS robot_evidence_code, rs.status AS robot_evidence_status,
       rs.duct_section AS robot_duct_section, rs.robot_id AS robot_id, rs.id AS robot_evidence_session_id
     FROM pmoc_records r JOIN equipment eq ON eq.id=r.equipment_id
-    LEFT JOIN robot_evidence_sessions rs ON rs.session_code = r.details->>'robotEvidenceSessionCode'
-      OR (r.source_type='app' AND r.record_type='duct' AND rs.source_id=r.source_id AND rs.equipment_id=r.equipment_id)
+    LEFT JOIN robot_evidence_sessions rs ON rs.company_id=r.company_id AND rs.equipment_id=r.equipment_id
+      AND (rs.session_code = r.details->>'robotEvidenceSessionCode'
+        OR (r.source_type='app' AND r.record_type='duct' AND rs.source_id=r.source_id))
     WHERE r.company_id=$1
     UNION ALL
     SELECT COALESCE(e.company_id, c.company_id) AS company_id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.equipment_id, o.team_id, o.assigned_to,
@@ -385,12 +380,12 @@ async function handleReports(request, response, user, url) {
 module.exports = { pendingDuctRows, reportListRow, handleReports, handleAppTeamReport, enrichChecklistAnswers, mergeAirQualityLabLinks, consolidatePreventiveRows, preventiveAggregateStatus, reportRows, robotEvidencePdfData, pdfBufferWithRobotEvidence };
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
-  const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
+  const base = (process.env.PMOC_WEB_PUBLIC_URL || process.env.WEB_BASE_URL || 'http://localhost:4173').replace(/\/$/, '');
   return {
     label: 'Evidências internas produzidas pelo robô',
     status: evidence.status || 'AGUARDANDO ARQUIVOS',
     code: evidence.code || '-',
-    files: (evidence.files || []).map((file) => ({ ...file, url: `${base}/evidence-files/${encodeURIComponent(evidence.code)}/${file.id}` })),
+    files: (evidence.files || []).map((file) => ({ ...file, url: `${base}/evidencias-robo.html?code=${encodeURIComponent(evidence.code)}&file=${encodeURIComponent(file.id)}` })),
   };
 }
 function pdfBufferWithRobotEvidence(type, data, user) {
@@ -435,11 +430,11 @@ function pdfBufferWithRobotEvidence(type, data, user) {
 }
 function robotEvidencePdfData(evidence) {
   if (!evidence) return null;
-  const base = (process.env.PMOC_API_PUBLIC_URL || 'http://localhost:3003').replace(/\/$/, '');
+  const base = (process.env.PMOC_WEB_PUBLIC_URL || process.env.WEB_BASE_URL || 'http://localhost:4173').replace(/\/$/, '');
   return {
     label: '\u0045vid\u00eancias internas produzidas pelo rob\u00f4',
     status: evidence.status || 'AGUARDANDO ARQUIVOS',
     code: evidence.code || '-',
-    files: (evidence.files || []).map((file) => ({ ...file, url: `${base}/evidence-files/${encodeURIComponent(evidence.code)}/${file.id}` })),
+    files: (evidence.files || []).map((file) => ({ ...file, url: `${base}/evidencias-robo.html?code=${encodeURIComponent(evidence.code)}&file=${encodeURIComponent(file.id)}` })),
   };
 }

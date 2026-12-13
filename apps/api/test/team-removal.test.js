@@ -19,9 +19,9 @@ for (const scenario of [{ name: 'remove sem apagar o historico', pending: false,
     };
     t.mock.method(pool, 'connect', async () => client);
     const response = { writeHead(status) { this.status = status; }, end(body) { this.body = JSON.parse(body); } };
-    await handleTeamManagement({ method: 'DELETE', headers: {} }, response, { role: 'admin_technical', companyId: 1 }, new URL('http://localhost/teams/4'));
+    await handleTeamManagement({ method: 'DELETE', headers: {} }, response, { role: 'admin_financial', companyId: 1, establishmentId: 22 }, new URL('http://localhost/teams/4'));
     assert.equal(response.status, scenario.status);
-    assert.ok(statements[1].includes("e.code = 'HU'"));
+    assert.ok(statements[1].includes('t.establishment_id=$3'));
     assert.equal(statements.some((sql) => sql.startsWith('DELETE FROM teams ')), false);
     assert.equal(statements.some((sql) => sql.startsWith('UPDATE agenda_services')), false);
     assert.equal(statements.some((sql) => sql.startsWith('UPDATE teams SET active=false')), scenario.status === 200);

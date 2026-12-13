@@ -135,7 +135,7 @@ function aehuOpeningSweep(date, excludedKeys) {
   return { active: firstTwoWorkingDays.includes(date), dayNumber: firstTwoWorkingDays.indexOf(date) + 1, targetDays: firstTwoWorkingDays.length };
 }
 
-async function loadDailyOperations(client, companyId, date) {
+async function loadDailyOperations(client, companyId, date, establishmentId = null) {
   const result = await client.query(`SELECT o.id, o.team_id AS "teamId", o.target_date AS "targetDate", o.mode,
       o.target_establishment_id AS "targetEstablishmentId", e.code AS "targetEstablishmentCode",
       o.service_types AS "serviceTypes", o.priority, o.reason, o.start_time AS "startTime",
@@ -146,12 +146,13 @@ async function loadDailyOperations(client, companyId, date) {
     LEFT JOIN establishments e ON e.id = o.target_establishment_id
     LEFT JOIN users u ON u.id = o.created_by
     WHERE o.company_id = $1 AND o.target_date = $2
-    ORDER BY t.sort, t.id`, [companyId, date]);
+      AND ($3::bigint IS NULL OR (t.establishment_id=$3 AND COALESCE(o.target_establishment_id,t.establishment_id)=$3))
+    ORDER BY t.sort, t.id`, [companyId, date, establishmentId]);
   return result.rows;
 }
 
-async function listDailyOperations({ companyId, date }) {
-  return loadDailyOperations(pool, companyId, date);
+async function listDailyOperations({ companyId, date, establishmentId = null }) {
+  return loadDailyOperations(pool, companyId, date, establishmentId);
 }
 
 function applyDailyOperations(state, operations) {
@@ -265,7 +266,7 @@ async function correctiveSupportTeamIds({ companyId, establishmentId, date }) {
   const client = await pool.connect();
   try {
     const state = await loadState(client, companyId, date, establishmentId);
-    applyDailyOperations(state, await loadDailyOperations(client, companyId, date));
+    applyDailyOperations(state, await loadDailyOperations(client, companyId, date, establishmentId));
     return state.teams.filter((team) => ['filter', 'hygienization'].includes(team.role) && String(team.establishmentId) === String(establishmentId) &&
       (!team.dailyOperation || team.dailyOperation.mode === 'auto') && team.canSupportCorrectives).map((team) => Number(team.id));
   } finally {
@@ -460,7 +461,7 @@ async function rebalanceCorrectiveDayTasks({ companyId, date, establishmentId = 
   try {
     await client.query('BEGIN');
     const state = await loadState(client, companyId, date, establishmentId);
-    applyDailyOperations(state, await loadDailyOperations(client, companyId, date));
+    applyDailyOperations(state, await loadDailyOperations(client, companyId, date, establishmentId));
     const excludedKeys = await blockedDayKeys(client, companyId, date);
     await rebalanceDayOrders(client, state, date, {}, correctiveBusy, excludedKeys);
     await client.query('COMMIT');
@@ -602,7 +603,7 @@ async function scheduleCondenserVisit(client, { state, context, date, corrective
     if (weatherEquipmentIds.length) {
       const reason = !weather ? 'Clima não verificado; reagendar a condensadora.' : `Chuva prevista (${weather.precipitationProbability ?? 0}%)`;
       await client.query(`UPDATE agenda_services SET status = 'pending_weather', weather_reason = $2, weather_checked_at = now() WHERE scheduled_for = $1 AND equipment_id = ANY($3::bigint[]) AND service_type = 'condenser_cleaning' AND status IN ('planned', 'released', 'scheduled')`, [date, reason, weatherEquipmentIds]);
-      await client.query(`UPDATE preventive_cycles SET status = 'pending_weather', updated_at = now() WHERE id IN (SELECT preventive_cycle_id FROM agenda_services WHERE service_type = 'condenser_cleaning' AND scheduled_for = $1 AND preventive_cycle_id IS NOT NULL) AND status <> 'completed'`, [date]);
+      await client.query(`UPDATE preventive_cycles SET status = 'pending_weather', updated_at = now() WHERE id IN (SELECT preventive_cycle_id FROM agenda_services WHERE service_type = 'condenser_cleaning' AND scheduled_for = $1 AND equipment_id=ANY($2::bigint[]) AND preventive_cycle_id IS NOT NULL) AND status <> 'completed'`, [date, weatherEquipmentIds]);
       for (const item of limit ? condenserCandidates(equipmentPool, state.lastCompleted, date, context.openCondenserIds, { firstImplementation: state.firstImplementation }).slice(0, limit) : []) {
         const cycleId = await ensurePreventiveCycle(client, { companyId, equipmentId: item.equipmentId, cycleYear: Number(date.slice(0, 4)), condenserDue: true, firstImplementation: state.firstImplementation });
         await client.query(`INSERT INTO agenda_services (equipment_id, team_id, service_type, status, scheduled_for, billing_cycle, notes, weather_reason, weather_checked_at, preventive_cycle_id, preventive_stage)
@@ -679,7 +680,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
     const state = await loadState(client, companyId, date, establishmentId);
     const correctiveBusy = await openCorrectiveEstablishments(companyId);
     if (scheduleMode === 'automatic' || scheduleMode === 'manual') {
-      applyDailyOperations(state, await loadDailyOperations(client, companyId, date));
+      applyDailyOperations(state, await loadDailyOperations(client, companyId, date, establishmentId));
       if (scheduleMode === 'manual') {
         const manualByTeam = new Map(manualAssignments.map((entry) => [String(entry.teamId), entry]));
         for (const team of state.teams) {
@@ -729,7 +730,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
         aehuOpeningSweep: { active: false },
       };
     }
-    const dailyOperations = await loadDailyOperations(client, companyId, date);
+    const dailyOperations = await loadDailyOperations(client, companyId, date, establishmentId);
     applyDailyOperations(state, dailyOperations);
     for (const [teamId, mode] of Object.entries(modes)) {
       if (!DAILY_OPERATION_MODES.has(mode) || dailyOperations.some((operation) => String(operation.teamId) === String(teamId))) continue;
@@ -815,7 +816,7 @@ async function generateAgenda({ companyId, date, thresholdPct = 60, modes = {}, 
 
 async function listAgendaRows(client, companyId, date, establishmentId = null) {
   const resolveSupport = (teamEstablishmentId, targetDate) => correctiveSupportTeamIds({ companyId, establishmentId: teamEstablishmentId, date: targetDate });
-  await routeUnassignedOperationalOrders(companyId, date, resolveSupport);
+  await routeUnassignedOperationalOrders(companyId, date, resolveSupport, establishmentId);
   await rebalanceCorrectiveDayTasks({ companyId, date, establishmentId });
   const params = establishmentId ? [companyId, date, establishmentId] : [companyId, date];
   const scope = establishmentId ? ' AND COALESCE(eq.establishment_id, u.establishment_id) = $3' : '';
@@ -834,7 +835,7 @@ async function listAgendaRows(client, companyId, date, establishmentId = null) {
 
 async function listAgenda({ companyId, date, teamId = null, establishmentId = null }) {
   const resolveSupport = (teamEstablishmentId, targetDate) => correctiveSupportTeamIds({ companyId, establishmentId: teamEstablishmentId, date: targetDate });
-  await routeUnassignedOperationalOrders(companyId, date, resolveSupport);
+  await routeUnassignedOperationalOrders(companyId, date, resolveSupport, establishmentId);
   await rebalanceCorrectiveDayTasks({ companyId, date, establishmentId });
   const params = [companyId, date];
   const clauses = [`c.company_id = $1`, `((ag.scheduled_for <= $2 AND ag.status IN ('planned', 'released', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity')) OR (ag.status = 'completed' AND (ag.completed_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date))`];
@@ -856,30 +857,36 @@ async function listAgenda({ companyId, date, teamId = null, establishmentId = nu
   return [...result.rows, ...corrective.rows, ...movement.rows].sort((a, b) => String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || Number(a.teamId || 0) - Number(b.teamId || 0));
 }
 
-async function completeOrder({ companyId, orderId, teamId }) {
-  const serviceOrder = await pool.query(`UPDATE service_orders o
-    SET status = 'completed', started_at = COALESCE(o.started_at, now()), completed_at = now()
-    WHERE o.id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
-      AND o.status IN ('planned', 'scheduled', 'in_progress')
-      AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id = o.establishment_id AND e.company_id = $2)
-        OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id = u.client_id WHERE u.id = o.unit_id AND c.company_id = $2))
-      AND ($3::bigint IS NULL OR o.team_id = $3)
-    RETURNING o.id`, [orderId, companyId, teamId]);
-  if (serviceOrder.rows[0]) return serviceOrder.rows[0];
+async function completeOrder({ companyId, orderId, teamId, source, establishmentId }) {
+  if (source === 'service_order') {
+    const serviceOrder = await pool.query(`UPDATE service_orders o
+      SET status = 'completed', started_at = COALESCE(o.started_at, now()), completed_at = now()
+      WHERE o.id = $1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement')
+        AND o.status IN ('planned', 'scheduled', 'in_progress')
+        AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id = o.establishment_id AND e.company_id = $2)
+          OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id = u.client_id WHERE u.id = o.unit_id AND c.company_id = $2))
+        AND ($3::bigint IS NULL OR o.team_id = $3)
+        AND ($4::bigint IS NULL OR COALESCE(o.establishment_id, (SELECT establishment_id FROM units WHERE id=o.unit_id))=$4)
+      RETURNING o.id`, [orderId, companyId, teamId, establishmentId]);
+    return serviceOrder.rows[0] || null;
+  }
 
-  const result = await pool.query(`UPDATE agenda_services ag SET status = 'completed', started_at = COALESCE(ag.started_at, now()), completed_at = now() FROM equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
+  const result = await pool.query(`UPDATE agenda_services ag SET status = 'completed', started_at = COALESCE(ag.started_at, now()), completed_at = now() FROM equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) AND ($4::bigint IS NULL OR COALESCE(eq.establishment_id,u.establishment_id)=$4) RETURNING ag.id`, [orderId, companyId, teamId, establishmentId]);
   return result.rows[0] || null;
 }
 
 // Remove uma ordem de agenda ainda não executada (admin ou a própria equipe).
-async function removeAgendaService({ companyId, orderId, teamId }) {
-  const corrective = await pool.query(`DELETE FROM service_orders o
-      WHERE o.id=$1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement') AND o.status IN ('planned','scheduled','in_progress')
-      AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id=o.establishment_id AND e.company_id=$2)
-        OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=o.unit_id AND c.company_id=$2))
-      AND ($3::bigint IS NULL OR o.team_id=$3) RETURNING o.id`, [orderId, companyId, teamId]);
-  if (corrective.rows[0]) return corrective.rows[0];
-  const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) RETURNING ag.id`, [orderId, companyId, teamId]);
+async function removeAgendaService({ companyId, orderId, teamId, source, establishmentId }) {
+  if (source === 'service_order') {
+    const corrective = await pool.query(`DELETE FROM service_orders o
+        WHERE o.id=$1 AND o.service_type IN ('corrective', 'duct', 'exhaust', 'pressure', 'air_quality', 'air_curtain', 'movement') AND o.status IN ('planned','scheduled','in_progress')
+        AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id=o.establishment_id AND e.company_id=$2)
+          OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=o.unit_id AND c.company_id=$2))
+        AND ($3::bigint IS NULL OR o.team_id=$3)
+        AND ($4::bigint IS NULL OR COALESCE(o.establishment_id, (SELECT establishment_id FROM units WHERE id=o.unit_id))=$4) RETURNING o.id`, [orderId, companyId, teamId, establishmentId]);
+    return corrective.rows[0] || null;
+  }
+  const result = await pool.query(`DELETE FROM agenda_services ag USING equipment eq, units u, clients c WHERE ag.id = $1 AND ag.status IN ('released', 'planned', 'scheduled', 'in_progress', 'partially_completed', 'pending_weather', 'pending_capacity') AND eq.id = ag.equipment_id AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $2 AND ($3::bigint IS NULL OR ag.team_id = $3) AND ($4::bigint IS NULL OR COALESCE(eq.establishment_id,u.establishment_id)=$4) RETURNING ag.id`, [orderId, companyId, teamId, establishmentId]);
   return result.rows[0] || null;
 }
 

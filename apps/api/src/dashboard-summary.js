@@ -36,6 +36,7 @@ async function handleDashboardSummary(request, response, user, url) {
     const bounds = periodBounds(period);
     const companyId = user.companyId;
     const establishmentId = fullAdmin(user) ? null : user.establishmentId;
+    if (!fullAdmin(user) && !establishmentId) return json(response, 403, { error: 'forbidden' }, request);
     const teamScope = establishmentId ? ' AND e.id = $2' : '';
     const teamParams = establishmentId
       ? [companyId, establishmentId]
@@ -55,14 +56,18 @@ async function handleDashboardSummary(request, response, user, url) {
        FROM teams t
        JOIN establishments e ON e.id = t.establishment_id
        LEFT JOIN (
-         SELECT team_id,
+         SELECT ag.team_id,
                 COUNT(*) FILTER (WHERE status = 'completed')::int AS realizadas,
                 COUNT(*) FILTER (WHERE status NOT IN ('pending_weather', 'pending_capacity', 'cancelled'))::int AS meta,
                 COUNT(*) FILTER (WHERE status IN ('in_progress', 'partially_completed'))::int AS em_execucao,
                 COUNT(*) FILTER (WHERE status NOT IN ('completed', 'cancelled', 'pending_weather', 'pending_capacity')
                   AND scheduled_for < (current_timestamp AT TIME ZONE 'America/Sao_Paulo')::date)::int AS atrasados
-         FROM agenda_services
-         GROUP BY team_id
+         FROM agenda_services ag
+         JOIN equipment eq ON eq.id=ag.equipment_id
+         JOIN units u ON u.id=eq.unit_id
+         JOIN clients c ON c.id=u.client_id
+         WHERE c.company_id=$1 ${establishmentId ? 'AND COALESCE(eq.establishment_id,u.establishment_id)=$2' : ''}
+         GROUP BY ag.team_id
        ) ag ON ag.team_id = t.id
        LEFT JOIN (
          SELECT o.team_id,
@@ -73,7 +78,8 @@ async function handleDashboardSummary(request, response, user, url) {
                   AND o.scheduled_for < (current_timestamp AT TIME ZONE 'America/Sao_Paulo')::date)::int AS atrasados
          FROM service_orders o
          JOIN teams order_team ON order_team.id = o.team_id
-         WHERE order_team.company_id = $1
+         LEFT JOIN units u ON u.id=o.unit_id
+         WHERE order_team.company_id = $1 ${osScope}
            AND o.status <> 'cancelled'
          GROUP BY o.team_id
        ) os ON os.team_id = t.id

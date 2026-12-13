@@ -108,7 +108,9 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _restore() async {
     if (widget.remoteAuth) {
-      final session = await _storage.read();
+      final savedSession = await _storage.read();
+      final session = savedSession?.role == 'technician' ? savedSession : null;
+      if (savedSession != null && session == null) await _storage.clear();
       if (session != null) {
         final biometricAvailable = await _biometric.isAvailable();
         if (biometricAvailable) {
@@ -265,7 +267,8 @@ class _AppShellState extends State<AppShell> {
       builder: (_) => MachinesPage(
         api: widget.api,
         token: widget.session.token,
-        role: widget.session.role,
+        technicianId: widget.session.technician['id']?.toString(),
+        teamId: widget.session.team['id']?.toString(),
       ),
     ),
   );

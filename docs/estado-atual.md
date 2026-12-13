@@ -13,8 +13,7 @@ homologação em produção.
   qualidade do ar e movimentação.
 - Cadastro de O.S. com equipe escolhida manualmente; o tipo do serviço continua
   definindo o checklist e o tratamento operacional.
-- Escopo administrativo separado: `admin_technical` opera o HU, `admin_financial`
-  opera o AEHU e `admin` administra os dois estabelecimentos.
+- Dois perfis administrativos. O Administrador HU opera HU e AEHU. O Administrador AEHU usa conta própria vinculada ao AEHU. O antigo perfil Técnico HU não é aceito no login. Os dois perfis administrativos entram apenas na web. Técnicos de campo entram apenas no APK com o login da equipe.
 - Aplicativo Flutter com login, rota do dia, checklists dinâmicos, fotos, GPS,
   assinatura quando aplicável e sincronização idempotente com o ledger.
 - Link seguro de coleta laboratorial para ordens de qualidade do ar.

@@ -65,7 +65,7 @@ test('C.Custo preenche orgao solicitante e Orgao HU/AEHU permanece separado', ()
 });
 
 test('importacao UEL permite instalar como movimentacao sem FUEL ou unidade', async (t) => {
-  const user = { userId: 1, companyId: 2, role: 'admin_technical', establishmentId: 10 };
+  const user = { userId: 1, companyId: 2, role: 'admin', establishmentId: 10 };
   let insertedValues;
   const queryMock = mock.method(pool, 'query', async (sql, params = []) => {
     if (sql.includes('FROM service_prices')) return { rows: [{ id: 5, unit_price: '1.00' }] };
@@ -99,7 +99,7 @@ test('importacao UEL recusa corretiva sem identificador do equipamento', async (
   const response = await callImport({ requestNumber: '030002/2026', requestDate: '2026-11-04', priority: 'normal',
     serviceCode: '223', serviceTypeName: 'CONSERTO DE CONDICIONADOR DE AR', serviceType: 'corrective',
     executionLocation: 'FARMÃCIA', serviceDescription: 'AR NÃƒO ESTÃ GELANDO', equipmentIdentifier: '',
-    quantity: 1, status: 'planned', dispatchStatus: 'pending' }, { userId: 1, companyId: 2, role: 'admin_technical' });
+    quantity: 1, status: 'planned', dispatchStatus: 'pending' }, { userId: 1, companyId: 2, role: 'admin' });
   assert.equal(response.status, 400);
   assert.equal(response.body.error, 'equipment_identifier_required');
 });

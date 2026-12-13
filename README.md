@@ -14,7 +14,7 @@ Sistema independente para gestão de manutenção de climatização e do Plano d
 ### Administração e operação
 
 - Frota e unidades segregadas entre HU e AEHU, com identificação patrimonial, setor, dados técnicos, criticidade e QR de equipamento.
-- Perfis administrativos `admin`, `admin_technical` (HU) e `admin_financial` (AEHU); a autorização deve ser aplicada na API, além da navegação da interface.
+- Dois perfis administrativos. O Administrador HU (`admin`) opera HU e AEHU. O Administrador AEHU (`admin_financial`) usa conta própria e opera só o AEHU. A API verifica o estabelecimento da conta e do registro. Os dois perfis administrativos entram apenas na web. Técnicos de campo entram apenas no APK com o login da equipe.
 - Cadastro de empresa contratada, contrato, local de execução, equipes, composição, técnicos, auxiliares, papéis e certificações.
 - Agenda preventiva com periodicidade por serviço e criticidade, geração diária, capacidade, filtros, dias não úteis, modos por equipe, redistribuição e indicadores de ordens pendentes e concluídas. Clima é informativo e ajuda a identificar restrições para trabalho externo.
 - Ordens de serviço para corretiva, filtros e preventivas, dutos, exaustão, cortina de ar, pressão, qualidade do ar e movimentação. O tipo determina o checklist; a administração pode indicar a equipe.

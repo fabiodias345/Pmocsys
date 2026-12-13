@@ -3,7 +3,7 @@ const agendaMessage = () => document.querySelector('#agenda-message');
 function announce(message) { const node = agendaMessage(); if (node) { node.textContent = message; node.classList.add('success'); } }
 const token = localStorage.getItem('pmocsys_token');
 const user = JSON.parse(localStorage.getItem('pmocsys_user') || 'null');
-const canConfigureOperations = ['admin', 'admin_technical', 'admin_financial'].includes(user?.role);
+const canConfigureOperations = ['admin', 'admin_financial'].includes(user?.role);
 
 const dateSelect = document.querySelector('#agenda-date');
 const datePicker = document.querySelector('#agenda-date-picker');
@@ -13,10 +13,10 @@ else {
   const name = user.full_name || 'Usuário';
   document.querySelector('#user-name').textContent = name;
   document.querySelector('#user-initial').textContent = name.trim().charAt(0).toUpperCase();
-  if (['admin', 'admin_technical', 'admin_financial'].includes(user.role)) {
+  if (['admin', 'admin_financial'].includes(user.role)) {
     document.querySelector('#clear-day').hidden = false;
     document.querySelector('#clear-all-days').hidden = false;
-    document.querySelector('#manage-blocked').hidden = false;
+    document.querySelector('#manage-blocked').hidden = user.role !== 'admin';
   } else {
     document.querySelector('#classification-panel').hidden = true;
   }
@@ -247,8 +247,8 @@ function renderOrderLegacy(order) {
   const label = `${serviceLabels[order.serviceType] || order.serviceType} · ${serviceDurationMinutes[order.serviceType] || ''} min`;
   const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
   const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
-  const removeButton = user.role === 'admin' ? `<button class="remove" type="button" aria-label="Remover serviço da agenda" data-remove="${order.id}" title="Remover deste dia">✕</button>` : '';
-  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
+  const removeButton = user.role === 'admin' ? `<button class="remove" type="button" aria-label="Remover serviço da agenda" data-remove="${order.id}" data-source="${agendaOrderSource(order)}" title="Remover deste dia">✕</button>` : '';
+  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}" data-source="${agendaOrderSource(order)}">Concluir</button>${removeButton}` : removeButton;
   return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '—')} · ${escapeHtml(label)}</b><small>${escapeHtml(order.location || order.sector || '')}${overdue ? ' · <em>atrasado</em>' : ''} · ${escapeHtml(statusLabel)}${order.weatherReason ? ` · ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '—')}</span>${actions}</li>`;
 }
 
@@ -256,8 +256,8 @@ function renderOrder(order) {
   const label = serviceLabels[order.serviceType] || order.serviceType;
   const overdue = order.status !== 'completed' && order.scheduledFor < selectedDate();
   const statusLabel = { released: 'Liberado', in_progress: 'Em andamento', partially_completed: 'Parcialmente executado', pending_weather: 'Pendente por chuva', pending_capacity: 'Pendente por capacidade' }[order.status] || order.status;
-  const removeButton = canConfigureOperations ? `<button class="remove" type="button" aria-label="Remover servi&ccedil;o da agenda" data-remove="${order.id}" title="Remover deste dia">&times;</button>` : '';
-  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}">Concluir</button>${removeButton}` : removeButton;
+  const removeButton = canConfigureOperations ? `<button class="remove" type="button" aria-label="Remover servi&ccedil;o da agenda" data-remove="${order.id}" data-source="${agendaOrderSource(order)}" title="Remover deste dia">&times;</button>` : '';
+  const actions = !['completed', 'pending_weather', 'pending_capacity'].includes(order.status) && order.serviceType !== 'corrective' ? `<button class="conclude" type="button" data-complete="${order.id}" data-source="${agendaOrderSource(order)}">Concluir</button>${removeButton}` : removeButton;
   const place = [order.location, order.sector].filter(Boolean).join(' &middot; ') || 'Local n&atilde;o informado';
   return `<li class="order-item ${order.status === 'completed' ? 'done' : ''}${overdue ? ' overdue' : ''}"><div class="order-main"><b>${escapeHtml(order.fuel || '&mdash;')} &middot; ${escapeHtml(label)}</b><small>Local: ${escapeHtml(place)} &middot; ${escapeHtml(statusLabel)}${overdue ? ' &middot; atrasado' : ''}${order.weatherReason ? ` &middot; ${escapeHtml(order.weatherReason)}` : ''}</small></div><span class="badge ${criticalityClass(order.criticality)}">${escapeHtml(order.criticality || '&mdash;')}</span>${actions}</li>`;
 }
@@ -519,17 +519,21 @@ async function generateAgenda() {
   }
 }
 
-async function completeOrder(orderId) {
+function agendaOrderSource(order) {
+  return ['filter_cleaning', 'hygienization', 'condenser_cleaning'].includes(order.serviceType) ? 'agenda' : 'service_order';
+}
+
+async function completeOrder(orderId, source) {
   try {
-    await request(`/agenda/services/${orderId}/complete`, { method: 'POST' });
+    await request(`/agenda/services/${orderId}/complete?source=${source}`, { method: 'POST' });
     await loadAgenda();
   } catch (error) { alert(error.message); }
 }
 
-async function removeOrder(orderId) {
+async function removeOrder(orderId, source) {
   if (!confirm('Remover este serviço da agenda? A máquina voltará a ficar pendente e poderá ser agendada novamente.')) return;
   try {
-    await request(`/agenda/services/${orderId}`, { method: 'DELETE' });
+    await request(`/agenda/services/${orderId}?source=${source}`, { method: 'DELETE' });
     await loadAgenda();
   } catch (error) { alert(error.message); }
 }
@@ -698,8 +702,8 @@ document.querySelector('#teams-section').addEventListener('click', (event) => {
       if (!details.hidden) details.querySelector('[data-team-search]')?.focus();
     }
   }
-  if (complete) completeOrder(complete.dataset.complete);
-  if (remove) removeOrder(remove.dataset.remove);
+  if (complete) completeOrder(complete.dataset.complete, complete.dataset.source);
+  if (remove) removeOrder(remove.dataset.remove, remove.dataset.source);
 });
 document.querySelector('#teams-section').addEventListener('input', (event) => {
   const search = event.target.closest('[data-team-search]');

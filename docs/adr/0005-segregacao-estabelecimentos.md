@@ -16,7 +16,7 @@ estabelecimento quando aplicável. A API é responsável por aplicar o escopo de
 filtros da interface não são controle de autorização.
 
 O administrador geral pode operar os dois estabelecimentos. Os perfis administrativos
-restritos operam dentro de seu escopo: `admin_technical` no HU e `admin_financial` no AEHU.
+do AEHU operam apenas o AEHU. O Administrador HU (`admin`) opera HU e AEHU. O identificador interno `admin_financial` representa o Administrador AEHU.
 
 ## Consequências
 

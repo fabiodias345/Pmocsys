@@ -57,8 +57,7 @@
   try { sessionUser = JSON.parse(localStorage.getItem('pmocsys_user') || 'null'); } catch {}
   const permittedPages = {
     admin: links.map((link) => link[1].slice(2)),
-    admin_technical: links.map((link) => link[1].slice(2)).filter((page) => !['empresas.html', 'usuarios.html', 'pagamentos.html'].includes(page)),
-    admin_financial: links.map((link) => link[1].slice(2)).filter((page) => !['empresas.html', 'usuarios.html', 'pagamentos.html', 'pmoc.html'].includes(page))
+    admin_financial: links.map((link) => link[1].slice(2)).filter((page) => !['empresas.html', 'usuarios.html', 'pagamentos.html'].includes(page))
   }[sessionUser?.role] || [];
   const nav = header.querySelector('nav');
   const user = header.querySelector('.user');

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const PDFDocument = require('pdfkit');
 const { pool } = require('./db');
+const { fullAdmin, webAdmin, sameEstablishment } = require('./access');
 const { sendGmailEmail } = require('./gmail-email');
 const { hasCompleteEvidence, completedPmocRecords } = require('./pmoc-eligibility');
 const { drawMachineSheet } = require('./pmoc-machine-sheet');
@@ -483,16 +484,26 @@ async function handlePmocClosing(request, response, user, url) {
     response.end();
     return true;
   }
-  if (!user || !['admin', 'admin_technical'].includes(user.role)) return json(403, { error: 'forbidden' });
+  if (!webAdmin(user) || (!fullAdmin(user) && !user.establishmentId)) return json(403, { error: 'forbidden' });
+  const scope = fullAdmin(user) ? null : user.establishmentId;
+  const defaultCode = scope ? 'AEHU' : 'HU';
+  const requestedCode = (value) => String(value || defaultCode);
+  if (scope && ['/pmoc/recipients', '/pmoc/monthly-close', '/pmoc/dossiers'].includes(url.pathname)) return json(403, { error: 'forbidden' });
+  const mayAccessCode = async (code) => !scope || (code === 'AEHU' && Boolean((await pool.query(
+    'SELECT id FROM establishments WHERE id=$1 AND company_id=$2 AND code=$3 AND active=true',
+    [scope, user.companyId, code],
+  )).rows[0]));
   if (url.pathname === '/pmoc/signed-recipients' && request.method === 'GET') {
-    const code = url.searchParams.get('establishment') || 'HU';
+    const code = requestedCode(url.searchParams.get('establishment'));
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
     const result = await pool.query(`SELECT r.id,r.label,r.email,r.active,e.code AS establishment FROM pmoc_signed_recipients r
-      JOIN establishments e ON e.id=r.establishment_id WHERE r.company_id=$1 AND e.code=$2 ORDER BY r.label`, [user.companyId, code]);
+      JOIN establishments e ON e.id=r.establishment_id WHERE r.company_id=$1 AND e.code=$2 AND ($3::bigint IS NULL OR e.id=$3) ORDER BY r.label`, [user.companyId, code, scope]);
     return json(200, { recipients: result.rows });
   }
   if (url.pathname === '/pmoc/signed-recipients' && request.method === 'PUT') {
-    const code = url.searchParams.get('establishment') || 'HU';
+    const code = requestedCode(url.searchParams.get('establishment'));
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
     const { recipients = [] } = await readBody();
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -500,7 +511,7 @@ async function handlePmocClosing(request, response, user, url) {
     const labels = recipients.map((item) => String(item.label).trim().toLocaleLowerCase('pt-BR'));
     if (new Set(labels).size !== labels.length) return json(400, { error: 'duplicate_recipient_sector' });
     const establishment = (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0];
-    if (!establishment) return json(404, { error: 'establishment_not_found' });
+    if (!establishment || !sameEstablishment(user, establishment.id)) return json(404, { error: 'establishment_not_found' });
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -514,25 +525,27 @@ async function handlePmocClosing(request, response, user, url) {
     return json(200, { recipients: (await pool.query(`SELECT id,label,email,active FROM pmoc_signed_recipients WHERE company_id=$1 AND establishment_id=$2 ORDER BY label`, [user.companyId, establishment.id])).rows });
   }
   if (url.pathname === '/pmoc/signed-deliveries' && request.method === 'GET') {
-    const code = url.searchParams.get('establishment') || 'HU';
+    const code = requestedCode(url.searchParams.get('establishment'));
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
     const result = await pool.query(`SELECT x.id,x.status,x.attempts,x.sent_at,x.last_error,d.id AS dossier_id,d.period,d.kind,d.sector,e.code AS establishment,r.label,
       CASE WHEN d.kind='partial' THEN d.recipient_emails[array_position(d.recipient_ids,x.recipient_id)] ELSE r.email END AS email
       FROM pmoc_signed_deliveries x JOIN pmoc_dossiers d ON d.id=x.dossier_id
       JOIN establishments e ON e.id=d.establishment_id JOIN pmoc_signed_recipients r ON r.id=x.recipient_id
-      WHERE d.company_id=$1 AND e.code=$2 ORDER BY d.period DESC,x.updated_at DESC LIMIT 100`, [user.companyId, code]);
+      WHERE d.company_id=$1 AND e.code=$2 AND ($3::bigint IS NULL OR e.id=$3) ORDER BY d.period DESC,x.updated_at DESC LIMIT 100`, [user.companyId, code, scope]);
     return json(200, { deliveries: result.rows });
   }
   const resendMatch = url.pathname.match(/^\/pmoc\/signed-deliveries\/(\d+)\/resend$/);
   if (resendMatch && request.method === 'POST') {
     const delivery = (await pool.query(`SELECT x.dossier_id,x.recipient_id FROM pmoc_signed_deliveries x
-      JOIN pmoc_dossiers d ON d.id=x.dossier_id WHERE x.id=$1 AND d.company_id=$2`, [resendMatch[1], user.companyId])).rows[0];
+      JOIN pmoc_dossiers d ON d.id=x.dossier_id WHERE x.id=$1 AND d.company_id=$2 AND ($3::bigint IS NULL OR d.establishment_id=$3)`, [resendMatch[1], user.companyId, scope])).rows[0];
     if (!delivery) return json(404, { error: 'delivery_not_found' });
     try { const result = await deliverSignedPdf(delivery.dossier_id, delivery.recipient_id, { force: true }); return json(200, { result }); }
     catch (error) { return json(409, { error: error.message }); }
   }
   if (url.pathname === '/pmoc/partial-sectors' && request.method === 'GET') {
-    const code = url.searchParams.get('establishment') || 'HU';
+    const code = requestedCode(url.searchParams.get('establishment'));
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     const period = url.searchParams.get('period') || previousPeriod();
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return json(400, { error: 'invalid_period' });
@@ -541,7 +554,8 @@ async function handlePmocClosing(request, response, user, url) {
   }
   if (url.pathname === '/pmoc/partial-dossiers' && request.method === 'POST') {
     const body = await readBody();
-    const code = String(body.establishment || 'HU');
+    const code = requestedCode(body.establishment);
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     const period = String(body.period || '');
     const sector = body.sector == null || body.sector === '' ? null : String(body.sector).trim();
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
@@ -554,18 +568,19 @@ async function handlePmocClosing(request, response, user, url) {
     }
   }
   if (url.pathname === '/pmoc/partial-dossiers' && request.method === 'GET') {
-    const code = url.searchParams.get('establishment') || 'HU';
+    const code = requestedCode(url.searchParams.get('establishment'));
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     if (!['HU', 'AEHU'].includes(code)) return json(400, { error: 'invalid_establishment' });
     const dossiers = (await pool.query(`SELECT d.id,d.period,d.sector,d.status,d.record_count,d.revision,d.assinafy_status,d.signed_at,d.created_at,
       d.signed_pdf_path IS NOT NULL AS has_signed_pdf
       FROM pmoc_dossiers d JOIN establishments e ON e.id=d.establishment_id
-      WHERE d.company_id=$1 AND d.kind='partial' AND e.code=$2 ORDER BY d.created_at DESC,d.id DESC LIMIT 100`, [user.companyId, code])).rows;
+      WHERE d.company_id=$1 AND d.kind='partial' AND e.code=$2 AND ($3::bigint IS NULL OR e.id=$3) ORDER BY d.created_at DESC,d.id DESC LIMIT 100`, [user.companyId, code, scope])).rows;
     return json(200, { dossiers });
   }
   const partialDeleteMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)$/);
   if (partialDeleteMatch && request.method === 'DELETE') {
     const dossier = (await pool.query(`SELECT id,status,assinafy_id,pdf_path,signed_pdf_path FROM pmoc_dossiers
-      WHERE id=$1 AND company_id=$2 AND kind='partial'`, [partialDeleteMatch[1], user.companyId])).rows[0];
+      WHERE id=$1 AND company_id=$2 AND kind='partial' AND ($3::bigint IS NULL OR establishment_id=$3)`, [partialDeleteMatch[1], user.companyId, scope])).rows[0];
     if (!dossier) return json(404, { error: 'partial_dossier_not_found' });
     if (dossier.status !== 'failed') return json(409, { error: 'partial_dossier_not_failed' });
     if (dossier.assinafy_id) {
@@ -578,7 +593,7 @@ async function handlePmocClosing(request, response, user, url) {
   }
   const partialPdfMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)\/pdf$/);
   if (partialPdfMatch && request.method === 'GET') {
-    const dossier = (await pool.query("SELECT pdf_path,pdf_hash,signed_pdf_path,status FROM pmoc_dossiers WHERE id=$1 AND company_id=$2 AND kind='partial'", [partialPdfMatch[1], user.companyId])).rows[0];
+    const dossier = (await pool.query("SELECT pdf_path,pdf_hash,signed_pdf_path,status FROM pmoc_dossiers WHERE id=$1 AND company_id=$2 AND kind='partial' AND ($3::bigint IS NULL OR establishment_id=$3)", [partialPdfMatch[1], user.companyId, scope])).rows[0];
     if (!dossier) return json(404, { error: 'partial_dossier_not_found' });
     const signed = url.searchParams.get('signed') === 'true';
     const file = signed ? dossier.signed_pdf_path : dossier.pdf_path;
@@ -592,6 +607,10 @@ async function handlePmocClosing(request, response, user, url) {
   }
   const partialSendMatch = url.pathname.match(/^\/pmoc\/partial-dossiers\/(\d+)\/send$/);
   if (partialSendMatch && request.method === 'POST') {
+    if (scope) {
+      const dossier = (await pool.query("SELECT id FROM pmoc_dossiers WHERE id=$1 AND company_id=$2 AND establishment_id=$3 AND kind='partial'", [partialSendMatch[1], user.companyId, scope])).rows[0];
+      if (!dossier) return json(404, { error: 'partial_dossier_not_found' });
+    }
     try { return json(200, { dossier: await sendPartialDossier(user.companyId, partialSendMatch[1]) }); }
     catch (error) {
       const conflict = ['partial_dossier_already_sent', 'partial_pdf_changed', 'partial_pdf_unavailable'];
@@ -599,7 +618,8 @@ async function handlePmocClosing(request, response, user, url) {
     }
   }
   if (request.method === 'GET' && url.pathname === '/pmoc/preview') {
-    const code = url.searchParams.get('establishment') || 'HU';
+    const code = requestedCode(url.searchParams.get('establishment'));
+    if (!await mayAccessCode(code)) return json(403, { error: 'forbidden' });
     const period = url.searchParams.get('period') || previousPeriod();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return json(400, { error: 'invalid_period' });
     try {
