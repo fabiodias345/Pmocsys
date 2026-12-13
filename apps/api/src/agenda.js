@@ -1,7 +1,7 @@
 const { pool } = require('./db');
 const { generateAgenda, listAgenda, completeOrder, removeAgendaService, clearAgenda, allowedServiceTypes, openCorrectiveEstablishments, nextAvailableWorkingDay, listNonWorkingDays, listDailyOperations, DAILY_OPERATION_MODES } = require('./scheduler');
 const { weatherForCompany } = require('./weather');
-const { technicalAdmin, fullAdmin } = require('./access');
+const { technicalAdmin, fullAdmin, sameEstablishment } = require('./access');
 
 const TEAM_ROLES = ['general', 'filter', 'hygienization', 'corrective', 'room_pressure', 'room_air_quality', 'room_evaluations'];
 const ROOM_EVALUATION_ROLES = ['room_pressure', 'room_air_quality', 'room_evaluations'];
@@ -31,26 +31,15 @@ const dateKey = (value) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-async function userTeam(user) {
-  const result = await pool.query('SELECT team_id FROM users WHERE id = $1', [user.userId]);
-  return result.rows[0]?.team_id || null;
-}
-
 function invalid(response, error, status = 400) {
   return json(response, status, { error });
-}
-
-async function visibilityEstablishmentId(user) {
-  if (generalAdmin(user) || !['admin_technical', 'admin_financial'].includes(user.role)) return user.establishmentId || null;
-  const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
-  return (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id || null;
 }
 
 async function listTeams(user) {
   const params = [user.companyId];
   let scope = '';
   if (!generalAdmin(user)) {
-    params.push(await visibilityEstablishmentId(user));
+    params.push(user.establishmentId);
     scope = ' AND t.establishment_id = $2';
   }
   return pool.query(`SELECT t.id, t.name, t.role, t.capacity_minutes AS "capacityMinutes", t.active,
@@ -87,7 +76,7 @@ async function saveAgendaStandard(user, teamId, body) {
     LEFT JOIN team_agenda_standards s ON s.company_id = t.company_id AND s.team_id = t.id
     WHERE t.id = $1 AND t.company_id = $2 AND t.active = true`, [teamId, user.companyId])).rows[0];
   if (!team) throw Object.assign(new Error('team_not_found'), { status: 404 });
-  if (!generalAdmin(user) && String(team.establishmentId) !== String(await visibilityEstablishmentId(user))) {
+  if (!generalAdmin(user) && String(team.establishmentId) !== String(user.establishmentId)) {
     throw Object.assign(new Error('forbidden'), { status: 403 });
   }
   const filterCleaning = body.filterCleaning === undefined ? Number(team.filterCleaning) : Number(body.filterCleaning);
@@ -166,6 +155,7 @@ async function saveDailyOperations(user, body) {
       const team = await client.query('SELECT id, establishment_id FROM teams WHERE id = $1 AND company_id = $2 AND active = true', [teamId, user.companyId]);
       if (!team.rows[0]) throw Object.assign(new Error('team_not_found'), { status: 404 });
       const targetEstablishmentId = item.targetEstablishmentId ? Number(item.targetEstablishmentId) : team.rows[0].establishment_id;
+      if (!sameEstablishment(user, team.rows[0].establishment_id) || !sameEstablishment(user, targetEstablishmentId)) throw Object.assign(new Error('forbidden'), { status: 403 });
       const establishment = await client.query('SELECT id FROM establishments WHERE id = $1 AND company_id = $2 AND active = true', [targetEstablishmentId, user.companyId]);
       if (!establishment.rows[0]) throw Object.assign(new Error('establishment_not_found'), { status: 404 });
       const serviceTypes = Array.isArray(item.serviceTypes) ? [...new Set(item.serviceTypes.filter((type) => DAILY_SERVICE_TYPES.has(type)))] : [];
@@ -199,6 +189,7 @@ async function saveDailyOperations(user, body) {
 
 async function handleAgenda(request, response, user, url) {
   try {
+    if (!admin(user) || (!generalAdmin(user) && !user.establishmentId)) return invalid(response, 'forbidden', 403);
     // --- Equipes ---
     if (request.method === 'GET' && url.pathname === '/teams') {
       const result = await listTeams(user);
@@ -212,6 +203,7 @@ async function handleAgenda(request, response, user, url) {
       const capacityMinutes = Number(body.capacityMinutes) || 480;
       const role = nullable(body.role) || 'general';
       if (!name || !establishmentId) return invalid(response, 'name_and_establishment_required');
+      if (!sameEstablishment(user, establishmentId)) return invalid(response, 'establishment_not_found', 404);
       if (!TEAM_ROLES.includes(role)) return invalid(response, 'invalid_team_role');
       if (laboratoryRole(role) && !validLaboratoryResponsible(body)) return invalid(response, 'laboratory_responsible_required');
       const establishment = await pool.query('SELECT id FROM establishments WHERE id = $1 AND company_id = $2', [establishmentId, user.companyId]);
@@ -224,20 +216,21 @@ async function handleAgenda(request, response, user, url) {
     if (request.method === 'PATCH' && teamMatch) {
       if (!admin(user)) return invalid(response, 'forbidden', 403);
       const fixed = await pool.query(
-        'SELECT is_fixed FROM teams WHERE id = $1 AND company_id = $2',
-        [Number(teamMatch[1]), user.companyId],
+        'SELECT is_fixed FROM teams WHERE id = $1 AND company_id = $2 AND ($3::bigint IS NULL OR establishment_id=$3)',
+        [Number(teamMatch[1]), user.companyId, user.establishmentId || null],
       );
       if (!fixed.rows[0]) return invalid(response, 'team_not_found', 404);
       if (fixed.rows[0].is_fixed) return invalid(response, 'fixed_team_cannot_be_changed', 409);
       const body = await readBody(request);
       const role = nullable(body.role);
       if (role && !TEAM_ROLES.includes(role)) return invalid(response, 'invalid_team_role');
-      const result = await pool.query(`UPDATE teams SET name = COALESCE($2, name), role = COALESCE($3, role), capacity_minutes = COALESCE($4, capacity_minutes), active = COALESCE($5, active) WHERE id = $1 AND company_id = $6 RETURNING id, name, role, capacity_minutes, active`, [Number(teamMatch[1]), nullable(body.name), role, body.capacityMinutes ? Number(body.capacityMinutes) : null, body.active === undefined ? null : Boolean(body.active), user.companyId]);
+      const result = await pool.query(`UPDATE teams SET name = COALESCE($2, name), role = COALESCE($3, role), capacity_minutes = COALESCE($4, capacity_minutes), active = COALESCE($5, active) WHERE id = $1 AND company_id = $6 AND ($7::bigint IS NULL OR establishment_id=$7) RETURNING id, name, role, capacity_minutes, active`, [Number(teamMatch[1]), nullable(body.name), role, body.capacityMinutes ? Number(body.capacityMinutes) : null, body.active === undefined ? null : Boolean(body.active), user.companyId, user.establishmentId || null]);
+      if (!result.rows[0]) return invalid(response, 'team_not_found', 404);
       return json(response, 200, { team: result.rows[0] }, request);
     }
     const userTeamMatch = url.pathname.match(/^\/users\/(\d+)\/team$/);
     if (request.method === 'PATCH' && userTeamMatch) {
-      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      if (!generalAdmin(user)) return invalid(response, 'forbidden', 403);
       const body = await readBody(request);
       const teamId = body.teamId ? Number(body.teamId) : null;
       if (teamId) {
@@ -270,13 +263,13 @@ async function handleAgenda(request, response, user, url) {
     }
     const blockedMatch = url.pathname.match(/^\/agenda\/non-working\/(\d+)$/);
     if (request.method === 'DELETE' && blockedMatch) {
-      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      if (!generalAdmin(user)) return invalid(response, 'forbidden', 403);
       const result = await pool.query(`DELETE FROM non_working_days WHERE id = $1 AND company_id = $2 RETURNING id`, [Number(blockedMatch[1]), user.companyId]);
       if (!result.rows[0]) return invalid(response, 'blocked_day_not_found', 404);
       return json(response, 200, { removed: true, id: result.rows[0].id }, request);
     }
     if (request.method === 'POST' && url.pathname === '/agenda/non-working') {
-      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      if (!generalAdmin(user)) return invalid(response, 'forbidden', 403);
       const body = await readBody(request);
       const date = nullable(body.date);
       if (!datePattern.test(date || '')) return invalid(response, 'invalid_date');
@@ -301,9 +294,10 @@ async function handleAgenda(request, response, user, url) {
       return json(response, 200, { standard }, request);
     }
     if (request.method === 'GET' && url.pathname === '/agenda/operations') {
+      if (!admin(user)) return invalid(response, 'forbidden', 403);
       const date = nullable(url.searchParams.get('date'));
       if (!datePattern.test(date || '')) return invalid(response, 'invalid_date');
-      const operations = await listDailyOperations({ companyId: user.companyId, date });
+      const operations = await listDailyOperations({ companyId: user.companyId, date, establishmentId: user.establishmentId || null });
       return json(response, 200, { date, operations }, request);
     }
     if (request.method === 'PUT' && url.pathname === '/agenda/operations') {
@@ -322,9 +316,10 @@ async function handleAgenda(request, response, user, url) {
         await client.query('BEGIN');
         const result = await client.query(`DELETE FROM team_daily_operations
           WHERE company_id = $1 AND team_id = $2 AND target_date = $3
+            AND ($4::bigint IS NULL OR (COALESCE(target_establishment_id,$4)=$4 AND EXISTS (SELECT 1 FROM teams t WHERE t.id=$2 AND t.establishment_id=$4)))
           RETURNING id, team_id AS "teamId", target_date AS "targetDate", mode,
             target_establishment_id AS "targetEstablishmentId", service_types AS "serviceTypes",
-            priority, reason`, [user.companyId, Number(operationMatch[1]), date]);
+            priority, reason`, [user.companyId, Number(operationMatch[1]), date, user.establishmentId || null]);
         if (!result.rows[0]) {
           await client.query('ROLLBACK');
           return invalid(response, 'operation_not_found', 404);
@@ -365,16 +360,15 @@ async function handleAgenda(request, response, user, url) {
       const scheduleMode = ['automatic', 'manual'].includes(body.scheduleMode) ? body.scheduleMode : null;
       const manualAssignments = Array.isArray(body.manualAssignments) ? body.manualAssignments : [];
       if (scheduleMode === 'manual' && manualAssignments.some((item) => !Number.isInteger(Number(item?.teamId)) || !['filter', 'hygienization', 'corrective', 'disabled'].includes(item?.mode) || (item?.preventiveStage != null && !['evaporator', 'condenser', 'both'].includes(item.preventiveStage)))) return invalid(response, 'invalid_manual_assignment');
-      const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes, quantities, scheduleMode, manualAssignments, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
+      const result = await generateAgenda({ companyId: user.companyId, date, thresholdPct, modes, quantities, scheduleMode, manualAssignments, establishmentId: generalAdmin(user) ? null : user.establishmentId });
       return json(response, 200, result, request);
     }
     if (request.method === 'GET' && url.pathname === '/agenda') {
       const date = nullable(url.searchParams.get('date')) || await nextAvailableWorkingDay(user.companyId);
       if (!datePattern.test(date)) return invalid(response, 'invalid_date');
-      const scope = generalAdmin(user) ? { teamId: null, establishmentId: null } : user.role === 'technician' ? { teamId: await userTeam(user), establishmentId: null } : { teamId: null, establishmentId: await visibilityEstablishmentId(user) };
-      const rows = await listAgenda({ companyId: user.companyId, date, ...scope });
+      const rows = await listAgenda({ companyId: user.companyId, date, establishmentId: user.establishmentId || null });
       const teams = await listTeams(user);
-      const operations = await listDailyOperations({ companyId: user.companyId, date });
+      const operations = await listDailyOperations({ companyId: user.companyId, date, establishmentId: user.establishmentId || null });
       // Quando a data consultada é feriado nacional ou bloqueio manual da
       // empresa, a tela mostra um aviso em vez de uma agenda vazia confusa.
       const blockedDays = await listNonWorkingDays({ companyId: user.companyId, from: date, to: date });
@@ -391,22 +385,25 @@ async function handleAgenda(request, response, user, url) {
       if (!reason) return invalid(response, 'repeat_authorization_reason_required');
       const result = await pool.query(`UPDATE agenda_services SET repeat_authorized = true,
           repeat_authorized_by = $2, repeat_authorized_at = now(), repeat_authorization_reason = $3
-        WHERE id = $1 AND repeat_authorized = false RETURNING id`, [Number(authorizeRepeatMatch[1]), user.userId, reason]);
+        FROM equipment eq JOIN units u ON u.id=eq.unit_id JOIN clients c ON c.id=u.client_id
+        WHERE agenda_services.id=$1 AND agenda_services.equipment_id=eq.id AND repeat_authorized=false
+          AND c.company_id=$4 AND ($5::bigint IS NULL OR COALESCE(eq.establishment_id,u.establishment_id)=$5)
+        RETURNING agenda_services.id`, [Number(authorizeRepeatMatch[1]), user.userId, reason, user.companyId, user.establishmentId || null]);
       if (!result.rows[0]) return invalid(response, 'service_not_found_or_already_authorized', 404);
       return json(response, 200, { authorized: true, orderId: result.rows[0].id }, request);
     }
     if (request.method === 'POST' && completeMatch) {
-      if (user.role === 'viewer') return invalid(response, 'forbidden', 403);
-      const teamId = admin(user) ? null : await userTeam(user);
-      const completed = await completeOrder({ companyId: user.companyId, orderId: Number(completeMatch[1]), teamId });
+      const source = url.searchParams.get('source');
+      if (!['agenda', 'service_order'].includes(source)) return invalid(response, 'order_source_required');
+      const completed = await completeOrder({ companyId: user.companyId, orderId: Number(completeMatch[1]), teamId: null, source, establishmentId: user.establishmentId || null });
       if (!completed) return invalid(response, 'order_not_found_or_not_yours', 404);
       return json(response, 200, { completed: true, orderId: completed.id }, request);
     }
     const removeMatch = url.pathname.match(/^\/agenda\/services\/(\d+)$/);
     if (request.method === 'DELETE' && removeMatch) {
-      if (user.role === 'viewer') return invalid(response, 'forbidden', 403);
-      const teamId = admin(user) ? null : await userTeam(user);
-      const removed = await removeAgendaService({ companyId: user.companyId, orderId: Number(removeMatch[1]), teamId });
+      const source = url.searchParams.get('source');
+      if (!['agenda', 'service_order'].includes(source)) return invalid(response, 'order_source_required');
+      const removed = await removeAgendaService({ companyId: user.companyId, orderId: Number(removeMatch[1]), teamId: null, source, establishmentId: user.establishmentId || null });
       if (!removed) return invalid(response, 'order_not_found_or_not_yours', 404);
       return json(response, 200, { removed: true, orderId: removed.id }, request);
     }
@@ -416,19 +413,19 @@ async function handleAgenda(request, response, user, url) {
       if (!admin(user)) return invalid(response, 'forbidden', 403);
       const date = nullable(url.searchParams.get('date'));
       if (date && !datePattern.test(date)) return invalid(response, 'invalid_date');
-      const result = await clearAgenda({ companyId: user.companyId, date, establishmentId: generalAdmin(user) ? null : await visibilityEstablishmentId(user) });
+      const result = await clearAgenda({ companyId: user.companyId, date, establishmentId: generalAdmin(user) ? null : user.establishmentId });
       return json(response, 200, { removed: result.removed, date }, request);
     }
 
     // --- Alertas de apoio HE ---
     if (request.method === 'GET' && url.pathname === '/agenda/alerts') {
-      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      if (!generalAdmin(user)) return invalid(response, 'forbidden', 403);
       const result = await pool.query(`SELECT id, target_date AS "targetDate", kind, status, payload, created_at AS "createdAt" FROM agenda_alerts WHERE company_id = $1 AND status = 'open' ORDER BY target_date`, [user.companyId]);
       return json(response, 200, { alerts: result.rows }, request);
     }
     const approveMatch = url.pathname.match(/^\/agenda\/alerts\/(\d+)\/approve$/);
     if (request.method === 'POST' && approveMatch) {
-      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      if (!generalAdmin(user)) return invalid(response, 'forbidden', 403);
       const body = await readBody(request);
       const teamId = Number(body.teamId);
       const alert = await pool.query(`SELECT id, target_date, payload FROM agenda_alerts WHERE id = $1 AND company_id = $2 AND status = 'open'`, [Number(approveMatch[1]), user.companyId]);
@@ -463,7 +460,7 @@ async function handleAgenda(request, response, user, url) {
     }
     const dismissMatch = url.pathname.match(/^\/agenda\/alerts\/(\d+)\/dismiss$/);
     if (request.method === 'POST' && dismissMatch) {
-      if (!admin(user)) return invalid(response, 'forbidden', 403);
+      if (!generalAdmin(user)) return invalid(response, 'forbidden', 403);
       const result = await pool.query(`UPDATE agenda_alerts SET status = 'dismissed', resolved_at = now() WHERE id = $1 AND company_id = $2 AND status = 'open' RETURNING id`, [Number(dismissMatch[1]), user.companyId]);
       if (!result.rows[0]) return invalid(response, 'alert_not_found', 404);
       return json(response, 200, { dismissed: true, alertId: result.rows[0].id }, request);
@@ -473,7 +470,7 @@ async function handleAgenda(request, response, user, url) {
     if (request.method === 'GET' && url.pathname === '/agenda/classification') {
       const params = [user.companyId];
       const scope = generalAdmin(user) ? '' : ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
-      if (!generalAdmin(user)) params.push(await visibilityEstablishmentId(user));
+      if (!generalAdmin(user)) params.push(user.establishmentId);
       const result = await pool.query(`SELECT eq.id, eq.tag AS fuel, eq.sector, eq.location, eq.model, eq.criticality, est.code AS establishment_code FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id) WHERE c.company_id = $1 AND (eq.criticality IS NULL OR trim(upper(eq.criticality)) NOT IN ('ALTA', 'MEDIA', 'MÉDIA', 'BAIXA'))${scope} ORDER BY est.code, eq.sector, eq.tag`, params);
       return json(response, 200, { equipment: result.rows }, request);
     }
@@ -483,7 +480,7 @@ async function handleAgenda(request, response, user, url) {
       const body = await readBody(request);
       const criticality = nullable(body.criticality)?.toUpperCase();
       if (!['ALTA', 'MEDIA', 'BAIXA'].includes(criticality)) return invalid(response, 'invalid_criticality');
-      const result = await pool.query(`UPDATE equipment eq SET criticality = $2 FROM units u, clients c WHERE eq.id = $1 AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $3 RETURNING eq.id, eq.tag, eq.criticality`, [Number(classifyMatch[1]), criticality, user.companyId]);
+      const result = await pool.query(`UPDATE equipment eq SET criticality = $2 FROM units u, clients c WHERE eq.id = $1 AND u.id = eq.unit_id AND c.id = u.client_id AND c.company_id = $3 AND ($4::bigint IS NULL OR COALESCE(eq.establishment_id,u.establishment_id)=$4) RETURNING eq.id, eq.tag, eq.criticality`, [Number(classifyMatch[1]), criticality, user.companyId, user.establishmentId || null]);
       if (!result.rows[0]) return invalid(response, 'equipment_not_found', 404);
       return json(response, 200, { equipment: result.rows[0] }, request);
     }

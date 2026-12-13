@@ -17,9 +17,9 @@ class EquipmentCache {
   static const _itemsKey = 'equipment_cache.items';
   static const _updatedAtKey = 'equipment_cache.updated_at';
 
-  Future<EquipmentCacheSnapshot> read() async {
+  Future<EquipmentCacheSnapshot> read(String scope) async {
     final preferences = await SharedPreferences.getInstance();
-    final raw = preferences.getString(_itemsKey);
+    final raw = preferences.getString('$_itemsKey.$scope');
     if (raw == null || raw.isEmpty) {
       return const EquipmentCacheSnapshot(items: []);
     }
@@ -34,7 +34,7 @@ class EquipmentCache {
                 )
                 .toList()
           : <EquipmentRecord>[];
-      final updatedAtRaw = preferences.getString(_updatedAtKey);
+      final updatedAtRaw = preferences.getString('$_updatedAtKey.$scope');
       return EquipmentCacheSnapshot(
         items: items,
         updatedAt: updatedAtRaw == null
@@ -46,14 +46,14 @@ class EquipmentCache {
     }
   }
 
-  Future<void> write(List<EquipmentRecord> items) async {
+  Future<void> write(String scope, List<EquipmentRecord> items) async {
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(
-      _itemsKey,
+      '$_itemsKey.$scope',
       jsonEncode(items.map((item) => item.toJson()).toList()),
     );
     await preferences.setString(
-      _updatedAtKey,
+      '$_updatedAtKey.$scope',
       DateTime.now().toIso8601String(),
     );
   }

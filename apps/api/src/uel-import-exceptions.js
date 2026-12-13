@@ -1,5 +1,5 @@
 const { pool } = require('./db');
-const { technicalAdmin } = require('./access');
+const { fullAdmin } = require('./access');
 const { sendUelCancellationEmail } = require('./gmail-email');
 
 function json(response, status, body, request) {
@@ -52,7 +52,7 @@ async function markCancelled(request, response, user, exceptionId) {
 }
 
 async function handleUelImportExceptions(request, response, user, url) {
-  if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+  if (!fullAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
   if (request.method === 'DELETE' && url.pathname === '/uel-import/exceptions') {
     const result = await pool.query("DELETE FROM uel_import_exceptions WHERE company_id=$1 AND email_status <> 'sending' RETURNING id", [user.companyId]);
     return json(response, 200, { deleted: result.rowCount }, request);

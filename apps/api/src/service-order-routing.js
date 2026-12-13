@@ -53,7 +53,7 @@ async function routeOperationalOrder({ companyId, serviceOrderId, establishmentI
   return { assigned: true, teamId: team.id, teamName: team.name, capacityUsed: load, capacity: Number(team.capacity), dispatchStatus };
 }
 
-async function routeUnassignedOperationalOrders(companyId, date, correctiveSupportResolver) {
+async function routeUnassignedOperationalOrders(companyId, date, correctiveSupportResolver, establishmentId = null) {
   const orders = (await pool.query(`
     SELECT o.id, COALESCE(o.establishment_id, u.establishment_id) AS establishment_id, o.service_type, o.priority
     FROM service_orders o
@@ -64,8 +64,9 @@ async function routeUnassignedOperationalOrders(companyId, date, correctiveSuppo
       AND team_id IS NULL
       AND service_type = ANY($2::text[])
       AND status IN ('planned', 'scheduled')
+      AND ($3::bigint IS NULL OR COALESCE(o.establishment_id,u.establishment_id)=$3)
     ORDER BY id
-  `, [companyId, Object.keys(ROUTING)])).rows;
+  `, [companyId, Object.keys(ROUTING), establishmentId])).rows;
   const supportByEstablishment = new Map();
   for (const order of orders) {
     let additionalTeamIds = [];

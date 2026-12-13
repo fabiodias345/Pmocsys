@@ -1,5 +1,5 @@
 const { pool } = require('./db');
-const { technicalAdmin, fullAdmin } = require('./access');
+const { technicalAdmin, fullAdmin, sameEstablishment } = require('./access');
 const { TYPES } = require('./payments');
 const { routeOperationalOrder, routeUnassignedOperationalOrders, HU_CORRECTIVE_TYPES } = require('./service-order-routing');
 const { rebalanceCorrectiveDayTasks, correctiveSupportTeamIds } = require('./scheduler');
@@ -27,8 +27,7 @@ function input(body) {
 async function scope(user, establishmentId) {
   const params = [user.companyId]; const clauses = ['(c.company_id = $1 OR oe.company_id = $1)'];
   if (!admin(user)) {
-    const code = user.role === 'admin_financial' ? 'AEHU' : 'HU';
-    const visible = user.establishmentId || (await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, code])).rows[0]?.id;
+    const visible = user.establishmentId;
     params.push(visible); clauses.push(`COALESCE(o.establishment_id, u.establishment_id) = $${params.length}`);
   }
   if (establishmentId) { params.push(establishmentId); clauses.push(`COALESCE(o.establishment_id, u.establishment_id) = $${params.length}`); }
@@ -38,8 +37,8 @@ async function scope(user, establishmentId) {
 const select = `SELECT o.id, o.request_number, o.request_date, o.priority, o.status, o.requesting_org, o.requester_name, o.requester_contact, o.requester_email, o.execution_location, o.service_code, o.service_description, o.situation, o.payment_mode, o.budget_classification, o.standard_unit, o.quantity, o.estimated_value, o.source_document_name, o.team_id, o.team_assignment_source, eq.tag AS equipment_identifier, o.team_name, o.technician_name, o.technician_phone, o.dispatch_status, o.service_type, o.checklist_type, o.scheduled_for, o.started_at, o.completed_at, o.notes, o.unit_id, o.establishment_id, COALESCE(e.code, ue.code) AS establishment_code, u.name AS unit_name, assigned.full_name AS assigned_name FROM service_orders o LEFT JOIN equipment eq ON eq.id = o.equipment_id LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN establishments e ON e.id = o.establishment_id LEFT JOIN establishments ue ON ue.id = u.establishment_id LEFT JOIN establishments oe ON oe.id = o.establishment_id LEFT JOIN users assigned ON assigned.id = o.assigned_to`;
 
 async function handleServiceOrders(request, response, user, url) {
-  if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
-  if (request.method === 'GET' && url.pathname === '/service-orders') { const date = new Date().toISOString().slice(0, 10); await routeUnassignedOperationalOrders(user.companyId, date, (establishmentId, targetDate) => correctiveSupportTeamIds({ companyId: user.companyId, establishmentId, date: targetDate })); const scoped = await scope(user, url.searchParams.get('establishmentId') ? Number(url.searchParams.get('establishmentId')) : null); const result = await pool.query(`${select} WHERE ${scoped.where} AND o.status NOT IN ('completed', 'cancelled') ORDER BY o.request_date DESC, o.id DESC`, scoped.params); const completed = await pool.query(`SELECT COUNT(*)::int AS total FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN establishments oe ON oe.id = o.establishment_id WHERE ${scoped.where} AND o.status = 'completed' AND o.completed_at >= date_trunc('month', CURRENT_DATE)`, scoped.params); return json(response, 200, { serviceOrders: result.rows, completedThisMonth: completed.rows[0].total }, request); }
+  if (!technicalAdmin(user) || (!admin(user) && !user.establishmentId)) return json(response, 403, { error: 'forbidden' }, request);
+  if (request.method === 'GET' && url.pathname === '/service-orders') { const date = new Date().toISOString().slice(0, 10); await routeUnassignedOperationalOrders(user.companyId, date, (establishmentId, targetDate) => correctiveSupportTeamIds({ companyId: user.companyId, establishmentId, date: targetDate }), user.establishmentId || null); const scoped = await scope(user, url.searchParams.get('establishmentId') ? Number(url.searchParams.get('establishmentId')) : null); const result = await pool.query(`${select} WHERE ${scoped.where} AND o.status NOT IN ('completed', 'cancelled') ORDER BY o.request_date DESC, o.id DESC`, scoped.params); const completed = await pool.query(`SELECT COUNT(*)::int AS total FROM service_orders o LEFT JOIN units u ON u.id = o.unit_id LEFT JOIN clients c ON c.id = u.client_id LEFT JOIN establishments oe ON oe.id = o.establishment_id WHERE ${scoped.where} AND o.status = 'completed' AND o.completed_at >= date_trunc('month', CURRENT_DATE)`, scoped.params); return json(response, 200, { serviceOrders: result.rows, completedThisMonth: completed.rows[0].total }, request); }
   if (request.method === 'PUT' && (url.pathname === '/service-orders' || /^\/service-orders\/\d+$/.test(url.pathname))) {
     const body = await readBody(request);
     const orderId = Number(url.pathname === '/service-orders' ? body.id : url.pathname.split('/').pop());
@@ -70,7 +69,10 @@ async function handleServiceOrders(request, response, user, url) {
     let routing = null;
     try {
       await client.query('BEGIN');
-      result = await client.query(`UPDATE service_orders o SET request_number=$1, request_date=$2, priority=$3, status=$4, requesting_org=$5, requester_name=$6, requester_contact=$7, requester_email=$8, execution_location=$9, service_code=$10, service_description=$11, situation=$12, payment_mode=$13, budget_classification=$14, standard_unit=$15, quantity=$16, estimated_value=$17, source_document_name=$18, team_name=$19, technician_name=$20, technician_phone=$21, assigned_to=$22, dispatch_status=$23, service_type=$24, unit_price=$25, price_id=$26, team_id=$27, team_assignment_source=$28, checklist_type=$29 WHERE o.id = $30 RETURNING o.id, o.request_number`, [...params.slice(0, 28), item.checklistType, orderId]);
+      result = await client.query(`UPDATE service_orders o SET request_number=$1, request_date=$2, priority=$3, status=$4, requesting_org=$5, requester_name=$6, requester_contact=$7, requester_email=$8, execution_location=$9, service_code=$10, service_description=$11, situation=$12, payment_mode=$13, budget_classification=$14, standard_unit=$15, quantity=$16, estimated_value=$17, source_document_name=$18, team_name=$19, technician_name=$20, technician_phone=$21, assigned_to=$22, dispatch_status=$23, service_type=$24, unit_price=$25, price_id=$26, team_id=$27, team_assignment_source=$28, checklist_type=$29 WHERE o.id=$30 AND (EXISTS (SELECT 1 FROM establishments e WHERE e.id=o.establishment_id AND e.company_id=$31)
+      OR EXISTS (SELECT 1 FROM units u JOIN clients c ON c.id=u.client_id WHERE u.id=o.unit_id AND c.company_id=$31))
+      AND ($32::bigint IS NULL OR COALESCE(o.establishment_id,(SELECT establishment_id FROM units WHERE id=o.unit_id))=$32)
+      RETURNING o.id, o.request_number`, [...params.slice(0, 28), item.checklistType, orderId, user.companyId, user.establishmentId || null]);
       if (!result.rows[0]) {
         await client.query('ROLLBACK');
         return json(response, 404, { error: 'service_order_not_found' }, request);
@@ -120,10 +122,10 @@ async function handleServiceOrders(request, response, user, url) {
     let equipment = { rows: [] };
     if (requiresEquipment) {
       if (!item.equipmentIdentifier) return json(response, 400, { error: 'equipment_identifier_required' }, request);
-      equipment = await pool.query(`SELECT eq.id, eq.unit_id, COALESCE(eq.establishment_id, u.establishment_id) AS establishment_id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ((eq.tag = $2 OR eq.qr_code = $2) OR (eq.tag ~ '^[0-9]+$' AND $2 ~ '^[0-9]+$' AND ltrim(eq.tag, '0') = ltrim($2, '0'))) AND eq.active = true LIMIT 1`, [user.companyId, item.equipmentIdentifier]);
+      equipment = await pool.query(`SELECT eq.id, eq.unit_id, COALESCE(eq.establishment_id, u.establishment_id) AS establishment_id FROM equipment eq JOIN units u ON u.id = eq.unit_id JOIN clients c ON c.id = u.client_id WHERE c.company_id = $1 AND ((eq.tag = $2 OR eq.qr_code = $2) OR (eq.tag ~ '^[0-9]+$' AND $2 ~ '^[0-9]+$' AND ltrim(eq.tag, '0') = ltrim($2, '0'))) AND eq.active = true AND ($3::bigint IS NULL OR COALESCE(eq.establishment_id,u.establishment_id)=$3) LIMIT 1`, [user.companyId, item.equipmentIdentifier, user.establishmentId || null]);
       if (!equipment.rows[0]) return json(response, 404, { error: 'equipment_not_found' }, request);
       if (uelImport) item.unitId = equipment.rows[0].unit_id;
-      if (!admin(user) && equipment.rows[0].establishment_id !== user.establishmentId) return json(response, 404, { error: 'equipment_not_found' }, request);
+      if (!sameEstablishment(user, equipment.rows[0].establishment_id)) return json(response, 404, { error: 'equipment_not_found' }, request);
     } else if (uelImport) {
       item.unitId = null;
     }
@@ -134,15 +136,15 @@ async function handleServiceOrders(request, response, user, url) {
     if (!['planned', 'scheduled'].includes(item.status)) return json(response, 400, { error: 'invalid_initial_status' }, request);
     if (!['pending', 'ready', 'sent'].includes(item.dispatchStatus)) return json(response, 400, { error: 'invalid_dispatch_status' }, request);
     const unit = item.unitId ? await pool.query('SELECT u.id, u.establishment_id FROM units u JOIN clients c ON c.id = u.client_id WHERE u.id = $1 AND c.company_id = $2 AND u.active = true', [item.unitId, user.companyId]) : { rows: [] };
-    if (item.unitId && (!unit.rows[0] || (!admin(user) && unit.rows[0].establishment_id !== user.establishmentId))) return json(response, 404, { error: 'unit_not_found' }, request);
-    if (item.establishmentId && !admin(user) && item.establishmentId !== user.establishmentId) return json(response, 404, { error: 'establishment_not_found' }, request);
+    if (item.unitId && (!unit.rows[0] || !sameEstablishment(user, unit.rows[0].establishment_id))) return json(response, 404, { error: 'unit_not_found' }, request);
+    if (item.establishmentId && !sameEstablishment(user, item.establishmentId)) return json(response, 404, { error: 'establishment_not_found' }, request);
     const hintedCode = uelImport ? uelEstablishmentCode(item.uelRequestingOrg || item.requestingOrg) : establishmentHint(item);
     const hinted = hintedCode ? await pool.query('SELECT id FROM establishments WHERE company_id=$1 AND code=$2 AND active=true LIMIT 1', [user.companyId, hintedCode]) : { rows: [] };
     const uelEstablishment = uelImport && hintedCode ? await pool.query('SELECT id, code FROM establishments WHERE company_id=$1 AND code=ANY($2::text[]) AND active=true ORDER BY CASE WHEN code=$3 THEN 0 ELSE 1 END LIMIT 1', [user.companyId, hintedCode === 'AEHU' ? ['AEHU', 'HE'] : ['HU'], hintedCode]) : { rows: [] };
-    const establishmentId = uelImport ? uelEstablishment.rows[0]?.id : equipment.rows[0].establishment_id || item.establishmentId || unit.rows[0]?.establishment_id || hinted.rows[0]?.id || (admin(user) ? (await pool.query("SELECT id FROM establishments WHERE company_id = $1 AND active = true ORDER BY CASE WHEN code = 'HU' THEN 0 ELSE 1 END, code LIMIT 1", [user.companyId])).rows[0]?.id : user.establishmentId);
+    const establishmentId = uelImport ? uelEstablishment.rows[0]?.id : equipment.rows[0]?.establishment_id || item.establishmentId || unit.rows[0]?.establishment_id || hinted.rows[0]?.id || (admin(user) ? (await pool.query("SELECT id FROM establishments WHERE company_id = $1 AND active = true ORDER BY CASE WHEN code = 'HU' THEN 0 ELSE 1 END, code LIMIT 1", [user.companyId])).rows[0]?.id : user.establishmentId);
     if (!establishmentId) return json(response, 400, { error: 'establishment_required' }, request);
     if (uelImport && equipment.rows[0]?.establishment_id && equipment.rows[0].establishment_id !== establishmentId) return json(response, 422, { error: 'uel_equipment_establishment_mismatch' }, request);
-    if (!admin(user) && establishmentId !== user.establishmentId) return json(response, 404, { error: 'establishment_not_found' }, request);
+    if (!sameEstablishment(user, establishmentId)) return json(response, 404, { error: 'establishment_not_found' }, request);
     let team = null;
     if (uelImport) {
       if (!hintedCode) return json(response, 422, { error: 'uel_requesting_org_required' }, request);

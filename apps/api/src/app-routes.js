@@ -2,7 +2,8 @@
 // recebe registros sincronizados e valida o cadastro do técnico.
 // Autenticação: JWT com technician_id e team_id (login do APK via /app/login).
 const { pool } = require('./db');
-const { signToken, verifyToken } = require('./security');
+const { signToken, verifyPassword } = require('./security');
+const { apkTechnician } = require('./access');
 const { SERVICE_DURATION_MINUTES, isWorkingDay, addDays } = require('../../../packages/shared/src/domain');
 const { nationalHolidaySet } = require('../../../packages/shared/src/holidays');
 const crypto = require('node:crypto');
@@ -27,11 +28,6 @@ function json(response, status, body, request) {
     'access-control-allow-methods': 'GET, POST, OPTIONS',
   });
   response.end(JSON.stringify(body));
-}
-
-function appUser(request) {
-  const header = request.headers.authorization || '';
-  return verifyToken(header.startsWith('Bearer ') ? header.slice(7) : null);
 }
 
 function sha256(data) {
@@ -95,7 +91,7 @@ async function getRoute(request, response, user, date, { allOpen = false, servic
     return json(response, 404, { error: 'technician_not_found' }, request);
   }
   const routeDate = await operationalDate(tech.company_id, date);
-  if (!allOpen && tech.team_role !== 'qai_temporary') await routeUnassignedOperationalOrders(tech.company_id, routeDate);
+  if (!allOpen && tech.team_role !== 'qai_temporary') await routeUnassignedOperationalOrders(tech.company_id, routeDate, undefined, tech.establishment_id);
 
   // 2. Ordens da agenda e corretivas atribuídas à equipe
   let orders = tech.team_role === 'qai_temporary' ? [] : (await pool.query(
@@ -314,26 +310,10 @@ async function createAirQualityLabLink(request, response, user, body) {
   return json(response, 201, { ...link, labUrl: airQualityLabUrl(link.token) }, request);
 }
 
-// GET /app/equipment
-// Frota visível para o técnico: apenas o estabelecimento da própria equipe.
-// Administradores técnicos mantêm acesso à frota da empresa inteira.
+// O APK consulta somente a frota do estabelecimento da equipe autenticada.
 async function getEquipment(request, response, user) {
-  const params = [user.companyId];
-  let scope = '';
-
-  if (!['admin', 'admin_technical'].includes(user.role)) {
-    const team = (await pool.query(
-      `SELECT tm.establishment_id
-       FROM technicians t
-       JOIN team_compositions tc ON tc.technician_id = t.id
-       JOIN teams tm ON tm.id = tc.team_id
-       WHERE t.id = $1 AND t.company_id = $2 AND t.active = true`,
-      [user.technicianId, user.companyId],
-    )).rows[0];
-    if (!team) return json(response, 403, { error: 'technician_without_team' }, request);
-    params.push(team.establishment_id);
-    scope = ' AND COALESCE(eq.establishment_id, u.establishment_id) = $2';
-  }
+  if (!user.establishmentId) return json(response, 403, { error: 'technician_without_team' }, request);
+  const params = [user.companyId, user.establishmentId];
 
   const equipment = await pool.query(
     `SELECT eq.id, eq.tag AS fuel, eq.qr_code, eq.location, eq.model,
@@ -344,7 +324,7 @@ async function getEquipment(request, response, user) {
      JOIN units u ON u.id = eq.unit_id
      JOIN clients c ON c.id = u.client_id
      LEFT JOIN establishments est ON est.id = COALESCE(eq.establishment_id, u.establishment_id)
-     WHERE c.company_id = $1${scope}
+     WHERE c.company_id = $1 AND COALESCE(eq.establishment_id,u.establishment_id)=$2
      ORDER BY CASE WHEN eq.tag IS NULL THEN 1 ELSE 0 END, lower(eq.tag), eq.tag, eq.serial_number`,
     params,
   );
@@ -687,44 +667,18 @@ async function appLogin(request, response, body) {
             tc.team_id, tm.name AS team_name, tm.role AS team_role
      FROM technicians t
      JOIN team_compositions tc ON tc.technician_id = t.id
-     JOIN teams tm ON tm.id = tc.team_id
+     JOIN teams tm ON tm.id = tc.team_id AND tm.company_id=t.company_id
+     JOIN establishments e ON e.id=tm.establishment_id AND e.company_id=t.company_id AND e.active=true
      WHERE lower(t.login) = lower($1) AND t.active = true AND tm.active = true`,
     [login],
   )).rows[0];
 
-  if (!tech) {
-    const { verifyPassword } = require('./security');
-    const admin = (await pool.query(
-      `SELECT u.id, u.company_id, u.full_name, u.email, u.password_hash, u.role, u.establishment_id
-       FROM users u
-       WHERE u.email = $1 AND u.active = true
-         AND u.email_verified_at IS NOT NULL
-         AND u.role IN ('admin', 'admin_technical')`,
-      [String(login).toLowerCase()],
-    )).rows[0];
-    if (!admin || !await verifyPassword(password, admin.password_hash)) {
-      return json(response, 401, { error: 'invalid_credentials' }, request);
-    }
-    const token = signToken({
-      userId: admin.id,
-      companyId: admin.company_id,
-      role: admin.role,
-      establishmentId: admin.establishment_id,
-    });
-    return json(response, 200, {
-      token,
-      role: admin.role,
-      technician: { id: admin.id, name: admin.full_name },
-      team: { id: 0, name: 'Administração técnica' },
-    }, request);
-  }
-
-  const { verifyPassword } = require('./security');
-  if (!await verifyPassword(password, tech.password_hash)) {
+  if (!tech || !await verifyPassword(password, tech.password_hash)) {
     return json(response, 401, { error: 'invalid_credentials' }, request);
   }
 
   const token = signToken({
+    channel: 'apk',
     userId: tech.id,
     companyId: tech.company_id,
     role: 'technician',
@@ -753,11 +707,11 @@ async function handleAppRoutes(request, response, user, url) {
     }
 
     if (request.method === 'GET' && url.pathname.match(/^\/app\/robot-evidence\/[A-Z2-9]{8}$/)) {
-      return getSession(request, response, url.pathname.split('/').pop());
+      return getSession(request, response, url.pathname.split('/').pop(), user);
     }
 
     // Todas as outras rotas exigem autenticação
-    if (!user) return json(response, 401, { error: 'unauthorized' }, request);
+    if (!apkTechnician(user)) return json(response, 401, { error: 'unauthorized' }, request);
     if (request.method === 'GET' && url.pathname === '/app/reports/team') {
       return handleAppTeamReport(request, response, user, url);
     }

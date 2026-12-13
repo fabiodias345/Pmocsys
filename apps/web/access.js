@@ -35,8 +35,7 @@ const role = sessionUser?.role;
 const isGeneralAdmin = role === 'admin' && !sessionUser?.establishment_id && !sessionUser?.establishmentId;
 const allowed = {
   admin: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'empresas.html', 'equipes.html', 'usuarios.html', 'pagamentos.html', 'relatorios.html', 'pmoc.html'],
-  admin_technical: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html', 'pmoc.html'],
-  admin_financial: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html'],
+  admin_financial: ['dashboard.html', 'equipamentos.html', 'unidades.html', 'ordens-servico-mockup.html', 'agenda.html', 'avaliacoes-salas.html', 'equipes.html', 'relatorios.html', 'pmoc.html'],
 };
 const accessPage = location.pathname.split('/').pop() || 'index.html';
 if (!sessionUser || !allowed[role]?.includes(accessPage)) location.replace('./dashboard.html');
@@ -124,8 +123,7 @@ function applyAccess() {
     if (href === '#documentacao') link.setAttribute('href', './pmoc.html');
     if (link.pathname.endsWith(accessPage)) link.setAttribute('aria-current', 'page');
     const restrictedToGeneralAdmin = href.includes('empresas.html') || href.includes('usuarios.html') || href.includes('pagamentos.html');
-    const restrictedToPmoc = href.includes('pmoc.html') && role === 'admin_financial';
-    if ((link.dataset.adminOnly && !isGeneralAdmin) || (!isGeneralAdmin && restrictedToGeneralAdmin) || restrictedToPmoc) link.remove();
+    if ((link.dataset.adminOnly && !isGeneralAdmin) || (!isGeneralAdmin && restrictedToGeneralAdmin)) link.remove();
   });
 }
 

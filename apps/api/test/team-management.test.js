@@ -22,7 +22,8 @@ async function seed() {
   const assistantId = Number(assistant.rows[0].id);
   await pool.query(`INSERT INTO team_compositions (team_id, technician_id, assistant_id) VALUES ($1, $2, $3)`, [teamId, techId, assistantId]);
   await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at) VALUES ($1, 'Admin', $2, 'admin', $3, now())`, [companyId, `admin-eq-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
-  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at) VALUES ($1, 'Financeiro', $2, 'admin_financial', $3, now())`, [companyId, `fin-eq-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
+  const aehu = await pool.query("INSERT INTO establishments (company_id,code,name) VALUES ($1,'AEHU','AEHU') RETURNING id", [companyId]);
+  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at, establishment_id) VALUES ($1, 'Administrador AEHU', $2, 'admin_financial', $3, now(), $4)`, [companyId, `fin-eq-${suffix}@test.local`, hashPassword('SenhaTeste123'), aehu.rows[0].id]);
   return { companyId, suffix, unitId, teamId, techId, assistantId, huId, adminEmail: `admin-eq-${suffix}@test.local`, financialEmail: `fin-eq-${suffix}@test.local` };
 }
 
@@ -141,7 +142,7 @@ test('POST /assistants/:id/certifications registra certificação do auxiliar', 
   assert.equal(team.assistant_certifications.NR35.state, 'valid');
 });
 
-test('rotas de técnico exigem perfil técnico (financeiro recebe 403)', async (t) => {
+test('Administrador AEHU não pode alterar o cadastro compartilhado de técnicos', async (t) => {
   const fixture = await seed();
   const { base, financialToken } = await start(t, fixture);
   const patch = await api(base, financialToken, `/technicians/${fixture.techId}`, 'PATCH', { fullName: 'Inválido', login: `tech-eq-${fixture.suffix}` });

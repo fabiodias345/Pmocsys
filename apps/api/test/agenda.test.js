@@ -35,8 +35,8 @@ async function seed() {
   const teamHuId = teamHu.rows[0].id;
   const teamHeId = teamHe.rows[0].id;
   await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at) VALUES ($1, 'Admin Teste', $2, 'admin', $3, now())`, [companyId, `admin-${suffix}@test.local`, hashPassword('SenhaTeste123')]);
-  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at, establishment_id, team_id) VALUES ($1, 'Tecnico HE', $2, 'technician', $3, now(), $4, $5)`, [companyId, `tech-${suffix}@test.local`, hashPassword('SenhaTeste123'), heId, teamHeId]);
-  return { companyId, suffix, unitHuId, unitHeId, eq, teamHuId, teamHeId, adminEmail: `admin-${suffix}@test.local`, techEmail: `tech-${suffix}@test.local`, huId, heId };
+  await pool.query(`INSERT INTO users (company_id, full_name, email, role, password_hash, email_verified_at, establishment_id, team_id) VALUES ($1, 'Administrador AEHU', $2, 'admin_financial', $3, now(), $4, $5)`, [companyId, `tech-${suffix}@test.local`, hashPassword('SenhaTeste123'), heId, teamHeId]);
+  return { companyId, suffix, unitHuId, unitHeId, eq, teamHuId, teamHeId, adminEmail: `admin-${suffix}@test.local`, aehuEmail: `tech-${suffix}@test.local`, huId, heId };
 }
 
 async function cleanup(fixture) {
@@ -72,8 +72,8 @@ async function start(t, fixture) {
   await new Promise((resolve) => server.listen(0, resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const adminToken = await login(server, fixture.adminEmail, 'SenhaTeste123');
-  const techToken = await login(server, fixture.techEmail, 'SenhaTeste123');
-  return { base, adminToken, techToken };
+  const aehuToken = await login(server, fixture.aehuEmail, 'SenhaTeste123');
+  return { base, adminToken, aehuToken };
 }
 
 const headers = (token) => ({ 'content-type': 'application/json', authorization: `Bearer ${token}` });
@@ -117,9 +117,9 @@ test('plano mensal: 1ª geração do mês reserva as higienizações do mês e n
   assert.equal(allOpen.rows[0].total, 7, 'mês inteiro reservado: 4 HU + 3 HE');
 });
 
-test('fluxo diário: concluir da própria equipe, escopo do técnico e anti-repetição', async (t) => {
+test('fluxo diário: concluir da própria equipe, escopo do administrador AEHU e anti-repetição', async (t) => {
   const fixture = await seed();
-  const { base, adminToken, techToken } = await start(t, fixture);
+  const { base, adminToken, aehuToken } = await start(t, fixture);
 
   await api(base, adminToken, '/agenda/generate', 'POST', { date: DATE });
   const agenda = await api(base, adminToken, `/agenda?date=${DATE}`);
@@ -128,18 +128,18 @@ test('fluxo diário: concluir da própria equipe, escopo do técnico e anti-repe
   const huOrder = orders.find((order) => String(order.teamId) === String(fixture.teamHuId));
   assert.ok(heOrder && huOrder);
 
-  // 1. Técnico do HE conclui ordem da própria equipe.
-  const done = await api(base, techToken, `/agenda/services/${heOrder.id}/complete`, 'POST');
+  // 1. Administrador AEHU conclui ordem do seu estabelecimento.
+  const done = await api(base, aehuToken, `/agenda/services/${heOrder.id}/complete?source=agenda`, 'POST');
   assert.equal(done.completed, true);
 
-  // 2. Técnico do HE NÃO conclui ordem da equipe do HU.
-  const forbidden = await api(base, techToken, `/agenda/services/${huOrder.id}/complete`, 'POST');
+  // 2. Administrador AEHU não conclui ordem do HU.
+  const forbidden = await api(base, aehuToken, `/agenda/services/${huOrder.id}/complete?source=agenda`, 'POST');
   assert.equal(forbidden.error, 'order_not_found_or_not_yours');
 
-  // 3. Escopo: técnico do HE só vê a própria equipe.
-  const techAgenda = await api(base, techToken, `/agenda?date=${DATE}`);
-  const techTeamIds = [...new Set(techAgenda.orders.map((order) => order.teamId))];
-  assert.ok(techTeamIds.every((id) => String(id) === String(fixture.teamHeId)), 'técnico só vê a equipe dele');
+  // 3. Escopo: Administrador AEHU só vê ordens do AEHU.
+  const aehuAgenda = await api(base, aehuToken, `/agenda?date=${DATE}`);
+  const aehuTeamIds = [...new Set(aehuAgenda.orders.map((order) => order.teamId))];
+  assert.ok(aehuTeamIds.every((id) => String(id) === String(fixture.teamHeId)), 'Administrador AEHU só vê sua unidade');
 
   // 4. Dia seguinte: a máquina HE concluída não volta a vencer.
   const nextDay = await api(base, adminToken, '/agenda/generate', 'POST', { date: '2026-09-15' });
@@ -187,7 +187,7 @@ test('admin remove uma ordem e limpa a agenda (dia e tudo)', async (t) => {
 
   // 1. Remove uma única ordem.
   const target = orders1[0];
-  const removed = await api(base, adminToken, `/agenda/services/${target.id}`, 'DELETE');
+  const removed = await api(base, adminToken, `/agenda/services/${target.id}?source=agenda`, 'DELETE');
   assert.equal(removed.removed, true);
   const afterRemove = await api(base, adminToken, '/agenda?date=2026-09-09');
   assert.ok(!afterRemove.orders.some((order) => String(order.id) === String(target.id)), 'ordem removida some da lista');
@@ -205,18 +205,20 @@ test('admin remove uma ordem e limpa a agenda (dia e tudo)', async (t) => {
   assert.equal(allAfter.orders.filter((order) => order.status !== 'completed').length, 0, 'agenda inteira limpa');
 });
 
-test('técnico não limpa agenda nem remove ordem de outra equipe', async (t) => {
+test('Administrador AEHU limpa apenas a própria agenda e não remove ordem do HU', async (t) => {
   const fixture = await seed();
-  const { base, adminToken, techToken } = await start(t, fixture);
+  const { base, adminToken, aehuToken } = await start(t, fixture);
 
   const generated = await api(base, adminToken, '/agenda/generate', 'POST', { date: '2026-09-11' });
   const huOrder = generated.orders.find((order) => String(order.teamId) === String(fixture.teamHuId));
   assert.ok(huOrder, 'há ordem da equipe HU para tentar remover');
 
-  const forbidden = await api(base, techToken, `/agenda/services/${huOrder.id}`, 'DELETE');
+  const forbidden = await api(base, aehuToken, `/agenda/services/${huOrder.id}?source=agenda`, 'DELETE');
   assert.equal(forbidden.error, 'order_not_found_or_not_yours');
-  const clearForbidden = await api(base, techToken, '/agenda', 'DELETE');
-  assert.equal(clearForbidden.error, 'forbidden');
+  await api(base, aehuToken, '/agenda', 'DELETE');
+  const remaining = await api(base, adminToken, '/agenda?date=2026-09-11');
+  assert.ok(remaining.orders.some((order) => String(order.id) === String(huOrder.id)));
+  assert.ok(!remaining.orders.some((order) => order.establishmentCode === 'AEHU' || order.establishmentCode === 'HE'));
 });
 
 test('modo desativado: ordens do dia saem da equipe e rolam sem duplicar', async (t) => {

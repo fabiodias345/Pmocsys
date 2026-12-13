@@ -12,5 +12,5 @@ test('prepara indicação e link clicável das evidências do robô para PDF', (
 
   assert.equal(result.label, 'Evidências internas produzidas pelo robô');
   assert.equal(result.status, 'ARQUIVOS RECEBIDOS');
-  assert.equal(result.files[0].url, 'http://localhost:3003/evidence-files/ABCD2345/7');
+  assert.match(result.files[0].url, /\/evidencias-robo\.html\?code=ABCD2345&file=7$/);
 });

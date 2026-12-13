@@ -1,7 +1,7 @@
 const { pool } = require('./db');
 const { TEAM_READY_SQL } = require('./team-availability');
 const { hashPassword } = require('./security');
-const { technicalAdmin } = require('./access');
+const { technicalAdmin, fullAdmin } = require('./access');
 
 const TYPES = ['NR10', 'NR11', 'NR12', 'NR35'];
 const json = (response, status, body, request) => { response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': (['http://localhost:4173','http://127.0.0.1:4173'].includes(request?.headers?.origin) ? request?.headers?.origin : 'http://localhost:4173'), 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' }); response.end(JSON.stringify(body)); };
@@ -33,8 +33,7 @@ function certificationStatus(row) {
   return { state: 'valid', label: `Valida ate ${row.expires_on}` };
 }
 function establishmentScope(user) {
-  if (user.role === 'admin_technical') return " AND e.code = 'HU'";
-  if (user.role === 'admin_financial') return " AND e.code IN ('AEHU', 'HE')";
+  if (!fullAdmin(user)) return ' AND t.establishment_id = $2';
   return '';
 }
 async function listManagement(user) {
@@ -49,7 +48,7 @@ async function listManagement(user) {
     LEFT JOIN team_compositions tc ON tc.team_id = t.id
     LEFT JOIN technicians tech ON tech.id = tc.technician_id
     LEFT JOIN assistants ass ON ass.id = tc.assistant_id
-    WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, [companyId]);
+    WHERE t.company_id = $1 AND t.active = true${scope} ORDER BY e.code, t.sort, t.id`, scope ? [companyId, user.establishmentId] : [companyId]);
   const certifications = await pool.query(`SELECT c.technician_id, c.certification_type, c.completed_on, c.expires_on, c.certificate_name
     FROM technician_certifications c JOIN technicians t ON t.id = c.technician_id
     WHERE t.company_id = $1 AND c.active = true`, [companyId]);
@@ -66,10 +65,12 @@ async function listManagement(user) {
     return { ...team, establishment_label: ['HE', 'AEHU'].includes(team.establishment_code) ? 'AEHU' : team.establishment_code, certifications, assistant_certifications: assistantCertifications };
   });
 }
-async function listPeople(companyId, table) {
+async function listPeople(user, table) {
+  const { companyId, establishmentId } = user;
   const columns = table === 'technicians' ? 'id, full_name, login, email, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at' : 'id, full_name, phone, active, photo_data, photo_mime_type, photo_sha256, photo_captured_at';
-  const result = await pool.query(`SELECT ${columns} FROM ${table} WHERE company_id = $1 ORDER BY active DESC, lower(full_name)`, [companyId]);
   const idColumn = table === 'technicians' ? 'technician_id' : 'assistant_id';
+  const scope = fullAdmin(user) ? '' : `AND EXISTS (SELECT 1 FROM team_compositions tc JOIN teams t ON t.id=tc.team_id WHERE t.company_id=$1 AND t.establishment_id=$2 AND tc.${idColumn}=person.id)`;
+  const result = await pool.query(`SELECT ${columns} FROM ${table} person WHERE company_id=$1 ${scope} ORDER BY active DESC, lower(full_name)`, scope ? [companyId, establishmentId] : [companyId]);
   const certificationTable = table === 'technicians' ? 'technician_certifications' : 'assistant_certifications';
   const certifications = await pool.query(
     `SELECT ${idColumn} AS person_id, certification_type, completed_on, expires_on, certificate_name
@@ -164,6 +165,12 @@ async function seedDemoPeople(request, response, user) {
 async function handleTeamManagement(request, response, user, url) {
   try {
     if (!technicalAdmin(user)) return json(response, 403, { error: 'forbidden' }, request);
+    const localRead = request.method === 'GET' && ['/team-management', '/technicians', '/assistants'].includes(url.pathname);
+    const localTeamRemoval = request.method === 'DELETE' && /^\/teams\/\d+$/.test(url.pathname);
+    if (!fullAdmin(user) && !localRead && !localTeamRemoval) {
+      if (request.method === 'PATCH' && /^\/teams\/\d+$/.test(url.pathname)) return false;
+      return json(response, 403, { error: 'forbidden' }, request);
+    }
     if (request.method === 'GET' && url.pathname === '/team-rotation') return json(response, 200, await rotationStatus(user.companyId), request);
     if (request.method === 'POST' && url.pathname === '/team-rotation/apply') return applyRotation(request, response, user);
     if (request.method === 'POST' && url.pathname === '/team-rotation/seed-demo') return seedDemoPeople(request, response, user);
@@ -177,8 +184,8 @@ async function handleTeamManagement(request, response, user, url) {
       return json(response, 200, { restored: restored.rows }, request);
     }
     if (request.method === 'GET' && url.pathname === '/team-management') return json(response, 200, { teams: await listManagement(user) });
-    if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user.companyId, 'technicians', request) });
-    if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user.companyId, 'assistants', request) });
+    if (request.method === 'GET' && url.pathname === '/technicians') return json(response, 200, { technicians: await listPeople(user, 'technicians') });
+    if (request.method === 'GET' && url.pathname === '/assistants') return json(response, 200, { assistants: await listPeople(user, 'assistants') });
     if (request.method === 'POST' && url.pathname === '/technicians') {
       const item = await body(request); const fullName = text(item.fullName); const login = text(item.login)?.toLowerCase(); const password = String(item.password || ''); const photo = photoInput(item);
       if (!fullName || !login || password.length < 8) return json(response, 400, { error: 'technician_name_login_and_password_required' }, request);
@@ -269,7 +276,7 @@ async function handleTeamManagement(request, response, user, url) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const owner = await client.query(`SELECT t.id, t.role, t.is_fixed FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.id=$1 AND t.company_id=$2 AND t.active=true${establishmentScope(user)} FOR UPDATE OF t`, [Number(team[1]), user.companyId]);
+        const owner = await client.query(`SELECT t.id, t.role, t.is_fixed FROM teams t JOIN establishments e ON e.id=t.establishment_id WHERE t.id=$1 AND t.company_id=$2 AND t.active=true AND ($3::bigint IS NULL OR t.establishment_id=$3) FOR UPDATE OF t`, [Number(team[1]), user.companyId, user.establishmentId || null]);
         if (!owner.rows[0]) { await client.query('ROLLBACK'); return json(response, 404, { error: 'team_not_found' }, request); }
         if (owner.rows[0].role === 'qai_temporary') { await client.query('ROLLBACK'); return json(response, 409, { error: 'qai_team_managed_by_campaign', message: 'Esta equipe deve ser encerrada pela campanha de qualidade do ar.' }, request); }
         if (owner.rows[0].is_fixed) {

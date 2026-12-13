@@ -5,6 +5,12 @@ const message = document.querySelector('#pmoc-message');
 const preview = document.querySelector('#pmoc-preview');
 const summary = document.querySelector('#pmoc-summary');
 const establishmentSelector = document.querySelector('#recipient-establishment');
+if (JSON.parse(localStorage.getItem('pmocsys_user') || 'null')?.role === 'admin_financial') {
+  document.querySelectorAll('select[name=establishment], #recipient-establishment').forEach((select) => {
+    select.querySelector('option[value=HU]')?.remove();
+    select.value = 'AEHU';
+  });
+}
 const recipientList = document.querySelector('#signed-recipient-list');
 const recipientMessage = document.querySelector('#recipient-message');
 const deliveriesList = document.querySelector('#signed-deliveries');

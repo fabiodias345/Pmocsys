@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const Busboy = require('busboy');
 const { pool } = require('./db');
+const { webAdmin } = require('./access');
 const { sendRobotEvidenceEmail } = require('./gmail-email');
 
 const ROBOT_EVIDENCE_STATUS = Object.freeze({
@@ -176,18 +177,36 @@ async function uploadFiles(request, response, code) {
   request.pipe(busboy);
 }
 
-async function getSession(request, response, code) {
+async function getSession(request, response, code, user) {
   const session = await findSession(code);
   if (!session) return json(response, 404, { error: 'robot_evidence_session_not_found' }, request);
+  if (!user) return json(response, 200, { code: session.session_code, status: session.status }, request);
+  if (String(session.company_id) !== String(user.companyId) || String(session.team_id) !== String(user.teamId) || String(session.technician_id) !== String(user.technicianId)) {
+    return json(response, 404, { error: 'robot_evidence_session_not_found' }, request);
+  }
   const files = (await pool.query('SELECT id, original_name AS name, mime_type AS "mimeType", size_bytes AS size, sha256, created_at AS "createdAt" FROM robot_evidence_files WHERE session_id=$1 ORDER BY id', [session.id])).rows;
   return json(response, 200, { code: session.session_code, status: session.status, uploadUrl: uploadPageUrl(session.session_code), emailStatus: session.email_sent_at ? 'sent' : 'pending', files, count: files.length }, request);
 }
 
-async function serveFile(request, response, code, fileId) {
-  const file = (await pool.query('SELECT f.storage_name AS "storageName", f.original_name AS "originalName", f.mime_type AS "mimeType" FROM robot_evidence_files f JOIN robot_evidence_sessions s ON s.id=f.session_id WHERE s.session_code=$1 AND f.id=$2', [String(code || '').toUpperCase(), Number(fileId)])).rows[0];
+async function serveFile(request, response, code, fileId, user) {
+  if (request.method === 'OPTIONS') return json(response, 204, {}, request);
+  if (!webAdmin(user)) return json(response, 401, { error: 'unauthorized' }, request);
+  if (request.method !== 'GET') return json(response, 405, { error: 'method_not_allowed' }, request);
+  const file = (await pool.query(`SELECT f.storage_name AS "storageName", f.original_name AS "originalName", f.mime_type AS "mimeType"
+    FROM robot_evidence_files f JOIN robot_evidence_sessions s ON s.id=f.session_id
+    JOIN equipment eq ON eq.id=s.equipment_id JOIN units u ON u.id=eq.unit_id
+    WHERE s.session_code=$1 AND f.id=$2 AND s.company_id=$3
+      AND ($4::bigint IS NULL OR COALESCE(eq.establishment_id,u.establishment_id)=$4)`,
+    [String(code || '').toUpperCase(), Number(fileId), user.companyId, user.establishmentId || null])).rows[0];
   if (!file) return json(response, 404, { error: 'robot_evidence_file_not_found' }, request);
   const target = path.join(storageRoot(), String(code).toUpperCase(), file.storageName);
   if (!fs.existsSync(target)) return json(response, 404, { error: 'robot_evidence_file_not_found' }, request);
+  const origins = ['http://localhost:4173', 'http://127.0.0.1:4173', process.env.WEB_BASE_URL].filter(Boolean);
+  if (origins.includes(request.headers.origin)) {
+    response.setHeader('access-control-allow-origin', request.headers.origin);
+    response.setHeader('access-control-expose-headers', 'content-disposition');
+    response.setHeader('vary', 'Origin');
+  }
   response.writeHead(200, { 'content-type': ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'].includes(file.mimeType) ? file.mimeType : 'application/octet-stream', 'content-disposition': `attachment; filename="${safeName(file.originalName)}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=300' });
   return fs.createReadStream(target).pipe(response);
 }
